@@ -9,7 +9,12 @@ import {
   getStorageById,
 } from '../../data';
 import { getRequiredGpuPcieConnectors, type RigAction } from '../../engine';
-import type { CoolerStyle, MonitorInput, ZoomZoneId } from '../../types/hardware';
+import type {
+  CoolerStyle,
+  MonitorInput,
+  StorageInterface,
+  ZoomZoneId,
+} from '../../types/hardware';
 import type { RigState } from '../../types/rig';
 import {
   CASE_NODE_DESCRIPTORS,
@@ -17,6 +22,10 @@ import {
   type InspectableCaseZoneId,
 } from '../../utils/case3d';
 import { resolveMonitorCableSelection } from '../../utils/monitor3d';
+import {
+  STORAGE_BAY_Y_COORDS,
+  assignSataDriveBayIndices,
+} from '../../utils/scene3dLayout';
 import {
   GPU_PORT_LABELS,
   MOTHERBOARD_PORT_LABELS,
@@ -27,6 +36,8 @@ import {
   getJfp1PinoutLegend,
   getStorageDrivePinLabels,
 } from '../../utils/portLabels';
+
+export { assignSataDriveBayIndices };
 
 export interface SceneHotspotAnchor {
   id: string;
@@ -76,6 +87,28 @@ export interface BuiltPcScene {
 
 function truncateText(text: string, maxLen: number): string {
   return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+}
+
+/** Auto-scales font size so full hardware labels fit cleanly with zero overflow or awkward `...` cutoff */
+function fitFontSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxPx: number,
+  minPx: number,
+  fontFamily = '"Segoe UI", sans-serif',
+  weight = 800,
+): number {
+  let size = maxPx;
+  while (size > minPx) {
+    ctx.font = `${weight} ${size}px ${fontFamily}`;
+    if (ctx.measureText(text).width <= maxWidth) {
+      return size;
+    }
+    size -= 2;
+  }
+  ctx.font = `${weight} ${minPx}px ${fontFamily}`;
+  return minPx;
 }
 
 function shortCpuName(fullName: string): string {
@@ -336,47 +369,72 @@ function createDupontLabelTexture(
   });
 }
 
+/** 1:1 aspect-matched GPU shroud side plate (face 2.26 × 0.32 -> ratio 7.0625; canvas 1792 × 256 = 7.00) */
 function createGpuLabelTexture(
   title: string,
   subtitle: string,
   needsExternalPower: boolean,
 ): THREE.CanvasTexture {
-  return createCanvasTexture(1024, 256, (ctx, w, h) => {
+  return createCanvasTexture(1792, 256, (ctx, w, h) => {
     ctx.fillStyle = '#191e26';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = '#d97736';
-    ctx.fillRect(0, 0, 24, h);
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
-    ctx.lineWidth = 5;
+    ctx.fillRect(0, 0, 28, h);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.3)';
+    ctx.lineWidth = 6;
     ctx.strokeRect(3, 3, w - 6, h - 6);
+
+    const textMaxW = needsExternalPower ? 710 : w - 110;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 64px "Segoe UI", sans-serif';
-    ctx.fillText(truncateText(title, 18), 46, 102);
+    fitFontSize(ctx, title, textMaxW, 82, 42, '"Segoe UI", sans-serif', 800);
+    ctx.fillText(title, 56, 94);
+
     ctx.fillStyle = '#dbe4ef';
-    ctx.font = '700 36px Consolas, monospace';
-    ctx.fillText(truncateText(subtitle, 24), 46, 182);
+    fitFontSize(ctx, subtitle, textMaxW, 44, 24, 'Consolas, monospace', 700);
+    ctx.fillText(subtitle, 56, 182);
 
     if (needsExternalPower) {
-      // Shroud silkscreen callout directly beside the 8-pin GPU power receptacle
+      // Positioned cleanly in the open mid-right shroud span (796..1132px) so even from the angled
+      // front-right gpu_pcie camera the protruding 8-pin cable harness never overlaps the badge text!
+      const badgeW = 336;
+      const badgeH = 186;
+      const badgeX = 796;
+      const badgeY = (h - badgeH) / 2;
       ctx.fillStyle = '#0c1016';
-      ctx.fillRect(w - 338, 28, 312, 106);
+      ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
       ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(w - 338, 28, 312, 106);
+      ctx.lineWidth = 5;
+      ctx.strokeRect(badgeX, badgeY, badgeW, badgeH);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 36px Consolas, monospace';
+      fitFontSize(
+        ctx,
+        GPU_PORT_LABELS.pcie6Plus2.silkscreen,
+        badgeW - 32,
+        40,
+        28,
+        'Consolas, monospace',
+        800,
+      );
       ctx.textAlign = 'center';
-      ctx.fillText(GPU_PORT_LABELS.pcie6Plus2.silkscreen, w - 182, 74);
+      ctx.fillText(
+        GPU_PORT_LABELS.pcie6Plus2.silkscreen,
+        badgeX + badgeW / 2,
+        badgeY + 66,
+      );
       ctx.fillStyle = '#fde68a';
-      ctx.font = '700 26px Consolas, monospace';
-      ctx.fillText('▲ 8-PIN PWR', w - 182, 114);
+      ctx.font = '700 29px Consolas, monospace';
+      ctx.fillText('8-PIN PWR →', badgeX + badgeW / 2, badgeY + 132);
       ctx.textAlign = 'left';
     }
   });
 }
 
+/** 1:1 aspect-matched SATA connector side silkscreen (canvas 1280 × 256 = 5.00) */
 function createSataSideSilkscreenTexture(): THREE.CanvasTexture {
-  return createCanvasTexture(1024, 256, (ctx, w, h) => {
+  return createCanvasTexture(1280, 256, (ctx, w, h) => {
     ctx.fillStyle = '#12161c';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
@@ -384,54 +442,138 @@ function createSataSideSilkscreenTexture(): THREE.CanvasTexture {
     ctx.strokeRect(6, 6, w - 12, h - 12);
 
     // Left (-Z, u ≈ 0.35): wide 15-pin SATA Power
-    const pwrX = 356;
+    const pwrX = Math.round(w * 0.348);
     ctx.fillStyle = '#fef08a';
-    ctx.font = '800 42px Consolas, monospace';
+    ctx.font = '800 44px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('15-pin SATA Power', pwrX, 54);
+    ctx.fillText('15-pin SATA Power', pwrX, 58);
     ctx.strokeStyle = '#f59e0b';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(pwrX - 140, 74);
-    ctx.lineTo(pwrX + 140, 74);
+    ctx.moveTo(pwrX - 170, 80);
+    ctx.lineTo(pwrX + 170, 80);
     ctx.stroke();
 
     // Right (+Z, u ≈ 0.74): narrow 7-pin SATA Data
-    const dataX = 764;
+    const dataX = Math.round(w * 0.746);
     ctx.fillStyle = '#bae6fd';
-    ctx.fillText('7-pin SATA Data', dataX, 214);
+    ctx.fillText('7-pin SATA Data', dataX, 212);
     ctx.strokeStyle = '#38bdf8';
     ctx.beginPath();
-    ctx.moveTo(dataX - 124, 184);
-    ctx.lineTo(dataX + 124, 184);
+    ctx.moveTo(dataX - 150, 182);
+    ctx.lineTo(dataX + 150, 182);
     ctx.stroke();
   });
 }
 
+/** Aspect-matched high-DPI banner label texture with auto-fitting typography (zero stretch or cutoff) */
 function createLabelTexture(
   title: string,
   subtitle: string,
   bg = '#f6f3ec',
   fg = '#1a1e24',
   accent = '#b57a28',
+  width = 1024,
+  height = 320,
 ): THREE.CanvasTexture {
-  return createCanvasTexture(1024, 320, (ctx, w, h) => {
+  return createCanvasTexture(width, height, (ctx, w, h) => {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
+    const barW = Math.max(22, Math.round(w * 0.026));
     ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, 28, h);
+    ctx.fillRect(0, 0, barW, h);
     const isDarkBg = bg.startsWith('#1') || bg.startsWith('#2') || bg.startsWith('#3');
     ctx.strokeStyle = isDarkBg
       ? 'rgba(226, 232, 240, 0.3)'
       : 'rgba(28, 30, 33, 0.24)';
     ctx.lineWidth = 6;
     ctx.strokeRect(4, 4, w - 8, h - 8);
+
+    const padLeft = barW + Math.max(26, Math.round(w * 0.028));
+    const maxTextW = w - padLeft - 30;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+
     ctx.fillStyle = isDarkBg ? '#ffffff' : fg;
-    ctx.font = '800 82px "Segoe UI", sans-serif';
-    ctx.fillText(truncateText(title, 20), 54, 142);
+    const titleMaxPx = Math.round(h * 0.34);
+    const titleMinPx = Math.max(24, Math.round(h * 0.16));
+    fitFontSize(ctx, title, maxTextW, titleMaxPx, titleMinPx, '"Segoe UI", sans-serif', 800);
+    ctx.fillText(title, padLeft, h * 0.36);
+
     ctx.fillStyle = isDarkBg ? '#e2e8f0' : '#334155';
-    ctx.font = '700 54px Consolas, monospace';
-    ctx.fillText(truncateText(subtitle, 28), 54, 244);
+    const subMaxPx = Math.round(h * 0.21);
+    const subMinPx = Math.max(20, Math.round(h * 0.11));
+    fitFontSize(ctx, subtitle, maxTextW, subMaxPx, subMinPx, 'Consolas, monospace', 700);
+    ctx.fillText(subtitle, padLeft, h * 0.72);
+  });
+}
+
+/** Dedicated 1:1 square-ish anodized top cover for 2.5" SATA SSD (face 0.78 × 0.84 -> 768 × 832) */
+function createSsdTopCoverTexture(
+  slotLabel: string,
+  name: string,
+  capacityGb: number,
+): THREE.CanvasTexture {
+  return createCanvasTexture(768, 832, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#323c4a');
+    grad.addColorStop(0.5, '#27303c');
+    grad.addColorStop(1, '#1e252f');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle brushed anodized horizontal texture
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
+    for (let y = 0; y < h; y += 10) {
+      ctx.fillRect(0, y, w, 3);
+    }
+
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(18, 18, w - 36, h - 36);
+
+    // Architectural amber stripe across upper third
+    ctx.fillStyle = '#d99626';
+    ctx.fillRect(44, 150, w - 88, 14);
+
+    // Crisp recessed center specification badge
+    ctx.fillStyle = '#12161d';
+    ctx.fillRect(58, 286, w - 116, 260);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(58, 286, w - 116, 260);
+    ctx.fillStyle = '#d99626';
+    ctx.fillRect(58, 286, 22, 260);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const maxW = w - 190;
+    const title = `[${slotLabel}] ${name}`;
+    ctx.fillStyle = '#ffffff';
+    fitFontSize(ctx, title, maxW, 50, 28, '"Segoe UI", sans-serif', 800);
+    ctx.fillText(title, 102, 368);
+
+    const sub = `2.5" SATA SSD · ${capacityGb} GB`;
+    ctx.fillStyle = '#fde68a';
+    fitFontSize(ctx, sub, maxW, 38, 24, 'Consolas, monospace', 700);
+    ctx.fillText(sub, 102, 464);
+
+    // 4 subtle machined corner mounting screw dimples
+    for (const [sx, sy] of [
+      [62, 62],
+      [w - 62, 62],
+      [62, h - 62],
+      [w - 62, h - 62],
+    ]) {
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
   });
 }
 
@@ -570,12 +712,13 @@ function createCmosBatteryTexture(): THREE.CanvasTexture {
   });
 }
 
+/** 1:1 aspect-matched stamped brushed-aluminum 3.5" HDD top cover (lid 0.91 × 0.99 = 0.919; canvas 944 × 1024 = 0.922) */
 function createHddTopCoverTexture(
   slotLabel: string,
   name: string,
   capacityGb: number,
 ): THREE.CanvasTexture {
-  return createCanvasTexture(1024, 1024, (ctx, w, h) => {
+  return createCanvasTexture(944, 1024, (ctx, w, h) => {
     // Die-cast dark graphite outer frame
     ctx.fillStyle = '#1d2229';
     ctx.fillRect(0, 0, w, h);
@@ -586,11 +729,11 @@ function createHddTopCoverTexture(
     coverGrad.addColorStop(0.5, '#c7d0da');
     coverGrad.addColorStop(1, '#b6c0cc');
     ctx.fillStyle = coverGrad;
-    ctx.fillRect(46, 46, w - 92, h - 92);
+    ctx.fillRect(42, 46, w - 84, h - 92);
 
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 12;
-    ctx.strokeRect(46, 46, w - 92, h - 92);
+    ctx.strokeRect(42, 46, w - 84, h - 92);
 
     // Embossed circular platter housing contour (upper-right area)
     const platterX = w * 0.56;
@@ -598,19 +741,19 @@ function createHddTopCoverTexture(
     ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.arc(platterX, platterY, 315, 0, Math.PI * 2);
+    ctx.arc(platterX, platterY, 295, 0, Math.PI * 2);
     ctx.stroke();
 
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
     ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(platterX, platterY, 304, 0, Math.PI * 2);
+    ctx.arc(platterX, platterY, 284, 0, Math.PI * 2);
     ctx.stroke();
 
     // Subtle concentric spun-platter sheen inside recess
     ctx.strokeStyle = 'rgba(71, 85, 105, 0.22)';
     ctx.lineWidth = 4;
-    for (let r = 135; r <= 275; r += 35) {
+    for (let r = 128; r <= 258; r += 32) {
       ctx.beginPath();
       ctx.arc(platterX, platterY, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -619,69 +762,69 @@ function createHddTopCoverTexture(
     // Dark spindle motor hub outline & silver screw collar
     ctx.fillStyle = '#1f2630';
     ctx.beginPath();
-    ctx.arc(platterX, platterY, 96, 0, Math.PI * 2);
+    ctx.arc(platterX, platterY, 90, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#cbd5e1';
     ctx.beginPath();
-    ctx.arc(platterX, platterY, 46, 0, Math.PI * 2);
+    ctx.arc(platterX, platterY, 44, 0, Math.PI * 2);
     ctx.fill();
 
     // Curved voice-coil actuator arm & pivot bearing contour (lower-left)
     ctx.strokeStyle = '#475569';
     ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.arc(224, 580, 92, 0, Math.PI * 2);
+    ctx.arc(210, 578, 86, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = '#334155';
     ctx.beginPath();
-    ctx.arc(224, 580, 38, 0, Math.PI * 2);
+    ctx.arc(210, 578, 36, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 18;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(248, 558);
-    ctx.quadraticCurveTo(370, 510, 446, 462);
+    ctx.moveTo(234, 556);
+    ctx.quadraticCurveTo(346, 510, 418, 462);
     ctx.stroke();
 
-    // High-contrast factory specification sticker along bottom edge
+    // High-contrast factory specification sticker along bottom edge with auto-fit typography
     ctx.fillStyle = '#0f141b';
-    ctx.fillRect(88, 728, w - 176, 210);
+    ctx.fillRect(80, 728, w - 160, 210);
     ctx.fillStyle = '#2563eb';
-    ctx.fillRect(88, 728, 28, 210);
+    ctx.fillRect(80, 728, 26, 210);
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 6;
-    ctx.strokeRect(88, 728, w - 176, 210);
+    ctx.strokeRect(80, 728, w - 160, 210);
 
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    const stickerMaxW = w - 236;
+    const hddTitle = `[${slotLabel}] ${name}`;
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 54px "Segoe UI", sans-serif';
-    ctx.fillText(
-      `[${slotLabel}] ${truncateText(name, 19)}`,
-      138,
-      798,
-    );
+    fitFontSize(ctx, hddTitle, stickerMaxW, 52, 28, '"Segoe UI", sans-serif', 800);
+    ctx.fillText(hddTitle, 128, 798);
+
+    const hddSub = `3.5" SATA HDD · 7200 RPM · ${capacityGb} GB`;
     ctx.fillStyle = '#93c5fd';
-    ctx.font = '800 44px Consolas, monospace';
-    ctx.fillText(`3.5" SATA HDD · 7200 RPM · ${capacityGb} GB`, 138, 882);
+    fitFontSize(ctx, hddSub, stickerMaxW, 40, 24, 'Consolas, monospace', 800);
+    ctx.fillText(hddSub, 128, 882);
 
     // 4 machined corner Torx screws
     const screws: Array<[number, number]> = [
-      [88, 88],
-      [w - 88, 88],
-      [88, h - 88],
-      [w - 88, h - 88],
+      [84, 88],
+      [w - 84, 88],
+      [84, h - 88],
+      [w - 84, h - 88],
     ];
     for (const [sx, sy] of screws) {
       ctx.fillStyle = '#64748b';
       ctx.beginPath();
-      ctx.arc(sx, sy, 24, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 22, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#e2e8f0';
       ctx.beginPath();
-      ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 13, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#1e293b';
       ctx.beginPath();
@@ -725,8 +868,9 @@ function createRj45PortFaceTexture(connected: boolean): THREE.CanvasTexture {
   });
 }
 
+/** 1:1 aspect-matched rocker half label (face 0.20 × 0.14 -> 366 × 256) */
 function createRockerLabelTexture(symbol: 'I' | 'O'): THREE.CanvasTexture {
-  return createCanvasTexture(256, 256, (ctx, w, h) => {
+  return createCanvasTexture(366, 256, (ctx, w, h) => {
     ctx.fillStyle = '#181c22';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#64748b';
@@ -756,23 +900,24 @@ function getPortAccentHex(portLabel: string): string {
   return '#e2e8f0';
 }
 
+/** 1:1 aspect-matched rear wall silkscreen (face 1.82 × 4.56 = 0.3991; canvas 1636 × 4096 = 0.3994) */
 function createRearWallLabelTexture(
   moboPorts: string[],
   gpuPorts: string[],
   psuWatts: number | null,
 ): THREE.CanvasTexture {
-  return createCanvasTexture(2048, 4096, (ctx, w, h) => {
+  return createCanvasTexture(1636, 4096, (ctx, w, h) => {
     ctx.fillStyle = '#21262e';
     ctx.fillRect(0, 0, w, h);
 
     // Subtle metallic brushed panel seams & perimeter stamp
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.22)';
     ctx.lineWidth = 6;
-    ctx.strokeRect(44, 56, w - 88, h - 112);
+    ctx.strokeRect(36, 56, w - 72, h - 112);
 
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
     ctx.lineWidth = 3;
-    ctx.strokeRect(64, 76, w - 128, h - 152);
+    ctx.strokeRect(52, 76, w - 104, h - 152);
 
     // Exact world (z, y) -> UV mapping for rearFrameMesh (z in [-0.90, +0.92], y in [-2.29, +2.27])
     const zToPx = (z: number) => ((z + 0.9) / 1.82) * w;
@@ -791,9 +936,9 @@ function createRearWallLabelTexture(
       ctx.font = `800 ${fontSize}px Consolas, monospace`;
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
-      const padX = Math.round(fontSize * 0.48);
+      const padX = Math.round(fontSize * 0.44);
       const textW = ctx.measureText(text).width;
-      const boxW = textW + padX * 2 + 16;
+      const boxW = textW + padX * 2 + 14;
       const boxH = Math.round(fontSize * 1.54);
       const boxX =
         align === 'center'
@@ -804,16 +949,16 @@ function createRearWallLabelTexture(
       ctx.fillStyle = '#0b1017';
       ctx.fillRect(boxX, cy - boxH / 2, boxW, boxH);
       ctx.fillStyle = accent;
-      ctx.fillRect(boxX, cy - boxH / 2, 12, boxH);
+      ctx.fillRect(boxX, cy - boxH / 2, 10, boxH);
       ctx.strokeStyle = 'rgba(226, 232, 240, 0.56)';
       ctx.lineWidth = 3;
       ctx.strokeRect(boxX, cy - boxH / 2, boxW, boxH);
       ctx.fillStyle = textColor;
       const textX =
         align === 'center'
-          ? cx + 5
+          ? cx + 4
           : align === 'left'
-            ? cx + 10
+            ? cx + 8
             : cx - 2;
       ctx.fillText(text, textX, cy + 2);
       ctx.restore();
@@ -823,19 +968,19 @@ function createRearWallLabelTexture(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 66px Consolas, monospace';
-    ctx.fillText('REAR I/O', zToPx(-0.7), yToPy(2.11));
+    ctx.font = '800 54px Consolas, monospace';
+    ctx.fillText('REAR I/O', zToPx(-0.74), yToPy(2.11));
 
-    ctx.font = '800 48px Consolas, monospace';
+    ctx.font = '800 40px Consolas, monospace';
     ctx.fillStyle = '#f1f5f9';
     ctx.fillText(
       moboPorts.length > 0 ? moboPorts.join(' · ') : 'НЕТ ВИДЕО',
-      zToPx(-0.2),
+      zToPx(-0.18),
       yToPy(2.11),
     );
     ctx.fillStyle = '#bae6fd';
-    ctx.font = '800 42px Consolas, monospace';
-    ctx.fillText('USB 2.0 / 3.0 · LAN · AUDIO', zToPx(-0.7), yToPy(1.98));
+    ctx.font = '800 34px Consolas, monospace';
+    ctx.fillText('USB 2.0 / 3.0 · LAN · AUDIO', zToPx(-0.74), yToPy(1.98));
 
     // Left-margin precision callouts aligned with Rear I/O digital video sockets (py = 1.56, 1.14)
     moboPorts.slice(0, 2).forEach((portLabel, idx) => {
@@ -844,7 +989,7 @@ function createRearWallLabelTexture(
         portLabel,
         zToPx(-0.73),
         py,
-        42,
+        32,
         getPortAccentHex(portLabel),
         '#ffffff',
         'right',
@@ -868,8 +1013,9 @@ function createRearWallLabelTexture(
     // 2) GPU PCIe Expansion Bracket header + individual aligned HDMI / DP port labels above y = +0.07
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 60px Consolas, monospace';
-    ctx.fillText('GPU PCIe · ВИДЕОКАРТА', zToPx(-0.66), yToPy(0.36));
+    const gpuHeader = 'GPU PCIe · ВИДЕОКАРТА';
+    fitFontSize(ctx, gpuHeader, w * 0.76, 48, 32, 'Consolas, monospace', 800);
+    ctx.fillText(gpuHeader, zToPx(-0.68), yToPy(0.36));
 
     if (gpuPorts.length > 0) {
       const visibleGpuPorts = gpuPorts.slice(0, 2);
@@ -877,19 +1023,19 @@ function createRearWallLabelTexture(
         const pz = getGpuBracketPortZ(idx, visibleGpuPorts.length);
         const px = zToPx(pz);
         const py = yToPy(0.2);
-        drawWallPill(portLabel, px, py, 48, getPortAccentHex(portLabel));
+        drawWallPill(portLabel, px, py, 40, getPortAccentHex(portLabel));
         // Downward alignment tick straight to bracket socket
         ctx.strokeStyle = 'rgba(241, 245, 249, 0.72)';
         ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(px, py + 40);
+        ctx.moveTo(px, py + 34);
         ctx.lineTo(px, yToPy(0.08));
         ctx.stroke();
       });
     } else {
       ctx.fillStyle = '#cbd5e1';
-      ctx.font = '700 46px Consolas, monospace';
-      ctx.fillText('ЗАГЛУШКА СЛОТА', zToPx(-0.64), yToPy(0.21));
+      ctx.font = '700 38px Consolas, monospace';
+      ctx.fillText('ЗАГЛУШКА СЛОТА', zToPx(-0.66), yToPy(0.21));
     }
 
     // Subtle section divider above PSU zone
@@ -903,17 +1049,14 @@ function createRearWallLabelTexture(
     // 3) PSU Rear Wall header & aligned 220V IEC C14 / I / O callouts above y = -1.29
     ctx.textAlign = 'left';
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 58px Consolas, monospace';
-    ctx.fillText(
-      `PSU AC 220V${psuWatts ? ` · ${psuWatts}W` : ''}`,
-      zToPx(-0.74),
-      yToPy(-1.04),
-    );
+    const psuHeader = `PSU AC 220V${psuWatts ? ` · ${psuWatts}W` : ''}`;
+    fitFontSize(ctx, psuHeader, w * 0.82, 46, 32, 'Consolas, monospace', 800);
+    ctx.fillText(psuHeader, zToPx(-0.74), yToPy(-1.04));
     drawWallPill(
       PSU_PORT_LABELS.iecC14.silkscreen,
       zToPx(-0.44),
       yToPy(-1.18),
-      44,
+      34,
       '#f59e0b',
       '#fef3c7',
     );
@@ -921,15 +1064,16 @@ function createRearWallLabelTexture(
       PSU_PORT_LABELS.rockerSwitch.silkscreen,
       zToPx(-0.04),
       yToPy(-1.18),
-      44,
+      34,
       '#22c55e',
       '#ffffff',
     );
   });
 }
 
+/** 1:1 aspect-matched Rear I/O shield (face 0.66 × 1.30 = 0.5077; canvas 1040 × 2048 = 0.5078) */
 function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
-  return createCanvasTexture(1024, 2048, (ctx, w, h) => {
+  return createCanvasTexture(1040, 2048, (ctx, w, h) => {
     // Matte brushed aluminum I/O shield finish (high readability under workshop lights)
     const grad = ctx.createLinearGradient(0, 0, w, h);
     grad.addColorStop(0, '#cfd6df');
@@ -1057,8 +1201,9 @@ function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
   });
 }
 
+/** 1:1 aspect-matched GPU expansion bracket (face 1.12 × 0.46 = 2.435; canvas 1248 × 512 = 2.4375) */
 function createGpuBracketTexture(gpuPorts: string[]): THREE.CanvasTexture {
-  return createCanvasTexture(1024, 512, (ctx, w, h) => {
+  return createCanvasTexture(1248, 512, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#d2d8e0');
     grad.addColorStop(0.5, '#c1c9d3');
@@ -1079,7 +1224,7 @@ function createGpuBracketTexture(gpuPorts: string[]): THREE.CanvasTexture {
     visiblePorts.forEach((portLabel, idx) => {
       const pz = getGpuBracketPortZ(idx, visiblePorts.length);
       const px = zToPx(pz);
-      const boxW = 264;
+      const boxW = 290;
       const boxH = 98;
       const boxY = 20;
       ctx.fillStyle = '#0b1017';
@@ -1090,7 +1235,7 @@ function createGpuBracketTexture(gpuPorts: string[]): THREE.CanvasTexture {
       ctx.lineWidth = 3.5;
       ctx.strokeRect(px - boxW / 2, boxY, boxW, boxH);
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 56px Consolas, monospace';
+      ctx.font = '800 54px Consolas, monospace';
       ctx.fillText(portLabel, px, boxY + 58);
 
       // Crisp downward triangle pointer straight onto the physical socket
@@ -1106,42 +1251,49 @@ function createGpuBracketTexture(gpuPorts: string[]): THREE.CanvasTexture {
     // Subtle airflow vent framing line on lower half
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.5)';
     ctx.lineWidth = 4;
-    ctx.strokeRect(48, 336, w - 96, 128);
+    ctx.strokeRect(56, 336, w - 112, 128);
   });
 }
 
+/** 1:1 aspect-matched PSU rear wall (face 1.44 × 0.90 = 1.600; canvas 1280 × 800 = 1.600) with crisp grille clearance */
 function createPsuRearSilkscreenTexture(
   psuWatts: number | null,
 ): THREE.CanvasTexture {
-  return createCanvasTexture(1024, 512, (ctx, w, h) => {
+  return createCanvasTexture(1280, 800, (ctx, w, h) => {
     ctx.fillStyle = '#161a20';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(203, 213, 225, 0.42)';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
 
-    // Realistic honeycomb exhaust grille on the right half of PSU rear wall
+    // PSU panel bounds: z in [-0.74, +0.70] (d=1.44), y in [-2.19, -1.29] (h=0.90)
+    // I / O bezel spans z in [-0.18, +0.10] -> u <= 0.5833; grille starts cleanly at u = 0.65 (zero overlap!)
+    const grilleX = Math.round(w * 0.65);
+    const grilleW = Math.round(w * 0.31);
+    const grilleY = 112;
+    const grilleH = h - 202;
+
     ctx.save();
     ctx.beginPath();
-    ctx.rect(w * 0.56, 74, w * 0.39, h - 136);
+    ctx.rect(grilleX, grilleY, grilleW, grilleH);
     ctx.clip();
     ctx.fillStyle = '#090c11';
-    ctx.fillRect(w * 0.56, 74, w * 0.39, h - 136);
+    ctx.fillRect(grilleX, grilleY, grilleW, grilleH);
 
-    const r = 15;
+    const r = 20;
     const dx = r * 1.78;
     const dy = r * 1.54;
     ctx.strokeStyle = '#3d4755';
-    ctx.lineWidth = 4;
-    for (let row = 0; row < 18; row += 1) {
-      for (let col = 0; col < 18; col += 1) {
-        const cx = w * 0.57 + col * dx + (row % 2 === 0 ? 0 : dx / 2);
-        const cy = 82 + row * dy;
+    ctx.lineWidth = 5;
+    for (let row = 0; row < 22; row += 1) {
+      for (let col = 0; col < 14; col += 1) {
+        const cx = grilleX + 12 + col * dx + (row % 2 === 0 ? 0 : dx / 2);
+        const cy = grilleY + 14 + row * dy;
         ctx.beginPath();
         for (let s = 0; s < 6; s += 1) {
           const ang = (Math.PI / 3) * s + Math.PI / 6;
-          const hx = cx + Math.cos(ang) * (r - 2);
-          const hy = cy + Math.sin(ang) * (r - 2);
+          const hx = cx + Math.cos(ang) * (r - 2.5);
+          const hy = cy + Math.sin(ang) * (r - 2.5);
           if (s === 0) ctx.moveTo(hx, hy);
           else ctx.lineTo(hx, hy);
         }
@@ -1151,51 +1303,62 @@ function createPsuRearSilkscreenTexture(
     }
     ctx.restore();
     ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(w * 0.56, 74, w * 0.39, h - 136);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(grilleX, grilleY, grilleW, grilleH);
 
-    // PSU panel bounds: z in [-0.74, +0.70] (d=1.44), y in [-2.19, -1.29] (h=0.90)
     const zToPx = (z: number) => ((z + 0.74) / 1.44) * w;
     const yToPy = (y: number) => ((-1.29 - y) / 0.9) * h;
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // Crisp framed 220V IEC C14 label above inlet
+    // Crisp framed 220V IEC C14 label above inlet (z = -0.44 -> x = 267)
     const iecX = zToPx(-0.44);
     const topLabelY = yToPy(-1.4);
+    const iecBoxW = 340;
+    const labelBoxH = 82;
     ctx.fillStyle = '#090d13';
-    ctx.fillRect(iecX - 150, topLabelY - 30, 300, 60);
+    ctx.fillRect(iecX - iecBoxW / 2, topLabelY - labelBoxH / 2, iecBoxW, labelBoxH);
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(iecX - 150, topLabelY - 30, 300, 60);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(iecX - iecBoxW / 2, topLabelY - labelBoxH / 2, iecBoxW, labelBoxH);
     ctx.fillStyle = '#fef3c7';
-    ctx.font = '800 38px Consolas, monospace';
+    fitFontSize(
+      ctx,
+      PSU_PORT_LABELS.iecC14.silkscreen,
+      iecBoxW - 32,
+      44,
+      28,
+      'Consolas, monospace',
+      800,
+    );
     ctx.fillText(PSU_PORT_LABELS.iecC14.silkscreen, iecX, topLabelY + 2);
 
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 26px Consolas, monospace';
+    ctx.font = '700 30px Consolas, monospace';
     ctx.fillText('AC 220-240V~ 50Hz', iecX, yToPy(-2.08));
 
-    // Crisp framed I / O label above rocker switch
+    // Crisp framed I / O label above rocker switch (z = -0.04 -> x = 622, stays strictly left of grille x = 832!)
     const swX = zToPx(-0.04);
+    const swBoxW = 176;
     ctx.fillStyle = '#090d13';
-    ctx.fillRect(swX - 76, topLabelY - 30, 152, 60);
+    ctx.fillRect(swX - swBoxW / 2, topLabelY - labelBoxH / 2, swBoxW, labelBoxH);
     ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(swX - 76, topLabelY - 30, 152, 60);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(swX - swBoxW / 2, topLabelY - labelBoxH / 2, swBoxW, labelBoxH);
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 38px Consolas, monospace';
+    ctx.font = '800 44px Consolas, monospace';
     ctx.fillText(PSU_PORT_LABELS.rockerSwitch.silkscreen, swX, topLabelY + 2);
 
     ctx.fillStyle = '#e2e8f0';
-    ctx.font = '700 26px Consolas, monospace';
+    ctx.font = '700 30px Consolas, monospace';
     ctx.fillText('ВКЛ / ВЫКЛ', swX, yToPy(-2.08));
 
     if (psuWatts) {
+      const ratingText = `ATX ${psuWatts}W · 80+`;
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 32px Consolas, monospace';
-      ctx.fillText(`ATX ${psuWatts}W · 80+`, w * 0.755, 42);
+      fitFontSize(ctx, ratingText, grilleW, 38, 24, 'Consolas, monospace', 800);
+      ctx.fillText(ratingText, grilleX + grilleW / 2, 62);
     }
   });
 }
@@ -3393,15 +3556,6 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       gpuShroud.position.set(1.15, -0.09, 0.54);
       gpuPivot.add(gpuShroud);
 
-      // Horizontal exposed copper heatpipe strip along shroud side edge
-      const heatpipe = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.024, 0.024, 1.98, 10)),
-        matCopper,
-      );
-      heatpipe.rotation.z = Math.PI / 2;
-      heatpipe.position.set(1.15, 0.02, 1.01);
-      gpuPivot.add(heatpipe);
-
       // Dual Axial Fans mounted on lower intake shroud (-Y face)
       for (const fx of [0.68, 1.56]) {
         const ring = new THREE.Mesh(
@@ -3624,9 +3778,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     zone: 'storage',
   };
 
-  // 4-bay drive cage shelf brackets (centered cleanly for crystal-clear storage close-up!)
-  for (let bay = 0; bay < 4; bay += 1) {
-    const by = 0.96 - bay * 0.56;
+  // 4-bay drive cage shelf brackets (0 = top 0.96, 1 = 0.40, 2 = 2nd from bottom -0.16, 3 = bottom -0.72)
+  for (let bay = 0; bay < STORAGE_BAY_Y_COORDS.length; bay += 1) {
+    const by = STORAGE_BAY_Y_COORDS[bay];
     const tray = addBox(
       storageGroup,
       0.94,
@@ -3659,6 +3813,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     interactiveMeshes.push(storageHitBox);
   }
 
+  // Precompute deterministic shelf bays for all SATA drives (SSD -> top shelf 0, HDD -> 2nd shelf from bottom 2!)
+  const sataDriveSpecs: Array<{ interface: StorageInterface }> = [];
+  for (const drive of state.drives) {
+    const spec = getStorageById(drive.storageId);
+    if (spec?.interface !== 'M2_NVME') {
+      sataDriveSpecs.push({ interface: spec?.interface ?? 'SATA_25_SSD' });
+    }
+  }
+  const sataBayIndices = assignSataDriveBayIndices(sataDriveSpecs);
+
   let m2RenderIdx = 0;
   let sataRenderIdx = 0;
 
@@ -3678,7 +3842,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       // M.2 M-Key socket + gold pins + realistic controller & NAND flash packages
       addBox(m2Group, 0.09, 0.19, 0.08, matPlasticBlack, m2X + 0.34, m2Y, -0.61);
       addBox(m2Group, 0.04, 0.14, 0.03, matGold, m2X + 0.3, m2Y, -0.585);
-      // M.2 stick body
+      // M.2 stick body (1:1 aspect ratio 0.68 × 0.16 = 4.25 -> 1088 × 256)
       const m2LabelTex = trackTex(
         createLabelTexture(
           drive.slotLabel,
@@ -3686,6 +3850,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           '#1b2028',
           '#f8fafc',
           '#1f7a4c',
+          1088,
+          256,
         ),
       );
       const m2Mat = trackMat(
@@ -3717,13 +3883,15 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       continue;
     }
 
-    // 2.5" SATA SSD (slim anodized chassis) vs 3.5" SATA HDD (chunky die-cast desktop drive with brushed platter cover!)
-    const bayY = 0.96 - sataRenderIdx * 0.56;
+    // 2.5" SATA SSD (slim anodized chassis) vs 3.5" SATA HDD (chunky die-cast desktop drive on bay 2 when mixed!)
+    const bayIdx = sataBayIndices[sataRenderIdx] ?? (sataRenderIdx % STORAGE_BAY_Y_COORDS.length);
+    const bayY = STORAGE_BAY_Y_COORDS[bayIdx] ?? (0.96 - sataRenderIdx * 0.56);
     const driveW = isHdd ? 0.94 : 0.78;
     const driveH = isHdd ? 0.27 : 0.165;
     const driveD = isHdd ? 1.02 : 0.84;
     const halfDriveW = driveW / 2;
     const driveCenterY = bayY - 0.12 + driveH / 2;
+    const currentSataOrder = sataRenderIdx;
     sataRenderIdx += 1;
 
     const driveUnit = new THREE.Group();
@@ -3757,13 +3925,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           metalness: 0.26,
         }),
       );
+      // 1:1 aspect-matched 3.5" HDD front face (0.94 × 0.1836 = 5.12 -> 1312 × 256) with zero truncation!
       const hddFrontTex = trackTex(
         createLabelTexture(
-          `[${drive.slotLabel}] ${truncateText(spec?.name ?? drive.storageId, 16)}`,
+          `[${drive.slotLabel}] ${spec?.name ?? drive.storageId}`,
           `3.5" HDD · 7200 RPM · ${spec?.capacityGb ?? 0} GB`,
           '#e2e8f0',
           '#0f172a',
           '#2563eb',
+          1312,
+          256,
         ),
       );
       const hddFrontMat = trackMat(
@@ -3774,7 +3945,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         }),
       );
 
-      // Lower die-cast black aluminum housing (bottom 70% of height)
+      // Lower die-cast black aluminum housing (bottom 68% of height)
       const lowerH = driveH * 0.68;
       const lowerMesh = new THREE.Mesh(
         trackGeom(new THREE.BoxGeometry(driveW, lowerH, driveD)),
@@ -3839,21 +4010,37 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         }
       }
     } else {
-      // Sleek, slim anodized dark-gunmetal 2.5" SATA SSD
-      const ssdLabelTex = trackTex(
+      // Sleek, slim anodized dark-gunmetal 2.5" SATA SSD with 1:1 front banner (1280×272) & dedicated square top cover (768×832)!
+      const ssdFrontTex = trackTex(
         createLabelTexture(
-          `[${drive.slotLabel}] ${truncateText(spec?.name ?? drive.storageId, 16)}`,
+          `[${drive.slotLabel}] ${spec?.name ?? drive.storageId}`,
           `2.5" SATA SSD · ${spec?.capacityGb ?? 0} GB`,
           '#27303c',
           '#f8fafc',
           '#d99626',
+          1280,
+          272,
         ),
       );
-      const ssdFaceMat = trackMat(
+      const ssdFrontMat = trackMat(
         new THREE.MeshStandardMaterial({
-          map: ssdLabelTex,
+          map: ssdFrontTex,
           roughness: 0.68,
           metalness: 0.14,
+        }),
+      );
+      const ssdTopTex = trackTex(
+        createSsdTopCoverTexture(
+          drive.slotLabel,
+          spec?.name ?? drive.storageId,
+          spec?.capacityGb ?? 0,
+        ),
+      );
+      const ssdTopMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: ssdTopTex,
+          roughness: 0.54,
+          metalness: 0.24,
         }),
       );
       const bodyMesh = new THREE.Mesh(
@@ -3861,9 +4048,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         [
           matSsdChassis,
           sataSideMat,
-          ssdFaceMat,
+          ssdTopMat,
           matSsdChassis,
-          ssdFaceMat,
+          ssdFrontMat,
           matSsdChassis,
         ],
       );
@@ -3888,6 +4075,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         driveUnit.quaternion,
         driveUnit.scale,
       );
+      const invDriveMatrix = driveMatrix.clone().invert();
       const portEdgeX = -halfDriveW - 0.01;
       const bladeEdgeX = -halfDriveW - 0.03;
 
@@ -3907,14 +4095,24 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       // Gleaming silver spring-steel locking clip on SATA Data plug
       addBox(dataGroup, 0.08, 0.1, 0.09, matChrome, dataPlugX + 0.02, 0.012, 0.22);
 
-      // Vivid red flat SATA Data ribbon cable routing toward motherboard SATA1..4 block
+      // Vivid red flat SATA Data ribbon cable curving cleanly into its own motherboard SATA1..4 header port!
+      const mbSataTargetLocal = new THREE.Vector3(
+        0.91,
+        -0.28 - (currentSataOrder % 4) * 0.12,
+        -0.59,
+      ).applyMatrix4(invDriveMatrix);
       const redCable = createTube(
         [
           new THREE.Vector3(dataPlugX - 0.06, 0, 0.22),
-          new THREE.Vector3(dataPlugX - 0.34, -0.04, 0.08),
-          new THREE.Vector3(-1.05, -0.35, -0.42),
+          new THREE.Vector3(dataPlugX - 0.34, -0.02, 0.12),
+          new THREE.Vector3(
+            (dataPlugX - 0.34 + mbSataTargetLocal.x) * 0.5,
+            (mbSataTargetLocal.y - 0.04) * 0.5,
+            mbSataTargetLocal.z * 0.55,
+          ),
+          mbSataTargetLocal,
         ],
-        0.024,
+        0.022,
         matWireRed,
         trackGeom,
       );
@@ -3951,11 +4149,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         0.01,
         0.22,
       ).applyMatrix4(driveMatrix);
-      const dataWorldPos = new THREE.Vector3(
-        dataPlugX - 0.56,
-        0.2,
-        0.34,
-      ).applyMatrix4(driveMatrix);
+      // Clean shelf-aligned world pin position so Data & Power pins sit neatly beside each drive with zero bunching!
+      const dataWorldPos = new THREE.Vector3(0.56, driveCenterY + 0.16, 0.14);
       const drivePinLabels = getStorageDrivePinLabels(drive.slotLabel);
       hotspots.push({
         id: `sata-data-${drive.instanceId}`,
@@ -3987,7 +4182,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         : -halfDriveW - 0.42;
       addBox(pwrGroup, 0.17, 0.095, 0.37, matPlugDark, pwrPlugX, 0, -0.14);
 
-      // Authentic 5-wire SATA Power harness (orange 3.3V, black GND, red 5V, black GND, yellow 12V)
+      // Authentic 5-wire SATA Power harness routed neatly downward to PSU shroud pass-through
       const sataPwrWires = [
         matWireOrange,
         matWireBlack,
@@ -3995,15 +4190,22 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         matWireBlack,
         matWireYellow,
       ];
+      const shroudExitLocal = new THREE.Vector3(1.06, -1.24, -0.34).applyMatrix4(
+        invDriveMatrix,
+      );
       sataPwrWires.forEach((wMat, wi) => {
         const dz = -0.26 + wi * 0.06;
         const tube = createTube(
           [
             new THREE.Vector3(pwrPlugX - 0.06, 0, dz),
-            new THREE.Vector3(pwrPlugX - 0.28, -0.16, dz - 0.04),
-            new THREE.Vector3(-0.88, -1.2 - bayY, -0.22 + wi * 0.03),
+            new THREE.Vector3(pwrPlugX - 0.28, -0.14, dz - 0.04),
+            new THREE.Vector3(
+              shroudExitLocal.x,
+              shroudExitLocal.y,
+              shroudExitLocal.z + (wi - 2) * 0.028,
+            ),
           ],
-          0.015,
+          0.014,
           wMat,
           trackGeom,
         );
@@ -4041,11 +4243,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         0.0,
         -0.14,
       ).applyMatrix4(driveMatrix);
-      const pwrWorldPos = new THREE.Vector3(
-        pwrPlugX - 0.92,
-        -0.12,
-        -0.14,
-      ).applyMatrix4(driveMatrix);
+      const pwrWorldPos = new THREE.Vector3(0.46, driveCenterY - 0.14, -0.06);
       hotspots.push({
         id: `sata-power-${drive.instanceId}`,
         testId: `svg-sata-power-${drive.instanceId}`,
@@ -4078,7 +4276,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   root.add(psuIoGroup);
   const psuZoneAction: RigAction = { type: 'SET_ZOOM_ZONE', zone: 'psu_io' };
 
-  // PSU Box visible inside bottom shroud window on Overview
+  // PSU Box visible inside bottom shroud window on Overview (1:1 aspect ratio 1.62 × 0.86 = 1.884 -> 1024 × 544)
   if (psu) {
     const psuTex = trackTex(
       createLabelTexture(
@@ -4087,6 +4285,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         '#1b2028',
         '#f5f2eb',
         '#1f7a4c',
+        1024,
+        544,
       ),
     );
     const psuFrontMat = trackMat(
@@ -5284,7 +5484,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
                 .join(' · ')
             : 'Отсеки пусты',
         ariaLabel: CASE_NODE_DESCRIPTORS.storage.ariaLabelRu,
-        worldPos: new THREE.Vector3(1.66, -0.14, 0.42),
+        worldPos: new THREE.Vector3(1.66, -0.78, 0.42),
         action: storageZoneAction,
         zoneHover: 'storage',
         kind: 'overview-node',

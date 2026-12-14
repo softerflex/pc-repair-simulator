@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Точная 3D-проекция экрана монитора под углом, неискажённая 3D-типографика 1:1, зазор решётки БП и раскладка полок SSD/HDD / Exact Oblique 3D Monitor Homography, 1:1 Aspect-Matched 3D Typography, PSU Grille Clearance & Clean SSD/HDD Shelf Spacing
+
+### 🇷🇺 Русский
+- **Исправлено:**
+  - **Экран 3D-монитора под углом (`±45°`, `30°–60°`):** внедрена точная 8-степенная проективная гомография (`matrix3d(...)` с `transform-origin: 0 0` и точностью углов `< 0.05px` относительно `THREE.PerspectiveCamera`) и плавное отдаление камеры на наклонных ракурсах (`0°` и `180°` не изменились) — содержимое экрана монитора больше не обрезается сверху и не искажается под углом `±45°`, а края рамки прилегают без белых зазоров и ореолов.
+  - **1:1 пропорции текстур и чёткая 3D-типографика без растягивания (`pcCaseBuilder.ts`):** все 3D-текстуры приведены в точное соответствие пропорциям граней с автоподбором размера шрифта (`fitFontSize`) без обрезки многоточием: боковая стенка БП (`1024×544`), кожух видеокарты (`1792×256`), передняя и верхняя крышки `2.5" SATA SSD` (`1280×272` и `768×832`), `3.5" SATA HDD` (`1312×256` и `944×1024`), `M.2 NVMe` (`1088×256`), задняя панель корпуса (`1636×4096`), щиток `Rear I/O` (`1040×2048`), планка видеокарты (`1248×512`), задняя панель БП (`1280×800`) и клавиша `I / O` (`366×256`).
+  - **Видеокарта (`gpu_pcie` и обзор):** удалена горизонтальная медная полоса, перекрывавшая надписи на кожухе видеокарты; полностью читаются название, `PCIe 4.0 x16` и рамка `PCIe 6+2 pin / 8-PIN PWR →` с чистым зазором до кабеля 8-pin.
+  - **Задняя панель БП (`psu_io`):** сотовая вентиляционная решётка смещена вправо (`65%..96%` ширины пластины, подпись `ATX {W}W · 80+` по центру решётки), полностью устранено наложение решётки на тумблер питания `I / O`.
+  - **Корзина накопителей (`storage` и обзор):** добавлен детерминированный распределитель полок `assignSataDriveBayIndices` — в смешанных сборках `2.5" SATA SSD` размещается на верхней полке (`0`), а `3.5" SATA HDD` — на второй полке снизу (`2`), оставляя свободную полку между дисками и аккуратно разводя SATA-кабели и метки без «каши».
+- **Проверено:**
+  - Пройдены все **170/170** unit-тестов Vitest (включая проверку точности `matrix3d` `< 0.05px` против реальной `THREE.PerspectiveCamera` на `0°/+30°/+45°/-45°/60°` и раскладку полок `assignSataDriveBayIndices`) и **12/12** E2E-тестов Playwright в Chrome (0 ошибок консоли/страницы), визуально проверены все 7 контрольных ракурсов + живой деплой.
+
+### 🇬🇧 English
+- **Fixed:**
+  - **Oblique 3D Monitor Screen Projection (`±45°`, `30°–60°`):** replaced approximate CSS `rotateY` with exact closed-form 8-DOF planar homography (`matrix3d(...)` with `transform-origin: 0 0`, locking all 4 overlay corners within `< 0.05px` of `THREE.PerspectiveCamera`) plus proportional oblique camera pullback (`0` change at `0°` and `180°`), eliminating top bezel clipping, skew, and border seams at `±45°`.
+  - **1:1 Aspect-Matched 3D Textures & Auto-Fit Typography (`pcCaseBuilder.ts`):** matched every 3D canvas texture ratio 1:1 to its physical box face with `fitFontSize` (eliminating stretched text and `...` cutoffs): PSU side (`1024×544`), GPU shroud (`1792×256`), `2.5" SATA SSD` front/top (`1280×272` / `768×832`), `3.5" SATA HDD` front/top (`1312×256` / `944×1024`), `M.2 NVMe` (`1088×256`), rear wall (`1636×4096`), Rear I/O shield (`1040×2048`), GPU bracket (`1248×512`), PSU rear plate (`1280×800`), and `I / O` rocker (`366×256`).
+  - **GPU Shroud Clarity (`gpu_pcie` & overview):** removed the horizontal copper strip cutting across GPU text and shifted the `PCIe 6+2 pin / 8-PIN PWR →` badge cleanly left of the 8-pin cable harness so all GPU specs (`PCIe 4.0 x16`) and power labels stay 100% unobstructed.
+  - **PSU Rear Exhaust Grille Clearance (`psu_io`):** moved the honeycomb exhaust grille right (`65%..96%` of PSU plate width, `ATX {W}W · 80+` centered above), leaving a crisp steel clearance gap beside the `I / O` rocker bezel.
+  - **Storage Cage Shelf Allocation (`storage` & overview):** added `assignSataDriveBayIndices` placing `2.5" SATA SSD` on the top shelf (`0`) and `3.5" SATA HDD` on the **2nd shelf from the bottom (`2`)** in mixed builds, spacing SATA cables and pins cleanly with zero crowding.
+- **Verified:**
+  - All **170/170** Vitest unit tests (including `< 0.05px` `matrix3d` corner-lock verification against `THREE.PerspectiveCamera` across `0°/+30°/+45°/-45°/60°` and `assignSataDriveBayIndices`) and **12/12** Playwright Chrome E2E specs passed with zero console/page errors; visually audited all 7 Chrome views plus live Vercel production.
+
+---
+
 ## [2026-12-14] — Ethernet RJ-45, съёмная батарейка CR2032, 3D-термопаста и 4 вида кулеров, iGPU-сборки, 3.5" HDD и 37 сценариев / Ethernet RJ-45, Removable CR2032 Battery, 3D Thermal Paste & 4 Cooler Styles, iGPU Builds, 3.5" HDD & 37 Scenarios
 
 ### 🇷🇺 Русский

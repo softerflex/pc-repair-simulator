@@ -1205,6 +1205,7 @@
 .monitor-3d-body {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
   z-index: 3;
 }
@@ -1218,6 +1219,11 @@
 
 .monitor-3d-face-front {
   position: absolute;
+  transform-origin: 0 0;
+  transform-style: flat;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  overflow: hidden;
   will-change: transform, opacity;
 }
 
@@ -1231,7 +1237,7 @@
   pointer-events: none;
 }
 
-/* Front bezel & chin — fluidly matches projected 3D screen+chin quad */
+/* Front bezel & chin — blends flush into Three.js #161a20 monitor cavity at any angle */
 .monitor-front-shell {
   width: 100%;
   height: 100%;
@@ -1248,11 +1254,11 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #1e2228;
-  border-radius: 6px;
-  padding: 6px 6px 0;
-  border: 1px solid #353b45;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: #161a20;
+  border-radius: 2px;
+  padding: 5px 5px 0;
+  border: none;
+  box-shadow: none;
 }
 
 .monitor-screen {
@@ -1261,12 +1267,15 @@
   min-width: 0;
   min-height: 0;
   background: #0b0e14;
-  border-radius: 3px;
+  border: 1px solid #262c36;
+  border-radius: 2px;
   color: #f1f5f9;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #3b4452 #0b0e14;
   -webkit-user-select: none;
   user-select: none;
   cursor: grab;

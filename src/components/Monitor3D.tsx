@@ -160,7 +160,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
         frontEl.style.top = `${rect.top.toFixed(2)}px`;
         frontEl.style.width = `${rect.width.toFixed(2)}px`;
         frontEl.style.height = `${rect.height.toFixed(2)}px`;
-        frontEl.style.transformOrigin = 'center center';
+        frontEl.style.transformOrigin = rect.transformOrigin;
         frontEl.style.transform = rect.transform;
         frontEl.style.opacity = `${rect.opacity}`;
       }

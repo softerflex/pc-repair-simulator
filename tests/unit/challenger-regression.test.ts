@@ -188,9 +188,14 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
 
     it('produces distinct symptom signatures for every fault in ALL_FAULT_IDS', () => {
       const signatures = new Set<string>();
+      let sigSeed = 987654321;
+      const sigRng = () => {
+        sigSeed = (sigSeed * 1664525 + 1013904223) >>> 0;
+        return sigSeed / 4294967296;
+      };
       for (const faultId of ALL_FAULT_IDS) {
         expect(FAULT_CATALOG[faultId]).toBeDefined();
-        const rig = generateFaultRig({ faultId });
+        const rig = generateFaultRig({ faultId, rng: sigRng });
         expect(isFaultConditionFixed(rig)).toBe(false);
 
         const afterPower = rigReducer(rig, { type: 'POWER_ON' });

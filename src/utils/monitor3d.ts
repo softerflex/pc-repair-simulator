@@ -59,6 +59,8 @@ export const MONITOR_CAMERA_FOV = 36;
 export const MONITOR_CAMERA_TARGET_Y =
   (MONITOR_HEAD_GEOMETRY.topY + MONITOR_STAND_GEOMETRY.deskY) / 2;
 export const MONITOR_REAR_CAMERA_TARGET_Y = -0.16;
+/** Exact turntable-local Z plane of the recessed front HTML screen + chin overlay cavity. */
+export const MONITOR_OVERLAY_LOCAL_Z = MONITOR_HEAD_GEOMETRY.depth / 2 - 0.004;
 
 export interface MonitorPortDescriptor {
   id: MonitorInput | 'iec_c14';
@@ -197,12 +199,25 @@ export function computeMonitorCameraDistance(
   const fitWidth = 5.02 + (3.54 - 5.02) * zoom;
   const rearPortPlaneOffset = 0.29 * zoom;
 
-  return (
+  const baseDist =
     Math.max(
       fitHeight / 2 / tanHalfFov,
       fitWidth / 2 / (tanHalfFov * Math.max(0.55, safeAspect)),
-    ) + rearPortPlaneOffset
-  );
+    ) + rearPortPlaneOffset;
+
+  // On oblique front angles (e.g. ±30°..±65°), pull back proportionally to sin(|yaw|) so the
+  // forward-swinging near bezel corner stays strictly inside the viewport with zero clipping.
+  // Strictly 0 at 0° and 180° so flat front & zoomed rear distances remain identical.
+  let obliquePullback = 0;
+  if (typeof rearOrYaw === 'number') {
+    const absYawRad =
+      (Math.abs(normalizeMonitorYaw(rearOrYaw)) * Math.PI) / 180;
+    const sinYaw = Math.sin(absYawRad);
+    obliquePullback =
+      (1 - zoom) * ((MONITOR_HEAD_GEOMETRY.width / 2) * sinYaw * 1.12);
+  }
+
+  return baseDist + obliquePullback;
 }
 
 export function computeMonitorOverlayPerspectivePx(
@@ -253,6 +268,18 @@ export interface MonitorOverlayRectInput {
   yawDeg: number;
 }
 
+export interface MonitorScreenPoint {
+  x: number;
+  y: number;
+}
+
+export interface MonitorOverlayCorners {
+  topLeft: MonitorScreenPoint;
+  topRight: MonitorScreenPoint;
+  bottomRight: MonitorScreenPoint;
+  bottomLeft: MonitorScreenPoint;
+}
+
 export interface MonitorOverlayRect {
   left: number;
   top: number;
@@ -261,7 +288,155 @@ export interface MonitorOverlayRect {
   perspPx: number;
   opacity: number;
   visible: boolean;
+  transformOrigin: string;
   transform: string;
+  corners: MonitorOverlayCorners;
+}
+
+function formatCssMatrixNumber(value: number): string {
+  if (!Number.isFinite(value) || Math.abs(value) < 1e-10) {
+    return '0';
+  }
+  return value.toFixed(8);
+}
+
+/**
+ * Projects the exact 4 3D corners of the monitor front screen+chin overlay cavity
+ * (`z = MONITOR_OVERLAY_LOCAL_Z`) through the exact Three.js turntable Y rotation
+ * and PerspectiveCamera pinhole projection.
+ */
+export function computeMonitorOverlayCorners({
+  viewportWidth,
+  viewportHeight,
+  cameraDistance,
+  cameraTargetY = MONITOR_CAMERA_TARGET_Y,
+  fovDeg = MONITOR_CAMERA_FOV,
+  yawDeg,
+}: MonitorOverlayRectInput): MonitorOverlayCorners {
+  const safeW =
+    Number.isFinite(viewportWidth) && viewportWidth > 0 ? viewportWidth : 1;
+  const safeH =
+    Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 1;
+  const safeDist =
+    Number.isFinite(cameraDistance) &&
+    cameraDistance > MONITOR_HEAD_GEOMETRY.depth
+      ? cameraDistance
+      : computeMonitorCameraDistance(safeW / safeH, fovDeg, yawDeg);
+
+  const metrics = getMonitorFaceMetrics(yawDeg);
+  const perspPx = computeMonitorOverlayPerspectivePx(safeH, fovDeg);
+  const yawRad = (metrics.yawDeg * Math.PI) / 180;
+  const cosY = Math.cos(yawRad);
+  const sinY = Math.sin(yawRad);
+
+  const halfW = MONITOR_HEAD_GEOMETRY.overlayWidth / 2;
+  const topY =
+    MONITOR_HEAD_GEOMETRY.overlayCenterY +
+    MONITOR_HEAD_GEOMETRY.overlayHeight / 2;
+  const botY =
+    MONITOR_HEAD_GEOMETRY.overlayCenterY -
+    MONITOR_HEAD_GEOMETRY.overlayHeight / 2;
+  const lz = MONITOR_OVERLAY_LOCAL_Z;
+
+  const projectLocal = (lx: number, ly: number): MonitorScreenPoint => {
+    // Matches Three.js Object3D.rotation.y = yawRad exactly
+    const wx = lx * cosY + lz * sinY;
+    const wy = ly;
+    const wz = -lx * sinY + lz * cosY;
+    const depth = Math.max(0.05, safeDist - wz);
+    return {
+      x: safeW * 0.5 + (wx / depth) * perspPx,
+      y: safeH * 0.5 - ((wy - cameraTargetY) / depth) * perspPx,
+    };
+  };
+
+  return {
+    topLeft: projectLocal(-halfW, topY),
+    topRight: projectLocal(halfW, topY),
+    bottomRight: projectLocal(halfW, botY),
+    bottomLeft: projectLocal(-halfW, botY),
+  };
+}
+
+/**
+ * Paul Heckbert exact closed-form 8-DOF planar homography mapping local quad
+ * `[0, srcW] × [0, srcH]` (with `transform-origin: 0 0`) onto the 4 exact destination points
+ * `[(x0,y0), (x1,y1), (x2,y2), (x3,y3)]`, emitted as column-major CSS `matrix3d(...)`.
+ */
+function computeQuadHomographyMatrix3d(
+  srcW: number,
+  srcH: number,
+  q0: MonitorScreenPoint,
+  q1: MonitorScreenPoint,
+  q2: MonitorScreenPoint,
+  q3: MonitorScreenPoint,
+): string {
+  if (srcW <= 1e-6 || srcH <= 1e-6) {
+    return 'none';
+  }
+  const x0 = q0.x;
+  const y0 = q0.y;
+  const x1 = q1.x;
+  const y1 = q1.y;
+  const x2 = q2.x;
+  const y2 = q2.y;
+  const x3 = q3.x;
+  const y3 = q3.y;
+
+  const dx1 = x1 - x2;
+  const dx2 = x3 - x2;
+  const dx3 = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2;
+  const dy2 = y3 - y2;
+  const dy3 = y0 - y1 + y2 - y3;
+
+  const det = dx1 * dy2 - dx2 * dy1;
+  if (!Number.isFinite(det) || Math.abs(det) < 1e-9) {
+    return 'none';
+  }
+
+  const g = (dx3 * dy2 - dx2 * dy3) / det;
+  const h = (dx1 * dy3 - dx3 * dy1) / det;
+
+  const a = x1 - x0 + g * x1;
+  const b = x3 - x0 + h * x3;
+  const c = x0;
+  const d = y1 - y0 + g * y1;
+  const e = y3 - y0 + h * y3;
+  const f = y0;
+
+  // Scale source coordinates from [0, srcW] x [0, srcH] to unit square [0, 1]^2
+  const A = a / srcW;
+  const B = b / srcH;
+  const C = c;
+  const D = d / srcW;
+  const E = e / srcH;
+  const F = f;
+  const G = g / srcW;
+  const H = h / srcH;
+
+  // Column-major 4x4 CSS matrix3d:
+  // col1=[A, D, 0, G], col2=[B, E, 0, H], col3=[0, 0, 1, 0], col4=[C, F, 0, 1]
+  return `matrix3d(${[
+    A,
+    D,
+    0,
+    G,
+    B,
+    E,
+    0,
+    H,
+    0,
+    0,
+    1,
+    0,
+    C,
+    F,
+    0,
+    1,
+  ]
+    .map(formatCssMatrixNumber)
+    .join(', ')})`;
 }
 
 export function computeMonitorOverlayRect({
@@ -280,15 +455,11 @@ export function computeMonitorOverlayRect({
     Number.isFinite(cameraDistance) &&
     cameraDistance > MONITOR_HEAD_GEOMETRY.depth
       ? cameraDistance
-      : computeMonitorCameraDistance(
-          safeW / safeH,
-          fovDeg,
-          isMonitorRearVisible(yawDeg),
-        );
+      : computeMonitorCameraDistance(safeW / safeH, fovDeg, yawDeg);
 
   const metrics = getMonitorFaceMetrics(yawDeg);
   const perspPx = computeMonitorOverlayPerspectivePx(safeH, fovDeg);
-  const dz = safeDist - MONITOR_HEAD_GEOMETRY.depth / 2;
+  const dz = safeDist - MONITOR_OVERLAY_LOCAL_Z;
   const scale = perspPx / dz;
 
   const width = MONITOR_HEAD_GEOMETRY.overlayWidth * scale;
@@ -297,22 +468,42 @@ export function computeMonitorOverlayRect({
   const centerY =
     safeH * 0.5 -
     (MONITOR_HEAD_GEOMETRY.overlayCenterY - cameraTargetY) * scale;
+  const left = centerX - width / 2;
+  const top = centerY - height / 2;
+
+  const corners = computeMonitorOverlayCorners({
+    viewportWidth: safeW,
+    viewportHeight: safeH,
+    cameraDistance: safeDist,
+    cameraTargetY,
+    fovDeg,
+    yawDeg,
+  });
 
   const roundedYaw = Math.round(metrics.yawDeg * 100) / 100;
-  const transform =
-    roundedYaw === 0
-      ? 'none'
-      : `perspective(${perspPx.toFixed(2)}px) rotateY(${roundedYaw}deg)`;
+  let transform = 'none';
+  if (roundedYaw !== 0 && !metrics.rearVisible) {
+    transform = computeQuadHomographyMatrix3d(
+      width,
+      height,
+      { x: corners.topLeft.x - left, y: corners.topLeft.y - top },
+      { x: corners.topRight.x - left, y: corners.topRight.y - top },
+      { x: corners.bottomRight.x - left, y: corners.bottomRight.y - top },
+      { x: corners.bottomLeft.x - left, y: corners.bottomLeft.y - top },
+    );
+  }
 
   return {
-    left: centerX - width / 2,
-    top: centerY - height / 2,
+    left,
+    top,
     width,
     height,
     perspPx,
     opacity: metrics.opacity,
     visible: !metrics.rearVisible,
+    transformOrigin: '0 0',
     transform,
+    corners,
   };
 }
 

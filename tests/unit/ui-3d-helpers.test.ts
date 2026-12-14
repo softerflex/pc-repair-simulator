@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import {
   GPUS,
   MOTHERBOARDS,
@@ -24,6 +25,8 @@ import {
   CASE_CAMERA_PRESETS,
   CASE_CAMERA_ZOOM_BOUNDS,
   DEFAULT_DEOVERLAP_MAX_ITERATIONS,
+  STORAGE_BAY_Y_COORDS,
+  assignSataDriveBayIndices,
   clampCameraPan,
   clampCameraZoom,
   clampOrbitAngles,
@@ -36,12 +39,14 @@ import {
   MONITOR_CAMERA_FOV,
   MONITOR_CAMERA_TARGET_Y,
   MONITOR_HEAD_GEOMETRY,
+  MONITOR_OVERLAY_LOCAL_Z,
   MONITOR_PORT_DESCRIPTORS,
   MONITOR_REAR_CAMERA_TARGET_Y,
   MONITOR_STAND_GEOMETRY,
   clampMonitorYaw,
   computeMonitorCameraDistance,
   computeMonitorCameraTargetY,
+  computeMonitorOverlayCorners,
   computeMonitorOverlayPerspectivePx,
   computeMonitorOverlayRect,
   getMonitorFaceMetrics,
@@ -793,17 +798,32 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
           4,
         );
 
+        const yaw45Dist = computeMonitorCameraDistance(
+          width / height,
+          MONITOR_CAMERA_FOV,
+          45,
+        );
+        expect(yaw45Dist).toBeGreaterThan(frontDist);
+        expect(
+          computeMonitorCameraDistance(width / height, MONITOR_CAMERA_FOV, 0),
+        ).toBeCloseTo(frontDist, 6);
+        expect(
+          computeMonitorCameraDistance(width / height, MONITOR_CAMERA_FOV, 180),
+        ).toBeCloseTo(
+          computeMonitorCameraDistance(width / height, MONITOR_CAMERA_FOV, true),
+          6,
+        );
+
         const yaw45 = computeMonitorOverlayRect({
           viewportWidth: width,
           viewportHeight: height,
-          cameraDistance: frontDist,
+          cameraDistance: yaw45Dist,
           yawDeg: 45,
         });
         expect(yaw45.visible).toBe(true);
         expect(yaw45.opacity).toBe(1);
-        expect(yaw45.transform).toBe(
-          `perspective(${yaw45.perspPx.toFixed(2)}px) rotateY(45deg)`,
-        );
+        expect(yaw45.transformOrigin).toBe('0 0');
+        expect(yaw45.transform).toMatch(/^matrix3d\(/);
 
         const yaw78 = computeMonitorOverlayRect({
           viewportWidth: width,
@@ -841,6 +861,128 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
         }
       },
     );
+
+    it('locks matrix3d(...) homography corners to exact Three.js PerspectiveCamera projection (< 0.05px) and keeps all 4 corners inside viewport at 0°, +30°, +45°, -45°, 60°', () => {
+      const halfW = MONITOR_HEAD_GEOMETRY.overlayWidth / 2;
+      const topY =
+        MONITOR_HEAD_GEOMETRY.overlayCenterY +
+        MONITOR_HEAD_GEOMETRY.overlayHeight / 2;
+      const botY =
+        MONITOR_HEAD_GEOMETRY.overlayCenterY -
+        MONITOR_HEAD_GEOMETRY.overlayHeight / 2;
+      const local3DCorners = [
+        new THREE.Vector3(-halfW, topY, MONITOR_OVERLAY_LOCAL_Z),
+        new THREE.Vector3(halfW, topY, MONITOR_OVERLAY_LOCAL_Z),
+        new THREE.Vector3(halfW, botY, MONITOR_OVERLAY_LOCAL_Z),
+        new THREE.Vector3(-halfW, botY, MONITOR_OVERLAY_LOCAL_Z),
+      ];
+
+      for (const { width, height } of viewports) {
+        for (const yawDeg of [0, 30, 45, -45, 60]) {
+          const dist = computeMonitorCameraDistance(
+            width / height,
+            MONITOR_CAMERA_FOV,
+            yawDeg,
+          );
+          const targetY = computeMonitorCameraTargetY(yawDeg);
+          const rect = computeMonitorOverlayRect({
+            viewportWidth: width,
+            viewportHeight: height,
+            cameraDistance: dist,
+            cameraTargetY: targetY,
+            fovDeg: MONITOR_CAMERA_FOV,
+            yawDeg,
+          });
+          const corners = computeMonitorOverlayCorners({
+            viewportWidth: width,
+            viewportHeight: height,
+            cameraDistance: dist,
+            cameraTargetY: targetY,
+            fovDeg: MONITOR_CAMERA_FOV,
+            yawDeg,
+          });
+
+          // Exact Three.js PerspectiveCamera + Turntable Group projection
+          const camera = new THREE.PerspectiveCamera(
+            MONITOR_CAMERA_FOV,
+            width / height,
+            0.1,
+            50,
+          );
+          camera.position.set(0, targetY, dist);
+          camera.lookAt(0, targetY, 0);
+          camera.updateProjectionMatrix();
+          camera.updateMatrixWorld();
+
+          const turntable = new THREE.Group();
+          turntable.rotation.y = THREE.MathUtils.degToRad(yawDeg);
+          turntable.updateMatrixWorld(true);
+
+          const threeProjected = local3DCorners.map((pt) => {
+            const p = pt.clone().applyMatrix4(turntable.matrixWorld).project(camera);
+            return {
+              x: (p.x * 0.5 + 0.5) * width,
+              y: (-p.y * 0.5 + 0.5) * height,
+            };
+          });
+
+          const analyticCorners = [
+            corners.topLeft,
+            corners.topRight,
+            corners.bottomRight,
+            corners.bottomLeft,
+          ];
+
+          // Verify computeMonitorOverlayCorners matches Three.js AND stays strictly inside viewport
+          for (let i = 0; i < 4; i += 1) {
+            const err = Math.hypot(
+              analyticCorners[i].x - threeProjected[i].x,
+              analyticCorners[i].y - threeProjected[i].y,
+            );
+            expect(err).toBeLessThan(0.05);
+            expect(analyticCorners[i].x).toBeGreaterThanOrEqual(0);
+            expect(analyticCorners[i].x).toBeLessThanOrEqual(width);
+            expect(analyticCorners[i].y).toBeGreaterThanOrEqual(0);
+            expect(analyticCorners[i].y).toBeLessThanOrEqual(height);
+          }
+
+          // Apply CSS transform (with transform-origin: 0 0 around (rect.left, rect.top)) to the 4 local quad corners
+          const localQuad: Array<[number, number]> = [
+            [0, 0],
+            [rect.width, 0],
+            [rect.width, rect.height],
+            [0, rect.height],
+          ];
+          if (yawDeg === 0) {
+            expect(rect.transform).toBe('none');
+            for (let i = 0; i < 4; i += 1) {
+              const mx = rect.left + localQuad[i][0];
+              const my = rect.top + localQuad[i][1];
+              expect(
+                Math.hypot(mx - threeProjected[i].x, my - threeProjected[i].y),
+              ).toBeLessThan(0.05);
+            }
+          } else {
+            const match = rect.transform.match(/^matrix3d\((.+)\)$/);
+            expect(match).not.toBeNull();
+            const m = match![1].split(',').map((s) => Number(s.trim()));
+            expect(m).toHaveLength(16);
+            // Column-major 4x4 CSS matrix3d: col1=m[0..3], col2=m[4..7], col3=m[8..11], col4=m[12..15]
+            for (let i = 0; i < 4; i += 1) {
+              const [u, v] = localQuad[i];
+              const xPrime = m[0] * u + m[4] * v + m[12];
+              const yPrime = m[1] * u + m[5] * v + m[13];
+              const wPrime = m[3] * u + m[7] * v + m[15];
+              const screenX = rect.left + xPrime / wPrime;
+              const screenY = rect.top + yPrime / wPrime;
+              expect(
+                Math.hypot(screenX - threeProjected[i].x, screenY - threeProjected[i].y),
+              ).toBeLessThan(0.05);
+            }
+          }
+        }
+      }
+    });
 
     it('falls back safely when cameraDistance is <= head depth or non-finite', () => {
       const rect = computeMonitorOverlayRect({
@@ -883,6 +1025,46 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
       silkscreen: '220V IEC C14',
       pinTestId: 'monitor-3d-ac-cord',
     });
+  });
+
+  it('assigns clean non-crowded SATA drive shelves (SSD top shelf 0, 3.5" HDD 2nd shelf from bottom = bay 2)', () => {
+    expect(STORAGE_BAY_Y_COORDS).toEqual([0.96, 0.4, -0.16, -0.72]);
+    expect(assignSataDriveBayIndices([])).toEqual([]);
+    // Classic 1 SSD + 1 HDD: SSD on top shelf 0, HDD on 2nd shelf from bottom (2), leaving shelf 1 open
+    expect(
+      assignSataDriveBayIndices([
+        { interface: 'SATA_25_SSD' },
+        { interface: 'SATA_35_HDD' },
+      ]),
+    ).toEqual([0, 2]);
+    expect(
+      assignSataDriveBayIndices([
+        { interface: 'SATA_35_HDD' },
+        { interface: 'SATA_25_SSD' },
+      ]),
+    ).toEqual([2, 0]);
+    // Same-type pairs space across [0, 2] instead of crowding adjacent shelves
+    expect(
+      assignSataDriveBayIndices([
+        { interface: 'SATA_25_SSD' },
+        { interface: 'SATA_25_SSD' },
+      ]),
+    ).toEqual([0, 2]);
+    expect(
+      assignSataDriveBayIndices([
+        { interface: 'SATA_35_HDD' },
+        { interface: 'SATA_35_HDD' },
+      ]),
+    ).toEqual([0, 2]);
+    // 4 mixed drives fill all 4 unique shelves cleanly with zero collision
+    const fourMixed = assignSataDriveBayIndices([
+      { interface: 'SATA_25_SSD' },
+      { interface: 'SATA_35_HDD' },
+      { interface: 'SATA_25_SSD' },
+      { interface: 'SATA_35_HDD' },
+    ]);
+    expect(fourMixed).toEqual([0, 2, 1, 3]);
+    expect(new Set(fourMixed).size).toBe(4);
   });
 });
 

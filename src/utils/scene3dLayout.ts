@@ -1,4 +1,4 @@
-import type { ZoomZoneId } from '../types/hardware';
+import type { StorageInterface, ZoomZoneId } from '../types/hardware';
 
 export interface CameraPreset {
   position: [number, number, number];
@@ -577,4 +577,47 @@ export function deoverlapHotspots(
     x: Math.round(b.x),
     y: Math.round(b.y),
   }));
+}
+
+/** Vertical world Y coordinates for the 4 front drive-cage shelves (0 = top, 2 = 2nd from bottom, 3 = bottom). */
+export const STORAGE_BAY_Y_COORDS = [0.96, 0.4, -0.16, -0.72] as const;
+
+/**
+ * Assigns each SATA drive in `drives` to a distinct shelf index in `[0..3]`:
+ * - When both `SATA_25_SSD` and `SATA_35_HDD` are present:
+ *   SSDs fill top shelves first (`[0, 1, 3, 2]`) and 3.5" HDDs start on bay `2`
+ *   (2nd shelf from bottom: `[2, 3, 1, 0]`), leaving shelf `1` cleanly open between
+ *   the classic 1 SSD + 1 HDD pair so cables and pins never bunch.
+ * - When all SATA drives share one form factor (e.g. 2 SSDs or 2 HDDs):
+ *   drives space across `[0, 2, 1, 3]` so 2 drives never crowd adjacent shelves.
+ */
+export function assignSataDriveBayIndices(
+  drives: ReadonlyArray<{ interface: StorageInterface }>,
+): number[] {
+  if (drives.length === 0) {
+    return [];
+  }
+
+  const hasSsd = drives.some((d) => d.interface === 'SATA_25_SSD');
+  const hasHdd = drives.some((d) => d.interface === 'SATA_35_HDD');
+  const isMixed = hasSsd && hasHdd;
+
+  const ssdOrder = [0, 1, 3, 2];
+  const hddOrder = [2, 3, 1, 0];
+  const sameTypeOrder = [0, 2, 1, 3];
+  const used = new Set<number>();
+
+  return drives.map((drive, idx) => {
+    const order = isMixed
+      ? drive.interface === 'SATA_35_HDD'
+        ? hddOrder
+        : ssdOrder
+      : sameTypeOrder;
+    const chosen = order.find((bay) => !used.has(bay));
+    if (chosen !== undefined) {
+      used.add(chosen);
+      return chosen;
+    }
+    return idx % STORAGE_BAY_Y_COORDS.length;
+  });
 }
