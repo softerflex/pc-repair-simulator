@@ -44,6 +44,8 @@ export function CaseScene3D({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pinElementsRef = useRef<Map<string, HTMLElement>>(new Map());
   const tagElementsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const leaderLineRefs = useRef<Map<string, SVGLineElement>>(new Map());
+  const leaderDotRefs = useRef<Map<string, SVGCircleElement>>(new Map());
   const ledElementRef = useRef<HTMLElement | null>(null);
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -57,7 +59,6 @@ export function CaseScene3D({
   const [webglReady, setWebglReady] = useState(true);
   webglReadyRef.current = webglReady;
   const [hoveredHitId, setHoveredHitId] = useState<string | null>(null);
-  const [orbitMoved, setOrbitMoved] = useState(false);
   const [hotspots, setHotspots] = useState<SceneHotspotAnchor[]>([]);
   const [portTags, setPortTags] = useState<ScenePortTagAnchor[]>([]);
 
@@ -169,7 +170,9 @@ export function CaseScene3D({
       DEFAULT_DEOVERLAP_MAX_ITERATIONS,
     );
 
-    // Phase 2: batch all DOM style writes
+    const resolvedById = new Map(resolved.map((p) => [p.id, p]));
+
+    // Phase 2: batch all DOM style & SVG leader writes
     for (const pos of resolved) {
       if (pos.id.startsWith('tag:')) {
         const tagId = pos.id.slice(4);
@@ -186,6 +189,50 @@ export function CaseScene3D({
           el.style.top = `${pos.y}px`;
           el.style.opacity = '1';
         }
+      }
+    }
+
+    // Update thin crisp SVG leader lines from margin labels straight to physical 3D ports
+    const updateLeader = (
+      leaderKey: string,
+      resolvedPos: { x: number; y: number } | undefined,
+      anchorWorldPos?: THREE.Vector3,
+    ) => {
+      const line = leaderLineRefs.current.get(leaderKey);
+      const dot = leaderDotRefs.current.get(leaderKey);
+      if (!line || !dot) return;
+      if (!resolvedPos || !anchorWorldPos) {
+        line.setAttribute('opacity', '0');
+        dot.setAttribute('opacity', '0');
+        return;
+      }
+      tmp.copy(anchorWorldPos).project(camera);
+      const ax = (tmp.x * 0.5 + 0.5) * width;
+      const ay = (-tmp.y * 0.5 + 0.5) * height;
+      const clampedAx = Math.max(4, Math.min(width - 4, ax));
+      const clampedAy = Math.max(4, Math.min(height - 4, ay));
+      line.setAttribute('x1', `${resolvedPos.x.toFixed(1)}`);
+      line.setAttribute('y1', `${resolvedPos.y.toFixed(1)}`);
+      line.setAttribute('x2', `${clampedAx.toFixed(1)}`);
+      line.setAttribute('y2', `${clampedAy.toFixed(1)}`);
+      line.setAttribute('opacity', '1');
+      dot.setAttribute('cx', `${clampedAx.toFixed(1)}`);
+      dot.setAttribute('cy', `${clampedAy.toFixed(1)}`);
+      dot.setAttribute('opacity', '1');
+    };
+
+    for (const spot of built.hotspots) {
+      if (spot.anchorWorldPos) {
+        updateLeader(spot.id, resolvedById.get(spot.id), spot.anchorWorldPos);
+      }
+    }
+    for (const tag of built.portTags) {
+      if (tag.anchorWorldPos) {
+        updateLeader(
+          `tag:${tag.id}`,
+          resolvedById.get(`tag:${tag.id}`),
+          tag.anchorWorldPos,
+        );
       }
     }
 
@@ -251,31 +298,36 @@ export function CaseScene3D({
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.06;
+        renderer.toneMappingExposure = 1.12;
         renderer.setSize(initialW, initialH, false);
         rendererRef.current = renderer;
 
         scene = new THREE.Scene();
         sceneRef.current = scene;
 
-        // Balanced, calm daylight workshop lighting (front + side + dedicated rear fill)
-        const hemi = new THREE.HemisphereLight(0xfffdf8, 0x7b756b, 1.38);
+        // Balanced, bright workshop lighting (front + side + upward gold-finger fill + dedicated rear fill)
+        const hemi = new THREE.HemisphereLight(0xfffef9, 0x8a847a, 1.5);
         scene.add(hemi);
 
-        const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.5);
+        const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.62);
         keyLight.position.set(4.2, 5.2, 7.2);
         scene.add(keyLight);
 
-        const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
+        const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.92);
         fillLight.position.set(-4.0, 2.2, 4.8);
         scene.add(fillLight);
 
+        // Warm lower-front fill illuminates unseated RAM/GPU gold contacts and recessed SATA drive bays
+        const underFill = new THREE.DirectionalLight(0xfff6e5, 0.72);
+        underFill.position.set(1.6, -2.8, 4.2);
+        scene.add(underFill);
+
         // Dedicated crisp lighting for the -X Rear Panel (Rear I/O, GPU bracket, PSU IEC & switch)
-        const rearLight = new THREE.DirectionalLight(0xfffbf2, 1.55);
+        const rearLight = new THREE.DirectionalLight(0xfffbf2, 1.75);
         rearLight.position.set(-7.6, 2.6, 2.4);
         scene.add(rearLight);
 
-        const rearFill = new THREE.DirectionalLight(0xe6eefc, 0.65);
+        const rearFill = new THREE.DirectionalLight(0xe6eefc, 0.9);
         rearFill.position.set(-5.8, -1.6, -3.2);
         scene.add(rearFill);
 
@@ -422,7 +474,6 @@ export function CaseScene3D({
   useEffect(() => {
     camStateRef.current.orbitYaw = 0;
     camStateRef.current.orbitPitch = 0;
-    setOrbitMoved(false);
     setHoveredHitId(null);
     lastProjKeyRef.current = '';
   }, [
@@ -588,9 +639,6 @@ export function CaseScene3D({
         );
         camStateRef.current.orbitYaw = clamped.yaw;
         camStateRef.current.orbitPitch = clamped.pitch;
-        setOrbitMoved(
-          Math.abs(clamped.yaw) > 0.03 || Math.abs(clamped.pitch) > 0.03,
-        );
       }
       return;
     }
@@ -632,12 +680,6 @@ export function CaseScene3D({
         dispatchRef.current(picked.action);
       }
     }
-  };
-
-  const resetOrbit = () => {
-    camStateRef.current.orbitYaw = 0;
-    camStateRef.current.orbitPitch = 0;
-    setOrbitMoved(false);
   };
 
   const isOverview = state.activeZoomZone === 'overview';
@@ -699,23 +741,71 @@ export function CaseScene3D({
         </svg>
       )}
 
-      {/* Minimal architectural HUD metadata in upper corners */}
+      {/* Minimal architectural HUD metadata in upper corner */}
       <div className="scene3d-hud-top">
         <span className="scene3d-hud-chip" aria-hidden="true">
           {isOverview
             ? '3D-корпус · нажмите на компонент или вращайте мышью'
             : '3D-осмотр · нажимайте прямо на разъёмы и защёлки'}
         </span>
-        {orbitMoved && (
-          <button
-            type="button"
-            className="scene3d-reset-orbit-btn"
-            onClick={resetOrbit}
-          >
-            Сброс ракурса
-          </button>
-        )}
       </div>
+
+      {/* Crisp thin SVG leader lines connecting margin labels straight to physical 3D ports */}
+      {!isOverview && (
+        <svg className="scene3d-leaders-layer" aria-hidden="true">
+          {portTags
+            .filter((tag) => Boolean(tag.anchorWorldPos))
+            .map((tag) => {
+              const key = `tag:${tag.id}`;
+              return (
+                <g key={key} className="scene3d-leader scene3d-leader-tag">
+                  <line
+                    ref={(el) => {
+                      if (el) leaderLineRefs.current.set(key, el);
+                      else leaderLineRefs.current.delete(key);
+                    }}
+                    opacity="0"
+                  />
+                  <circle
+                    ref={(el) => {
+                      if (el) leaderDotRefs.current.set(key, el);
+                      else leaderDotRefs.current.delete(key);
+                    }}
+                    r="3.2"
+                    opacity="0"
+                  />
+                </g>
+              );
+            })}
+          {hotspots
+            .filter((spot) => Boolean(spot.anchorWorldPos))
+            .map((spot) => {
+              const isHighlighted = hoveredHitId === spot.testId;
+              return (
+                <g
+                  key={spot.id}
+                  className={`scene3d-leader ${isHighlighted ? 'is-hovered' : ''}`}
+                >
+                  <line
+                    ref={(el) => {
+                      if (el) leaderLineRefs.current.set(spot.id, el);
+                      else leaderLineRefs.current.delete(spot.id);
+                    }}
+                    opacity="0"
+                  />
+                  <circle
+                    ref={(el) => {
+                      if (el) leaderDotRefs.current.set(spot.id, el);
+                      else leaderDotRefs.current.delete(spot.id);
+                    }}
+                    r={isHighlighted ? '4.5' : '3.6'}
+                    opacity="0"
+                  />
+                </g>
+              );
+            })}
+        </svg>
+      )}
 
       {/* Physical 5VSB Standby LED readout synchronized with motherboard PCB */}
       {(isOverview || state.activeZoomZone === 'power_panel') && (

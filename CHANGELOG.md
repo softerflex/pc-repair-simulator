@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Укрупнение задней панели 3D-монитора, реалистичные 3D-порты и очистка управления / Close-Up 3D Monitor Rear Zoom, Realistic 3D Ports & Streamlined Controls
+
+### 🇷🇺 Русский
+- **Изменено:**
+  - Убраны ползунок «Угол» и кнопка «Вернуть к экрану ↺ / Повернуть к портам ↻» у 3D-монитора — теперь монитор плавно вращается исключительно курсором в любую сторону (включая перетаскивание по свободной области экрана и рамки).
+  - Убрана кнопка «Сброс ракурса» у 3D-системного блока (`CaseScene3D`).
+  - Полностью убраны непрозрачные плашки кнопок поверх портов задней панели 3D-монитора — все порты полностью открыты, подписаны чёткой шелкографией (`2048×1344`) прямо на корпусе и нажимаются напрямую по 3D-модели с подсветкой при наведении.
+  - При развороте 3D-монитора к задней панели камера теперь плавно **приближается** к отсеку видеовходов и питания (вместо отдаления), делая каждый порт крупным и хорошо читаемым.
+  - В 3D-системном блоке подписи портов вынесены на свободные поля с тонкими выносными линиями (SVG leader lines), чтобы ни одна плашка не закрывала разъёмы, пины, защёлки или кабели.
+- **Добавлено:**
+  - Повышена детализация 3D-портов и комплектующих: кобальтово-синий 15-контактный `VGA D-Sub` с 3×5 отверстиями и шестигранными стойками, трапециевидный металлический `HDMI` с глубоким слотом и золотой контактной планкой, асимметричный `DisplayPort` со скошенным углом, восьмиугольное гнездо `220V IEC C14` с вилкой `C13` и светящимся тумблером `I / O`, разъёмы `USB 2.0` / `USB 3.0` (синий), `RJ-45 Ethernet`, 3 цветных аудиоразъёма `3.5 мм`, сотовая решётка БП, сегментированные золотые контакты `DIMM` и `PCIe x16`, VRM-конденсаторы и дроссели, детализированный `M.2 NVMe` и металлические корпуса `2.5" SSD` / `3.5" HDD` с L-образными позолоченными контактами `SATA Data` (7-pin) и `SATA Power` (15-pin).
+  - Обновлены и пройдены тесты: **167/167** unit-тестов Vitest и **10/10** E2E-тестов Playwright в Chrome с проверкой вращения монитора курсором, отсутствия убранных кнопок и кликов прямо по 3D-портам.
+
+### 🇬🇧 English
+- **Changed:**
+  - Removed the `Угол` slider and `Вернуть к экрану ↺ / Повернуть к портам ↻` toggle button on the 3D monitor — rotation now works exclusively via smooth bidirectional cursor dragging anywhere across the monitor.
+  - Removed the `Сброс ракурса` button from the 3D system unit (`CaseScene3D`).
+  - Removed opaque floating pin cards from the 3D monitor rear viewport so every port is 100% unobstructed, labeled via sharp `2048×1344` silkscreen directly on the rear housing, and directly clickable on the 3D mesh with hover highlights.
+  - Rotating the 3D monitor to the rear now smoothly **zooms IN** close to the rear I/O and AC power bay instead of pulling back, making every connector large and unmistakable.
+  - Moved close-up 3D system-unit labels into open margins connected by crisp SVG leader lines so zero labels ever occlude physical ports, pins, latches, or cables.
+- **Added:**
+  - Upgraded 3D port and hardware realism across both monitor and PC tower: cobalt-blue 15-pin `VGA D-Sub` with 3×5 pin holes and hex jackscrews, beveled chrome `HDMI` with recessed dark cavity and gold contact tongue, notched `DisplayPort`, octagonal `220V IEC C14` inlet with sculpted `C13` plug and illuminated `I / O` rocker, metallic `USB 2.0` / blue `USB 3.0` ports + LED flash drive, `RJ-45 Ethernet`, color-coded `3.5mm` audio jacks, PSU honeycomb mesh, segmented gold `DIMM` and `PCIe x16` edge fingers, VRM chokes/capacitors, detailed `M.2 NVMe`, and brighter metallic `2.5" SSD` / `3.5" HDD` enclosures with L-keyed `7-pin SATA Data` and `15-pin SATA Power` gold blades.
+  - Updated and passed **167/167** Vitest unit tests and **10/10** Playwright Chrome E2E specs verifying cursor-drag rotation, removal of deprecated buttons, and direct 3D port interactions.
+
+---
+
 ## [2026-12-14] — 3D WebGL-монитор и маркировка портов без спойлеров / Three.js WebGL 3D Monitor & Spoiler-Free Port Labeling
 
 ### 🇷🇺 Русский

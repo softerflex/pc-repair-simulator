@@ -2,7 +2,7 @@ import type { GpuSpec, MonitorInput, MotherboardSpec } from '../types/hardware';
 
 export const MONITOR_MIN_YAW = 0;
 export const MONITOR_MAX_YAW = 180;
-const SNAP_THRESHOLD_DEG = 12;
+const SNAP_THRESHOLD_DEG = 22;
 
 export const MONITOR_VIDEO_INPUTS: readonly MonitorInput[] = [
   'VGA',
@@ -28,25 +28,25 @@ export const MONITOR_HEAD_GEOMETRY = {
   bezelSide: 0.1,
   bezelTop: 0.11,
   bezelBottom: 0.11,
-  rearHousingWidth: 2.96,
-  rearHousingHeight: 2.2,
+  rearHousingWidth: 3.28,
+  rearHousingHeight: 2.16,
   rearHousingDepth: 0.18,
-  rearHousingCenterY: 0.22,
+  rearHousingCenterY: 0.2,
 } as const;
 
 export const MONITOR_STAND_GEOMETRY = {
   deskY: -2.28,
-  vesaSize: 0.72,
-  vesaCenterY: 0.24,
+  vesaSize: 0.66,
+  vesaCenterY: 0.28,
   vesaPlateDepth: 0.04,
-  collarWidth: 0.38,
-  collarHeight: 0.5,
-  collarDepth: 0.24,
+  collarWidth: 0.34,
+  collarHeight: 0.48,
+  collarDepth: 0.22,
   collarTopY: 0.36,
-  collarBottomY: -0.14,
-  neckWidth: 0.28,
+  collarBottomY: -0.12,
+  neckWidth: 0.26,
   neckHeight: 2.12,
-  neckDepth: 0.16,
+  neckDepth: 0.15,
   neckTopY: -0.06,
   neckBottomY: -2.18,
   baseWidth: 1.96,
@@ -59,6 +59,7 @@ export const MONITOR_STAND_GEOMETRY = {
 export const MONITOR_CAMERA_FOV = 36;
 export const MONITOR_CAMERA_TARGET_Y =
   (MONITOR_HEAD_GEOMETRY.topY + MONITOR_STAND_GEOMETRY.deskY) / 2;
+export const MONITOR_REAR_CAMERA_TARGET_Y = -0.16;
 
 export interface MonitorPortDescriptor {
   id: MonitorInput | 'iec_c14' | 'power_switch';
@@ -138,25 +139,66 @@ export function clampMonitorYaw(deg: number): number {
   return deg;
 }
 
+/**
+ * Normalizes any continuous drag yaw into (-180, 180], so dragging left OR right
+ * from 0° smoothly turns the monitor around to the rear (180°), and dragging either
+ * direction from the rear smoothly returns to the front screen (0°).
+ */
+export function normalizeMonitorYaw(deg: number): number {
+  if (!Number.isFinite(deg)) {
+    return 0;
+  }
+  const wrapped = ((((deg + 180) % 360) + 360) % 360) - 180;
+  if (Math.abs(wrapped + 180) < 1e-9) {
+    return 180;
+  }
+  return Object.is(wrapped, -0) ? 0 : wrapped;
+}
+
 export function isMonitorRearVisible(deg: number): boolean {
-  return clampMonitorYaw(deg) > 90;
+  return Math.abs(normalizeMonitorYaw(deg)) > 90;
 }
 
 export function snapMonitorYaw(deg: number): number {
-  const clamped = clampMonitorYaw(deg);
-  if (clamped <= SNAP_THRESHOLD_DEG) {
+  const normalized = normalizeMonitorYaw(deg);
+  const absYaw = Math.abs(normalized);
+  if (absYaw <= SNAP_THRESHOLD_DEG) {
     return MONITOR_MIN_YAW;
   }
-  if (clamped >= MONITOR_MAX_YAW - SNAP_THRESHOLD_DEG) {
+  if (MONITOR_MAX_YAW - absYaw <= SNAP_THRESHOLD_DEG) {
     return MONITOR_MAX_YAW;
   }
-  return clamped;
+  return normalized;
+}
+
+/**
+ * Smoothstep zoom factor [0..1] that smoothly glides the camera IN CLOSE to the
+ * rear I/O and AC power bay as the user rotates past 92° toward 180°.
+ */
+export function getMonitorRearZoomFactor(yawDeg: number): number {
+  const absYaw = Math.abs(normalizeMonitorYaw(yawDeg));
+  const raw = (absYaw - 92) / 68;
+  const clamped = Math.max(0, Math.min(1, raw));
+  return clamped * clamped * (3 - 2 * clamped);
+}
+
+export function computeMonitorCameraTargetY(yawOrRear: number | boolean): number {
+  const zoom =
+    typeof yawOrRear === 'number'
+      ? getMonitorRearZoomFactor(yawOrRear)
+      : yawOrRear
+        ? 1
+        : 0;
+  return (
+    MONITOR_CAMERA_TARGET_Y +
+    (MONITOR_REAR_CAMERA_TARGET_Y - MONITOR_CAMERA_TARGET_Y) * zoom
+  );
 }
 
 export function computeMonitorCameraDistance(
   aspect: number,
   fovDeg: number,
-  rearVisible: boolean,
+  rearOrYaw: boolean | number,
 ): number {
   const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
   const safeFovDeg =
@@ -166,12 +208,23 @@ export function computeMonitorCameraDistance(
   const fovRad = (safeFovDeg * Math.PI) / 180;
   const tanHalfFov = Math.tan(fovRad / 2);
 
-  const fitHeight = rearVisible ? 5.1 : 4.65;
-  const fitWidth = rearVisible ? 5.75 : 5.05;
+  const zoom =
+    typeof rearOrYaw === 'number'
+      ? getMonitorRearZoomFactor(rearOrYaw)
+      : rearOrYaw
+        ? 1
+        : 0;
 
-  return Math.max(
-    fitHeight / 2 / tanHalfFov,
-    fitWidth / 2 / (tanHalfFov * Math.max(0.55, safeAspect)),
+  // Front view frames full 24" display + stand; rear view zooms IN close onto the port & AC power bay!
+  const fitHeight = 4.62 + (2.16 - 4.62) * zoom;
+  const fitWidth = 5.02 + (3.54 - 5.02) * zoom;
+  const rearPortPlaneOffset = 0.29 * zoom;
+
+  return (
+    Math.max(
+      fitHeight / 2 / tanHalfFov,
+      fitWidth / 2 / (tanHalfFov * Math.max(0.55, safeAspect)),
+    ) + rearPortPlaneOffset
   );
 }
 
@@ -197,13 +250,14 @@ export interface MonitorFaceMetrics {
 }
 
 export function getMonitorFaceMetrics(deg: number): MonitorFaceMetrics {
-  const yawDeg = clampMonitorYaw(deg);
-  const rearVisible = isMonitorRearVisible(yawDeg);
+  const yawDeg = normalizeMonitorYaw(deg);
+  const absYaw = Math.abs(yawDeg);
+  const rearVisible = absYaw > 90;
   let opacity = 1;
-  if (yawDeg >= 86 || rearVisible) {
+  if (absYaw >= 86 || rearVisible) {
     opacity = 0;
-  } else if (yawDeg > 70) {
-    opacity = Math.max(0, Math.min(1, 1 - (yawDeg - 70) / 16));
+  } else if (absYaw > 70) {
+    opacity = Math.max(0, Math.min(1, 1 - (absYaw - 70) / 16));
   }
   return {
     yawDeg,

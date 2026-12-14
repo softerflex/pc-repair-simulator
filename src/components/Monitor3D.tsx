@@ -14,18 +14,15 @@ import type { MonitorInput } from '../types/hardware';
 import type { RigState } from '../types/rig';
 import {
   MONITOR_CAMERA_FOV,
-  MONITOR_CAMERA_TARGET_Y,
-  MONITOR_MAX_YAW,
-  MONITOR_MIN_YAW,
   MONITOR_VIDEO_INPUTS,
-  clampMonitorYaw,
   computeMonitorCameraDistance,
+  computeMonitorCameraTargetY,
   computeMonitorOverlayRect,
   isMonitorRearVisible,
+  normalizeMonitorYaw,
   resolveMonitorCableSelection,
   snapMonitorYaw,
 } from '../utils/monitor3d';
-import { deoverlapHotspots } from '../utils/scene3dLayout';
 import { MonitorScreen } from './MonitorScreen';
 import {
   buildMonitorScene,
@@ -47,6 +44,17 @@ const PORT_META: Record<
   DisplayPort: { shortLabel: 'DP', specLabel: 'DisplayPort' },
 };
 
+const HOVER_LABELS: Record<string, string> = {
+  'monitor-3d-port-VGA': 'VGA (D-Sub 15-pin) — нажмите для выбора входа',
+  'monitor-3d-port-HDMI': 'HDMI (цифровой) — нажмите для выбора входа',
+  'monitor-3d-port-DisplayPort':
+    'DisplayPort (DP) — нажмите для выбора входа',
+  'monitor-3d-rocker-switch': 'Тумблер питания (I / O) — нажмите для переключения',
+};
+
+const NON_DRAG_INTERACTIVE_SELECTOR =
+  'button, input, select, option, textarea, label, a, .monitor-3d-face-rear';
+
 export function Monitor3D({ state, dispatch }: Monitor3DProps) {
   const [yawDeg, setYawDeg] = useState<number>(0);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -56,7 +64,6 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const frontFaceRef = useRef<HTMLDivElement | null>(null);
-  const rearPinRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -67,6 +74,9 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
   const yawRef = useRef<number>(0);
   yawRef.current = yawDeg;
 
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
 
@@ -76,16 +86,18 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     startX: number;
     startYaw: number;
     moved: boolean;
+    captured: boolean;
   }>({
     active: false,
     pointerId: null,
     startX: 0,
     startYaw: 0,
     moved: false,
+    captured: false,
   });
 
   const rearVisible = isMonitorRearVisible(yawDeg);
-  const roundedYaw = Math.round(yawDeg);
+  const displayYaw = Math.abs(Math.round(normalizeMonitorYaw(yawDeg)));
 
   const mb = getMotherboardById(state.motherboardId) ?? null;
   const gpu = getGpuById(state.gpuId) ?? null;
@@ -93,106 +105,74 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
   const cableTarget = cables.monitorCable.target;
   const cablePort = cables.monitorCable.port;
 
-  // Synchronous camera, overlay quad, rear pin de-overlap & WebGL render projection
-  const syncProjectionNow = useCallback((targetYaw: number, forceRender = false) => {
-    const viewport = viewportRef.current;
-    const camera = cameraRef.current;
-    const built = builtRef.current;
-    if (!viewport || !camera) return;
+  // Synchronous camera zoom-in/out, overlay quad alignment & WebGL projection
+  const syncProjectionNow = useCallback(
+    (targetYaw: number, forceRender = false) => {
+      const viewport = viewportRef.current;
+      const camera = cameraRef.current;
+      const built = builtRef.current;
+      if (!viewport || !camera) return;
 
-    const w = viewport.clientWidth;
-    const h = viewport.clientHeight;
-    if (w <= 0 || h <= 0) return;
+      const w = viewport.clientWidth;
+      const h = viewport.clientHeight;
+      if (w <= 0 || h <= 0) return;
 
-    const rear = isMonitorRearVisible(targetYaw);
-    const aspect = w / h;
-    const dist = computeMonitorCameraDistance(aspect, MONITOR_CAMERA_FOV, rear);
-
-    camera.fov = MONITOR_CAMERA_FOV;
-    camera.aspect = aspect;
-    camera.position.set(0, MONITOR_CAMERA_TARGET_Y, dist);
-    camera.lookAt(0, MONITOR_CAMERA_TARGET_Y, 0);
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld();
-
-    if (built) {
-      built.turntable.rotation.y = THREE.MathUtils.degToRad(targetYaw);
-      built.turntable.updateMatrixWorld(true);
-    }
-
-    // Position live interactive front overlay quad over the 3D screen + chin cavity
-    const frontEl = frontFaceRef.current;
-    if (frontEl) {
-      const rect = computeMonitorOverlayRect({
-        viewportWidth: w,
-        viewportHeight: h,
-        cameraDistance: dist,
-        cameraTargetY: MONITOR_CAMERA_TARGET_Y,
-        fovDeg: MONITOR_CAMERA_FOV,
-        yawDeg: targetYaw,
-      });
-      frontEl.style.left = `${rect.left.toFixed(2)}px`;
-      frontEl.style.top = `${rect.top.toFixed(2)}px`;
-      frontEl.style.width = `${rect.width.toFixed(2)}px`;
-      frontEl.style.height = `${rect.height.toFixed(2)}px`;
-      frontEl.style.transformOrigin = 'center center';
-      frontEl.style.transform = rect.transform;
-      frontEl.style.opacity = `${rect.opacity}`;
-    }
-
-    // Project and de-overlap rear 3D pins + passive IEC C14 tag when rear face is visible
-    if (rear && built) {
-      const tmp = new THREE.Vector3();
-      const inputs = built.rearAnchors.map((anchor) => {
-        tmp.copy(anchor.localPos).applyMatrix4(built.turntable.matrixWorld);
-        tmp.project(camera);
-        const px = (tmp.x * 0.5 + 0.5) * w;
-        const py = (-tmp.y * 0.5 + 0.5) * h;
-        const el = rearPinRefs.current.get(anchor.id);
-        const measuredW = el ? el.offsetWidth : anchor.interactive ? 124 : 112;
-        const measuredH = el ? el.offsetHeight : anchor.interactive ? 38 : 30;
-        return {
-          id: anchor.id,
-          x: px,
-          y: py,
-          width: Math.max(84, measuredW),
-          height: Math.max(28, measuredH),
-        };
-      });
-
-      const resolved = deoverlapHotspots(
-        inputs,
-        w,
-        h,
-        { top: 10, right: 10, bottom: 10, left: 10 },
-        8,
-        48,
+      const aspect = w / h;
+      const dist = computeMonitorCameraDistance(
+        aspect,
+        MONITOR_CAMERA_FOV,
+        targetYaw,
       );
+      const targetY = computeMonitorCameraTargetY(targetYaw);
 
-      for (const pos of resolved) {
-        const el = rearPinRefs.current.get(pos.id);
-        if (el) {
-          el.style.left = `${pos.x}px`;
-          el.style.top = `${pos.y}px`;
-          el.style.opacity = '1';
+      camera.fov = MONITOR_CAMERA_FOV;
+      camera.aspect = aspect;
+      camera.position.set(0, targetY, dist);
+      camera.lookAt(0, targetY, 0);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+
+      if (built) {
+        built.turntable.rotation.y = THREE.MathUtils.degToRad(targetYaw);
+        built.turntable.updateMatrixWorld(true);
+      }
+
+      // Position live interactive front overlay quad over the 3D screen + chin cavity
+      const frontEl = frontFaceRef.current;
+      if (frontEl) {
+        const rect = computeMonitorOverlayRect({
+          viewportWidth: w,
+          viewportHeight: h,
+          cameraDistance: dist,
+          cameraTargetY: targetY,
+          fovDeg: MONITOR_CAMERA_FOV,
+          yawDeg: targetYaw,
+        });
+        frontEl.style.left = `${rect.left.toFixed(2)}px`;
+        frontEl.style.top = `${rect.top.toFixed(2)}px`;
+        frontEl.style.width = `${rect.width.toFixed(2)}px`;
+        frontEl.style.height = `${rect.height.toFixed(2)}px`;
+        frontEl.style.transformOrigin = 'center center';
+        frontEl.style.transform = rect.transform;
+        frontEl.style.opacity = `${rect.opacity}`;
+      }
+
+      const renderer = rendererRef.current;
+      const scene = sceneRef.current;
+      if (renderer && scene && webglReadyRef.current) {
+        if (lastSizeRef.current.w !== w || lastSizeRef.current.h !== h) {
+          renderer.setSize(w, h, false);
+          lastSizeRef.current = { w, h };
+        }
+        if (forceRender) {
+          renderer.render(scene, camera);
         }
       }
-    }
+    },
+    [],
+  );
 
-    const renderer = rendererRef.current;
-    const scene = sceneRef.current;
-    if (renderer && scene && webglReadyRef.current) {
-      if (lastSizeRef.current.w !== w || lastSizeRef.current.h !== h) {
-        renderer.setSize(w, h, false);
-        lastSizeRef.current = { w, h };
-      }
-      if (forceRender) {
-        renderer.render(scene, camera);
-      }
-    }
-  }, []);
-
-  // 1. Initialize PerspectiveCamera (always, pure CPU math), pre-probe WebGL cleanly, Scene & Lights, ResizeObserver
+  // 1. Initialize PerspectiveCamera, pre-probe WebGL cleanly, Studio Lighting & ResizeObserver
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const viewport = viewportRef.current;
@@ -203,8 +183,9 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     const initDist = computeMonitorCameraDistance(
       initW / initH,
       MONITOR_CAMERA_FOV,
-      isMonitorRearVisible(yawRef.current),
+      yawRef.current,
     );
+    const initTargetY = computeMonitorCameraTargetY(yawRef.current);
 
     const camera = new THREE.PerspectiveCamera(
       MONITOR_CAMERA_FOV,
@@ -212,8 +193,8 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
       0.1,
       50,
     );
-    camera.position.set(0, MONITOR_CAMERA_TARGET_Y, initDist);
-    camera.lookAt(0, MONITOR_CAMERA_TARGET_Y, 0);
+    camera.position.set(0, initTargetY, initDist);
+    camera.lookAt(0, initTargetY, 0);
     cameraRef.current = camera;
 
     const built = buildMonitorScene(state);
@@ -251,7 +232,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.06;
+        renderer.toneMappingExposure = 1.14;
         if (viewport.clientWidth > 0 && viewport.clientHeight > 0) {
           renderer.setSize(viewport.clientWidth, viewport.clientHeight, false);
           lastSizeRef.current = {
@@ -264,21 +245,25 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
         scene = new THREE.Scene();
         sceneRef.current = scene;
 
-        // Matching calm daylight workshop lighting from CaseScene3D
-        const hemi = new THREE.HemisphereLight(0xfffdf8, 0x7b756b, 1.38);
+        // Bright, balanced studio workshop lighting so close-up metal ports & silkscreen read crisply
+        const hemi = new THREE.HemisphereLight(0xfffef9, 0x8f887d, 1.55);
         scene.add(hemi);
 
-        const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.5);
-        keyLight.position.set(4.2, 5.2, 7.2);
+        const keyLight = new THREE.DirectionalLight(0xfffaf2, 1.65);
+        keyLight.position.set(3.2, 4.2, 7.0);
         scene.add(keyLight);
 
-        const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
-        fillLight.position.set(-4.0, 2.2, 4.8);
+        const fillLight = new THREE.DirectionalLight(0xf0f6ff, 1.05);
+        fillLight.position.set(-3.8, 1.6, 5.5);
         scene.add(fillLight);
 
-        const rearLight = new THREE.DirectionalLight(0xfffbf2, 1.35);
-        rearLight.position.set(-2.4, 3.2, -6.2);
-        scene.add(rearLight);
+        const portDetailLight = new THREE.DirectionalLight(0xffffff, 0.85);
+        portDetailLight.position.set(0.2, -1.2, 6.2);
+        scene.add(portDetailLight);
+
+        const rimLight = new THREE.DirectionalLight(0xfffbf2, 0.9);
+        rimLight.position.set(-2.0, 3.0, -5.8);
+        scene.add(rimLight);
 
         scene.add(built.root);
         webglReadyRef.current = true;
@@ -311,9 +296,12 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     };
 
     canvas.addEventListener('webglcontextlost', handleContextLost, false);
-    canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
+    canvas.addEventListener(
+      'webglcontextrestored',
+      handleContextRestored,
+      false,
+    );
 
-    // Sync initial frame before paint
     syncProjectionNow(yawRef.current, true);
 
     const resizeObserver = new ResizeObserver((entries) => {
@@ -347,13 +335,18 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Update reusable screen CanvasTexture, LEDs, rocker switch & video cable in-place without rebuilding geometry
+  // 2. Update reusable screen CanvasTexture, LEDs, rocker switch & video cable in-place
   useEffect(() => {
     const built = builtRef.current;
     if (!built) return;
     updateMonitorScreenTexture(built, state);
     built.updateDynamicState(state);
-    if (rendererRef.current && sceneRef.current && cameraRef.current && webglReadyRef.current) {
+    if (
+      rendererRef.current &&
+      sceneRef.current &&
+      cameraRef.current &&
+      webglReadyRef.current
+    ) {
       rendererRef.current.render(sceneRef.current, cameraRef.current);
     }
   }, [
@@ -367,7 +360,22 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     state.activeFaultId,
   ]);
 
-  // 3. Synchronously project overlay quad & rear pins whenever yaw or rear visibility changes (zero first-frame lag)
+  // 3. Synchronize hover emissive highlight on 3D rear ports & rocker switch
+  useEffect(() => {
+    const built = builtRef.current;
+    if (!built) return;
+    built.setHoveredHitId(rearVisible ? hoveredHitId : null, stateRef.current);
+    if (
+      rendererRef.current &&
+      sceneRef.current &&
+      cameraRef.current &&
+      webglReadyRef.current
+    ) {
+      rendererRef.current.render(sceneRef.current, cameraRef.current);
+    }
+  }, [hoveredHitId, rearVisible]);
+
+  // 4. Synchronously project camera zoom & front overlay whenever yaw or rear visibility changes
   useLayoutEffect(() => {
     syncProjectionNow(yawDeg, true);
   }, [yawDeg, rearVisible, syncProjectionNow]);
@@ -438,11 +446,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
       return;
     }
     const targetEl = event.target as HTMLElement | null;
-    if (
-      targetEl?.closest(
-        'button, input, select, label, a, .monitor-screen, .monitor-3d-face-rear',
-      )
-    ) {
+    if (targetEl?.closest(NON_DRAG_INTERACTIVE_SELECTOR)) {
       return;
     }
 
@@ -454,34 +458,37 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
       startX: event.clientX,
       startYaw: yawRef.current,
       moved: false,
+      captured: false,
     };
-    setIsDragging(true);
-    try {
-      event.currentTarget.setPointerCapture?.(event.pointerId);
-    } catch {
-      // Ignore synthetic pointer capture failures in headless tests
-    }
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (drag.active && drag.pointerId === event.pointerId) {
       const deltaX = event.clientX - drag.startX;
-      if (Math.abs(deltaX) > 4) {
+      if (!drag.moved && Math.abs(deltaX) > 6) {
         drag.moved = true;
+        setIsDragging(true);
+        window.getSelection?.()?.removeAllRanges();
+        if (!drag.captured) {
+          try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            drag.captured = true;
+          } catch {
+            // Ignore synthetic pointer capture failures in headless tests
+          }
+        }
       }
-      const nextYaw = clampMonitorYaw(drag.startYaw + deltaX * 0.75);
-      yawRef.current = nextYaw;
-      setYawDeg(nextYaw);
+      if (drag.moved) {
+        const nextYaw = normalizeMonitorYaw(drag.startYaw + deltaX * 0.85);
+        yawRef.current = nextYaw;
+        setYawDeg(nextYaw);
+      }
       return;
     }
 
     const targetEl = event.target as HTMLElement | null;
-    if (
-      targetEl?.closest(
-        'button, input, select, label, a, .monitor-screen, .monitor-3d-face-rear',
-      )
-    ) {
+    if (targetEl?.closest(NON_DRAG_INTERACTIVE_SELECTOR)) {
       if (hoveredHitId !== null) setHoveredHitId(null);
       return;
     }
@@ -500,20 +507,27 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
       return;
     }
     const wasClick = !drag.moved;
+    const wasCaptured = drag.captured;
     drag.active = false;
     drag.pointerId = null;
     drag.moved = false;
+    drag.captured = false;
     setIsDragging(false);
 
-    try {
-      event.currentTarget.releasePointerCapture?.(event.pointerId);
-    } catch {
-      // Ignore synthetic pointer capture release failures
+    if (wasCaptured) {
+      try {
+        event.currentTarget.releasePointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore synthetic pointer capture release failures
+      }
     }
 
     if (wasClick) {
       const targetEl = event.target as HTMLElement | null;
-      if (targetEl?.closest('.monitor-3d-viewport')) {
+      if (
+        targetEl?.closest('.monitor-3d-viewport') &&
+        !targetEl.closest('.monitor-screen')
+      ) {
         const picked = pickInteractiveAt(event.clientX, event.clientY);
         if (picked) {
           dispatchRef.current(picked.action);
@@ -526,19 +540,8 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     }
   };
 
-  const handleToggleFace = () => {
-    const nextYaw = rearVisible ? 0 : 180;
-    yawRef.current = nextYaw;
-    setYawDeg(nextYaw);
-  };
-
-  const handleSliderChange = (nextVal: number) => {
-    const clamped = clampMonitorYaw(nextVal);
-    yawRef.current = clamped;
-    setYawDeg(clamped);
-  };
-
-  const rearAnchors = builtRef.current?.rearAnchors ?? [];
+  const hoverLabel =
+    rearVisible && hoveredHitId ? HOVER_LABELS[hoveredHitId] ?? null : null;
 
   return (
     <section
@@ -550,35 +553,13 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
         <div className="monitor-3d-toolbar-info">
           <h2 className="panel-title">Монитор 24&quot;</h2>
           <span className="monitor-yaw-badge" data-testid="monitor-yaw-badge">
-            {roundedYaw}° · {rearVisible ? 'Задняя панель' : 'Экран'}
+            {displayYaw}° · {rearVisible ? 'Задняя панель' : 'Экран'}
           </span>
         </div>
 
-        <div className="monitor-3d-toolbar-controls">
-          <label className="monitor-rotate-slider-wrap">
-            <span className="monitor-rotate-slider-label">Угол</span>
-            <input
-              type="range"
-              min={MONITOR_MIN_YAW}
-              max={MONITOR_MAX_YAW}
-              step={1}
-              value={roundedYaw}
-              data-testid="monitor-rotate-slider"
-              className="monitor-rotate-slider"
-              aria-label="Угол поворота монитора в 3D"
-              onChange={(e) => handleSliderChange(Number(e.target.value))}
-            />
-          </label>
-
-          <button
-            type="button"
-            data-testid="monitor-rotate-toggle-btn"
-            className="btn btn-xs btn-secondary monitor-rotate-toggle-btn"
-            onClick={handleToggleFace}
-          >
-            {rearVisible ? 'Вернуть к экрану ↺' : 'Повернуть к портам ↻'}
-          </button>
-        </div>
+        <span className="monitor-3d-rotate-cue" aria-hidden="true">
+          Вращайте курсором ↔
+        </span>
       </div>
 
       <div
@@ -590,7 +571,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
       >
         <div
           ref={viewportRef}
-          className={`monitor-3d-viewport ${rearVisible ? 'is-rear' : 'is-front'} ${hoveredHitId ? 'cursor-pointer' : ''}`}
+          className={`monitor-3d-viewport ${rearVisible ? 'is-rear' : 'is-front'} ${isDragging ? 'is-dragging' : ''} ${hoveredHitId ? 'cursor-pointer' : ''}`}
           data-webgl={webglReady ? 'true' : 'false'}
         >
           <canvas
@@ -608,19 +589,146 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
             >
               {/* Workbench surface */}
               <rect x="0" y="388" width="640" height="72" fill="#ded7c8" />
-              <ellipse cx="320" cy="410" rx="140" ry="12" fill="rgba(24,27,32,0.16)" />
+              <ellipse
+                cx="320"
+                cy="410"
+                rx="140"
+                ry="12"
+                fill="rgba(24,27,32,0.16)"
+              />
               {/* Weighted stand base & brushed aluminum neck */}
-              <rect x="230" y="392" width="180" height="14" rx="4" fill="#9ca3af" stroke="#6b7280" strokeWidth="1.5" />
-              <rect x="304" y="294" width="32" height="100" fill="#b4bcc6" stroke="#6b7280" strokeWidth="1.5" />
-              <rect x="292" y="256" width="56" height="44" rx="4" fill="#232830" stroke="#3f4752" strokeWidth="1.5" />
+              <rect
+                x="230"
+                y="392"
+                width="180"
+                height="14"
+                rx="4"
+                fill="#9ca3af"
+                stroke="#6b7280"
+                strokeWidth="1.5"
+              />
+              <rect
+                x="304"
+                y="294"
+                width="32"
+                height="100"
+                fill="#b4bcc6"
+                stroke="#6b7280"
+                strokeWidth="1.5"
+              />
+              <rect
+                x="292"
+                y="256"
+                width="56"
+                height="44"
+                rx="4"
+                fill="#232830"
+                stroke="#3f4752"
+                strokeWidth="1.5"
+              />
               {/* Sculpted monitor outer shell */}
-              <rect x="92" y="26" width="456" height="270" rx="8" fill="#1e2228" stroke="#3f4752" strokeWidth="3" />
+              <rect
+                x="92"
+                y="26"
+                width="456"
+                height="270"
+                rx="8"
+                fill="#2a3039"
+                stroke="#4b5563"
+                strokeWidth="3"
+              />
               {rearVisible && (
                 <g>
-                  <rect x="164" y="54" width="312" height="214" rx="5" fill="#252a32" stroke="#475569" strokeWidth="2" />
-                  <rect x="284" y="122" width="72" height="72" rx="4" fill="#2f3540" stroke="#64748b" strokeWidth="1.5" />
-                  <rect x="184" y="114" width="42" height="104" rx="3" fill="#14181f" stroke="#4b5563" strokeWidth="1.2" />
-                  <rect x="414" y="114" width="42" height="104" rx="3" fill="#14181f" stroke="#4b5563" strokeWidth="1.2" />
+                  <rect
+                    x="130"
+                    y="48"
+                    width="380"
+                    height="228"
+                    rx="5"
+                    fill="#323a46"
+                    stroke="#64748b"
+                    strokeWidth="2"
+                  />
+                  <rect
+                    x="284"
+                    y="120"
+                    width="72"
+                    height="72"
+                    rx="4"
+                    fill="#3b434f"
+                    stroke="#94a3b8"
+                    strokeWidth="1.5"
+                  />
+                  <rect
+                    x="184"
+                    y="98"
+                    width="64"
+                    height="146"
+                    rx="3"
+                    fill="#bcc4ce"
+                    stroke="#475569"
+                    strokeWidth="1.5"
+                  />
+                  <text
+                    x="140"
+                    y="132"
+                    fill="#e2e8f0"
+                    fontSize="13"
+                    fontFamily="monospace"
+                    fontWeight="700"
+                  >
+                    VGA
+                  </text>
+                  <text
+                    x="140"
+                    y="175"
+                    fill="#e2e8f0"
+                    fontSize="13"
+                    fontFamily="monospace"
+                    fontWeight="700"
+                  >
+                    HDMI
+                  </text>
+                  <text
+                    x="140"
+                    y="218"
+                    fill="#e2e8f0"
+                    fontSize="13"
+                    fontFamily="monospace"
+                    fontWeight="700"
+                  >
+                    DP
+                  </text>
+                  <rect
+                    x="392"
+                    y="98"
+                    width="64"
+                    height="146"
+                    rx="3"
+                    fill="#475569"
+                    stroke="#94a3b8"
+                    strokeWidth="1.5"
+                  />
+                  <text
+                    x="464"
+                    y="144"
+                    fill="#fef3c7"
+                    fontSize="12"
+                    fontFamily="monospace"
+                    fontWeight="700"
+                  >
+                    220V
+                  </text>
+                  <text
+                    x="464"
+                    y="212"
+                    fill="#86efac"
+                    fontSize="12"
+                    fontFamily="monospace"
+                    fontWeight="700"
+                  >
+                    I / O
+                  </text>
                 </g>
               )}
             </svg>
@@ -630,7 +738,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
           <div
             className="monitor-3d-body"
             data-testid="monitor-3d-body"
-            data-yaw={roundedYaw}
+            data-yaw={displayYaw}
             data-face={rearVisible ? 'rear' : 'front'}
             data-dragging={isDragging ? 'true' : 'false'}
           >
@@ -644,76 +752,14 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
             </div>
           </div>
 
-          {/* Rear projected 3D pins + passive IEC C14 port tag (ONLY mounted when rearVisible === true) */}
-          {rearVisible && (
-            <div className="scene3d-pins-layer">
-              {rearAnchors.map((anchor) => {
-                if (!anchor.interactive) {
-                  return (
-                    <span
-                      key={anchor.id}
-                      ref={(el) => {
-                        if (el) rearPinRefs.current.set(anchor.id, el);
-                        else rearPinRefs.current.delete(anchor.id);
-                      }}
-                      data-testid={anchor.testId}
-                      className="scene3d-port-tag"
-                      style={{ left: '78%', top: '34%' }}
-                    >
-                      <strong>{anchor.label}</strong>
-                      {anchor.sublabel && <small>{anchor.sublabel}</small>}
-                    </span>
-                  );
-                }
-
-                const isSelectedInput =
-                  anchor.kind === 'video' && monitor.inputSource === anchor.id;
-                const isPlugged =
-                  anchor.kind === 'video' &&
-                  cableTarget !== 'none' &&
-                  cablePort === anchor.id;
-                const isHovered =
-                  hoveredHitId === `monitor-3d-port-${anchor.id}` ||
-                  (anchor.kind === 'power_switch' &&
-                    hoveredHitId === 'monitor-3d-rocker-switch');
-
-                return (
-                  <button
-                    key={anchor.id}
-                    ref={(el) => {
-                      if (el) rearPinRefs.current.set(anchor.id, el);
-                      else rearPinRefs.current.delete(anchor.id);
-                    }}
-                    type="button"
-                    data-testid={anchor.testId}
-                    aria-label={anchor.ariaLabel}
-                    aria-pressed={
-                      anchor.kind === 'power_switch'
-                        ? monitor.powerOn
-                        : isSelectedInput
-                    }
-                    className={`scene3d-pin scene3d-pin-port ${isSelectedInput ? 'is-selected' : ''} ${isPlugged ? 'is-plugged' : ''} ${isHovered ? 'is-hovered' : ''}`}
-                    style={{ left: '50%', top: '50%' }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (anchor.kind === 'power_switch') {
-                        dispatch({ type: 'TOGGLE_MONITOR_POWER' });
-                      } else {
-                        dispatch({
-                          type: 'SET_MONITOR_INPUT',
-                          inputSource: anchor.id as MonitorInput,
-                        });
-                      }
-                    }}
-                  >
-                    <span className="scene3d-pin-dot" aria-hidden="true" />
-                    <span className="scene3d-pin-text">
-                      <strong>{anchor.label}</strong>
-                      {anchor.sublabel && <small>{anchor.sublabel}</small>}
-                    </span>
-                  </button>
-                );
-              })}
+          {/* Non-occluding hover status HUD in upper-left corner when pointing at a 3D rear port */}
+          {hoverLabel && (
+            <div
+              className="monitor-3d-hover-hud"
+              data-testid="monitor-3d-hover-hud"
+              aria-live="polite"
+            >
+              {hoverLabel}
             </div>
           )}
 
@@ -724,7 +770,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
           )}
         </div>
 
-        {/* Accessible compact rear I/O & cable routing strip (<= 185px tall when rearVisible) */}
+        {/* Accessible compact rear I/O & cable routing strip below unobstructed 3D rear view */}
         <div
           className={`monitor-3d-face-rear ${rearVisible ? 'is-active' : 'is-inactive'}`}
           data-testid="monitor-rear-panel"
@@ -732,7 +778,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
         >
           <div className="monitor-rear-header">
             <span className="monitor-rear-heading">
-              Задняя панель · VESA 100×100
+              Задняя панель · VESA 100×100 · 220V IEC C14
             </span>
             <span className="monitor-input-pill">
               OSD вход: {monitor.inputSource} ·{' '}
@@ -871,8 +917,8 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
 
         <p className="monitor-3d-drag-hint">
           {rearVisible
-            ? 'Потяните область монитора в сторону или нажмите «Вернуть к экрану»'
-            : 'Потяните область монитора в сторону или нажмите «Повернуть к портам»'}
+            ? 'Потяните монитор курсором в сторону, чтобы вернуться к экрану · Нажимайте прямо на 3D-порты'
+            : 'Зажмите и потяните монитор курсором влево или вправо, чтобы развернуть его к портам'}
         </p>
       </div>
     </section>

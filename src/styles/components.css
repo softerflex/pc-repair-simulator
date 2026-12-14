@@ -827,21 +827,49 @@
   backdrop-filter: blur(4px);
 }
 
-.scene3d-reset-orbit-btn {
-  pointer-events: auto;
-  min-height: 32px;
-  padding: 3px 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: rgba(250, 248, 243, 0.94);
-  color: var(--text-primary);
-  font-size: 11.5px;
-  font-weight: 600;
+.scene3d-leaders-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+  overflow: visible;
 }
 
-.scene3d-reset-orbit-btn:hover {
-  background: var(--accent-graphite);
-  color: #faf8f3;
+.scene3d-leader line {
+  stroke: rgba(248, 250, 252, 0.72);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  filter: drop-shadow(0 1px 1.5px rgba(15, 20, 27, 0.75));
+  transition: stroke 0.12s ease, stroke-width 0.12s ease;
+}
+
+.scene3d-leader circle {
+  fill: #f0b956;
+  stroke: #181c22;
+  stroke-width: 1.5;
+  transition: fill 0.12s ease;
+}
+
+.scene3d-leader.scene3d-leader-tag line {
+  stroke: rgba(203, 213, 225, 0.62);
+}
+
+.scene3d-leader.scene3d-leader-tag circle {
+  fill: #cbd5e1;
+  stroke: #181c22;
+}
+
+.scene3d-leader.is-hovered line {
+  stroke: #f59e0b;
+  stroke-width: 2.2;
+  stroke-dasharray: none;
+}
+
+.scene3d-leader.is-hovered circle {
+  fill: #f59e0b;
+  stroke: #ffffff;
 }
 
 .scene3d-led-tag {
@@ -1157,29 +1185,31 @@
   color: var(--text-secondary);
 }
 
-.monitor-3d-toolbar-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.monitor-rotate-slider-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-
-.monitor-rotate-slider-label {
+.monitor-3d-rotate-cue {
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.monitor-rotate-slider {
-  width: 96px;
-  accent-color: var(--accent-graphite);
-  cursor: pointer;
+.monitor-3d-hover-hud {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 6;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #faf8f3;
+  background: rgba(24, 28, 34, 0.9);
+  border: 1px solid #d99626;
+  border-radius: var(--radius-sm);
+  padding: 4px 9px;
+  box-shadow: 0 2px 6px rgba(15, 20, 27, 0.28);
 }
 
 .monitor-3d-drag-surface {
@@ -1205,10 +1235,11 @@
 }
 
 .monitor-3d-viewport.is-rear {
-  height: 320px;
+  height: 352px;
 }
 
-.monitor-3d-viewport:active {
+.monitor-3d-viewport:active,
+.monitor-3d-viewport.is-dragging {
   cursor: grabbing;
 }
 
@@ -1296,8 +1327,25 @@
   flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.monitor-screen:active {
+  cursor: grabbing;
+}
+
+.monitor-screen input,
+.monitor-screen textarea,
+.monitor-screen select {
   -webkit-user-select: text;
   user-select: text;
+  cursor: auto;
+}
+
+.monitor-screen button {
+  cursor: pointer;
 }
 
 .monitor-bezel-chin {
@@ -3087,7 +3135,7 @@
   }
 
   .monitor-3d-viewport.is-rear {
-    height: 290px;
+    height: 315px;
   }
 }
 
@@ -3195,7 +3243,6 @@
   .breadcrumb-back,
   .monitor-chin-power-btn,
   .scene3d-pin,
-  .scene3d-reset-orbit-btn,
   .select-control,
   .select-sm,
   .select-xs {
@@ -3338,9 +3385,5 @@
   .os-sys-grid,
   .installer-oobe-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .monitor-rotate-slider {
-    width: 82px;
   }
 }

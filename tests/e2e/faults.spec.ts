@@ -88,10 +88,34 @@ async function assertOverviewSpoilerFree(page: Page) {
   }
 }
 
+async function rotateMonitorByDrag(
+  page: Page,
+  targetFace: 'rear' | 'front',
+  direction: 'right' | 'left' = 'right',
+) {
+  const monitorBody = page.getByTestId('monitor-3d-body');
+  if ((await monitorBody.getAttribute('data-face')) === targetFace) {
+    return;
+  }
+  const vpBox = await page.locator('.monitor-3d-viewport').boundingBox();
+  expect(vpBox).not.toBeNull();
+  const y = vpBox!.y + vpBox!.height * 0.25;
+  const startX =
+    direction === 'right' ? vpBox!.x + 28 : vpBox!.x + vpBox!.width - 28;
+  const delta = Math.min(250, vpBox!.width - 56);
+  const endX = direction === 'right' ? startX + delta : startX - delta;
+
+  await page.mouse.move(startX, y);
+  await page.mouse.down();
+  await page.mouse.move(endX, y, { steps: 14 });
+  await page.mouse.up();
+  await expect(monitorBody).toHaveAttribute('data-face', targetFace);
+}
+
 async function verifyRecoveredOs(page: Page) {
   const monitorBody = page.getByTestId('monitor-3d-body');
   if ((await monitorBody.getAttribute('data-face')) === 'rear') {
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'front', 'left');
   }
   await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
   const banner = page.getByTestId('repair-success-banner');
@@ -370,10 +394,10 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     );
     await openHintAndVerifyTarget(page, /видеокарт/i, /БП, Rear I\/O/i);
 
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'rear', 'right');
     await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
     await page.getByTestId('monitor-rear-cable-target').selectOption('gpu');
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -611,13 +635,13 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await expect(wrongInputNoSig).not.toContainText('Проверьте');
     await openHintAndVerifyTarget(page, /входной сигнал/i, /БП, Rear I\/O/i);
 
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'rear', 'right');
     await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
     const cablePort = await page
       .getByTestId('monitor-rear-cable-port')
       .inputValue();
     await page.getByTestId(`monitor-rear-input-${cablePort}`).click();
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -646,7 +670,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     );
     await openHintAndVerifyTarget(page, /монитор/i, /БП, Rear I\/O/i);
 
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'rear', 'right');
     // Rear rocker O (OFF) uses active-off styling, NOT green active-on!
     await expect(
       page.locator('.monitor-rocker-half.active-off'),
@@ -658,7 +682,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
       'true',
     );
     await expect(page.locator('.monitor-rocker-half.active-on')).toHaveText('I');
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -672,7 +696,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await expect(discNoSig).not.toContainText('Проверьте');
     await openHintAndVerifyTarget(page, /видеокабель/i, /БП, Rear I\/O/i);
 
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'rear', 'right');
     const gpuOptionDisabled = await page
       .locator('[data-testid="monitor-rear-cable-target"] option[value="gpu"]')
       .isDisabled();
@@ -683,7 +707,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
       .getByTestId('monitor-rear-cable-port')
       .inputValue();
     await page.getByTestId(`monitor-rear-input-${attachedPort}`).click();
-    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -850,7 +874,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
       'true',
     );
 
-    // 3b. Switching fault scenario resets any manual overview camera orbit cleanly
+    // 3b. Manual overview camera orbit works smoothly without rendering removed "Сброс ракурса" button
     await page.getByTestId('system-unit-back-btn').click();
     const ovBox = await page.getByTestId('pc-case-3d-canvas').boundingBox();
     expect(ovBox).not.toBeNull();
@@ -860,7 +884,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await page.mouse.up();
     await expect(
       page.getByRole('button', { name: 'Сброс ракурса' }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await selectFault(page, 'ac_cord_unplugged');
     await expect(
       page.getByRole('button', { name: 'Сброс ракурса' }),

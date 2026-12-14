@@ -26,16 +26,16 @@ export const CASE_CAMERA_PRESETS: Record<ZoomZoneId, CameraPreset> = {
     maxOrbitPitch: 0.22,
   },
   cpu_ram: {
-    position: [1.04, 1.32, 2.46],
-    target: [-0.14, 1.02, -0.42],
+    position: [0.96, 1.24, 2.52],
+    target: [-0.12, 1.02, -0.42],
     fov: 37,
     maxOrbitYaw: 0.35,
     maxOrbitPitch: 0.22,
   },
   power_panel: {
-    position: [1.18, 0.38, 3.72],
-    target: [0.22, 0.34, -0.58],
-    fov: 38,
+    position: [1.08, 0.38, 3.52],
+    target: [0.22, 0.35, -0.58],
+    fov: 39,
     maxOrbitYaw: 0.34,
     maxOrbitPitch: 0.22,
   },
@@ -48,18 +48,18 @@ export const CASE_CAMERA_PRESETS: Record<ZoomZoneId, CameraPreset> = {
     maxOrbitPitch: 0.28,
   },
   storage: {
-    // Frames all 4 SATA drive cage bays AND the lower-right motherboard M.2 NVMe slot cleanly
-    position: [-0.24, 0.16, 4.18],
-    target: [0.92, 0.08, -0.14],
-    fov: 40,
+    // Closer, brighter framing of SATA drive bays (7-pin Data + 15-pin Power), motherboard SATA1..4 & M.2 NVMe
+    position: [0.18, 0.22, 3.68],
+    target: [0.96, 0.14, -0.16],
+    fov: 39,
     maxOrbitYaw: 0.34,
     maxOrbitPitch: 0.22,
   },
   psu_io: {
-    // Full-height rear view framing top Rear I/O, USB, GPU outputs, PSU IEC C14 & Rocker Switch cleanly
-    position: [-8.75, -0.02, 0.72],
-    target: [-2.24, -0.06, -0.02],
-    fov: 42,
+    // Tighter full-height rear framing for Rear I/O, USB, GPU outputs, PSU IEC C14 & Rocker Switch
+    position: [-8.18, -0.04, 0.52],
+    target: [-2.24, -0.04, -0.02],
+    fov: 43,
     maxOrbitYaw: 0.32,
     maxOrbitPitch: 0.2,
   },

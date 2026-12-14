@@ -31,13 +31,17 @@ import {
   MONITOR_CAMERA_TARGET_Y,
   MONITOR_HEAD_GEOMETRY,
   MONITOR_PORT_DESCRIPTORS,
+  MONITOR_REAR_CAMERA_TARGET_Y,
   MONITOR_STAND_GEOMETRY,
   clampMonitorYaw,
   computeMonitorCameraDistance,
+  computeMonitorCameraTargetY,
   computeMonitorOverlayPerspectivePx,
   computeMonitorOverlayRect,
   getMonitorFaceMetrics,
+  getMonitorRearZoomFactor,
   isMonitorRearVisible,
+  normalizeMonitorYaw,
   resolveMonitorCableSelection,
   snapMonitorYaw,
 } from '../../src/utils/monitor3d';
@@ -90,7 +94,24 @@ describe('monitor3d helpers', () => {
   });
 
   it.each([
+    { input: 0, expected: 0 },
+    { input: 45, expected: 45 },
+    { input: -45, expected: -45 },
+    { input: 180, expected: 180 },
+    { input: -180, expected: 180 },
+    { input: 225, expected: -135 },
+    { input: -225, expected: 135 },
+    { input: 360, expected: 0 },
+    { input: Number.NaN, expected: 0 },
+  ])('normalizeMonitorYaw($input) -> $expected', ({ input, expected }) => {
+    expect(normalizeMonitorYaw(input)).toBeCloseTo(expected, 6);
+  });
+
+  it.each([
     { deg: -10, expected: false },
+    { deg: -90, expected: false },
+    { deg: -90.1, expected: true },
+    { deg: -180, expected: true },
     { deg: 0, expected: false },
     { deg: 45, expected: false },
     { deg: 90, expected: false },
@@ -104,17 +125,19 @@ describe('monitor3d helpers', () => {
   });
 
   it.each([
-    { deg: -15, expected: 0 },
+    { deg: -22, expected: 0 },
+    { deg: -23, expected: -23 },
     { deg: 0, expected: 0 },
-    { deg: 12, expected: 0 },
-    { deg: 12.1, expected: 12.1 },
+    { deg: 22, expected: 0 },
+    { deg: 22.5, expected: 22.5 },
     { deg: 45, expected: 45 },
     { deg: 90, expected: 90 },
     { deg: 135, expected: 135 },
-    { deg: 167.9, expected: 167.9 },
-    { deg: 168, expected: 180 },
+    { deg: 157.5, expected: 157.5 },
+    { deg: 158, expected: 180 },
+    { deg: -158, expected: 180 },
     { deg: 180, expected: 180 },
-    { deg: 210, expected: 180 },
+    { deg: 210, expected: -150 },
     { deg: Number.NaN, expected: 0 },
   ])('snapMonitorYaw($deg) -> $expected', ({ deg, expected }) => {
     expect(snapMonitorYaw(deg)).toBe(expected);
@@ -597,19 +620,37 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
     { label: 'mobile 390x440 rear', aspect: 390 / 440, fov: 36, rear: true },
     { label: 'ultra-narrow clamped front', aspect: 0.4, fov: 36, rear: false },
   ])(
-    'computeMonitorCameraDistance produces finite positive distance for $label',
+    'computeMonitorCameraDistance zooms IN closer for rear port view across $label',
     ({ aspect, fov, rear }) => {
       const dist = computeMonitorCameraDistance(aspect, fov, rear);
       expect(Number.isFinite(dist)).toBe(true);
-      expect(dist).toBeGreaterThan(MONITOR_HEAD_GEOMETRY.width);
+      expect(dist).toBeGreaterThan(2.5);
 
-      // Rear view requires at least as much framing clearance as front view
+      // Rear view smoothly zooms IN closer than front view so rear ports are large & crisp!
       const frontDist = computeMonitorCameraDistance(aspect, fov, false);
       if (rear) {
-        expect(dist).toBeGreaterThanOrEqual(frontDist);
+        expect(dist).toBeLessThan(frontDist);
       }
     },
   );
+
+  it('smoothly interpolates rear zoom factor and camera targetY between front 0° and rear 180°', () => {
+    expect(getMonitorRearZoomFactor(0)).toBe(0);
+    expect(getMonitorRearZoomFactor(90)).toBe(0);
+    expect(getMonitorRearZoomFactor(126)).toBeGreaterThan(0);
+    expect(getMonitorRearZoomFactor(126)).toBeLessThan(1);
+    expect(getMonitorRearZoomFactor(180)).toBe(1);
+    expect(getMonitorRearZoomFactor(-180)).toBe(1);
+
+    expect(computeMonitorCameraTargetY(0)).toBeCloseTo(MONITOR_CAMERA_TARGET_Y, 6);
+    expect(computeMonitorCameraTargetY(180)).toBeCloseTo(MONITOR_REAR_CAMERA_TARGET_Y, 6);
+
+    const distFront = computeMonitorCameraDistance(1.8, MONITOR_CAMERA_FOV, 0);
+    const distMid = computeMonitorCameraDistance(1.8, MONITOR_CAMERA_FOV, 130);
+    const distRear = computeMonitorCameraDistance(1.8, MONITOR_CAMERA_FOV, 180);
+    expect(distMid).toBeLessThan(distFront);
+    expect(distRear).toBeLessThan(distMid);
+  });
 
   it('handles camera distance edge cases and clamps ultra-narrow aspect at 0.55', () => {
     expect(computeMonitorCameraDistance(0.3, 36, false)).toBeCloseTo(

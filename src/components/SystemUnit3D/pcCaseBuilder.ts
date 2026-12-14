@@ -37,6 +37,8 @@ export interface SceneHotspotAnchor {
   sublabel?: string;
   ariaLabel: string;
   worldPos: THREE.Vector3;
+  /** Exact 3D world position of the physical port/connector so CaseScene3D draws a crisp leader line */
+  anchorWorldPos?: THREE.Vector3;
   action: RigAction;
   zoneHover?: InspectableCaseZoneId;
   kind: 'overview-node' | 'connector' | 'port' | 'led';
@@ -50,6 +52,8 @@ export interface ScenePortTagAnchor {
   label: string;
   sublabel?: string;
   worldPos: THREE.Vector3;
+  /** Exact 3D world position of the port/slot group for crisp leader-line callout */
+  anchorWorldPos?: THREE.Vector3;
 }
 
 export interface BuiltPcScene {
@@ -585,11 +589,45 @@ function createGpuBracketTexture(gpuPorts: string[]): THREE.CanvasTexture {
 
 function createPsuRearSilkscreenTexture(): THREE.CanvasTexture {
   return createCanvasTexture(1024, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#16191e';
+    ctx.fillStyle = '#181c22';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
     ctx.lineWidth = 4;
     ctx.strokeRect(8, 8, w - 16, h - 16);
+
+    // Realistic honeycomb exhaust grille on the right half of PSU rear wall
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(w * 0.56, 62, w * 0.39, h - 124);
+    ctx.clip();
+    ctx.fillStyle = '#0c0f14';
+    ctx.fillRect(w * 0.56, 62, w * 0.39, h - 124);
+
+    const r = 15;
+    const dx = r * 1.78;
+    const dy = r * 1.54;
+    ctx.strokeStyle = '#363e4a';
+    ctx.lineWidth = 4;
+    for (let row = 0; row < 18; row += 1) {
+      for (let col = 0; col < 18; col += 1) {
+        const cx = w * 0.57 + col * dx + (row % 2 === 0 ? 0 : dx / 2);
+        const cy = 72 + row * dy;
+        ctx.beginPath();
+        for (let s = 0; s < 6; s += 1) {
+          const ang = (Math.PI / 3) * s + Math.PI / 6;
+          const hx = cx + Math.cos(ang) * (r - 2);
+          const hy = cy + Math.sin(ang) * (r - 2);
+          if (s === 0) ctx.moveTo(hx, hy);
+          else ctx.lineTo(hx, hy);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(w * 0.56, 62, w * 0.39, h - 124);
 
     // PSU panel bounds: z in [-0.74, +0.70] (d=1.44), y in [-2.19, -1.29] (h=0.90)
     const zToPx = (z: number) => ((z + 0.74) / 1.44) * w;
@@ -604,6 +642,132 @@ function createPsuRearSilkscreenTexture(): THREE.CanvasTexture {
 
     ctx.fillStyle = '#f8fafc';
     ctx.fillText(PSU_PORT_LABELS.rockerSwitch.silkscreen, zToPx(-0.04), yToPy(-1.42));
+  });
+}
+
+/** Realistic fine-pitched segmented gold contact fingers texture for RAM DIMM & GPU PCIe x16 edges */
+function createGoldFingersTexture(
+  vertical: boolean,
+  notchFraction = 0.45,
+): THREE.CanvasTexture {
+  return createCanvasTexture(vertical ? 128 : 512, vertical ? 512 : 128, (ctx, w, h) => {
+    ctx.fillStyle = '#193527';
+    ctx.fillRect(0, 0, w, h);
+
+    const count = 42;
+    const length = vertical ? h : w;
+    const step = length / count;
+    const notchIdx = Math.round(count * notchFraction);
+
+    for (let i = 1; i < count - 1; i += 1) {
+      if (Math.abs(i - notchIdx) <= 1) continue;
+      ctx.fillStyle = i % 2 === 0 ? '#f6c343' : '#e0a426';
+      if (vertical) {
+        ctx.fillRect(10, i * step + 1.5, w - 20, step * 0.68);
+      } else {
+        ctx.fillRect(i * step + 1.5, 10, step * 0.68, h - 20);
+      }
+    }
+
+    // Physical dark key notch cutout
+    ctx.fillStyle = '#090d12';
+    if (vertical) {
+      ctx.fillRect(0, (notchIdx - 1) * step, w, step * 2.4);
+    } else {
+      ctx.fillRect((notchIdx - 1) * step, 0, step * 2.4, h);
+    }
+  });
+}
+
+/** Realistic cobalt-blue 15-pin VGA D-Sub socket face with 3 staggered rows of 5 dark pin holes */
+function createRearVgaFaceTexture(): THREE.CanvasTexture {
+  return createCanvasTexture(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#2563eb';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#93c5fd';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    const rows = [
+      { y: 34, offsetX: 0 },
+      { y: 64, offsetX: 16 },
+      { y: 94, offsetX: 0 },
+    ];
+    for (const row of rows) {
+      for (let i = 0; i < 5; i += 1) {
+        const cx = 44 + row.offsetX + i * 38;
+        ctx.fillStyle = '#080c14';
+        ctx.beginPath();
+        ctx.arc(cx, row.y, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#bfdbfe';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+  });
+}
+
+/** Realistic HDMI / DisplayPort / DVI-D rear socket face with dark slot & gold pin row */
+function createRearVideoFaceTexture(
+  kind: 'HDMI' | 'DisplayPort' | 'DVI-D',
+): THREE.CanvasTexture {
+  return createCanvasTexture(256, 112, (ctx, w, h) => {
+    if (kind === 'DVI-D') {
+      ctx.fillStyle = '#e5e7eb';
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = '#111827';
+      for (let r = 0; r < 3; r += 1) {
+        for (let c = 0; c < 8; c += 1) {
+          ctx.fillRect(22 + c * 22, 22 + r * 26, 11, 13);
+        }
+      }
+      ctx.fillRect(204, 48, 32, 14);
+      return;
+    }
+
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#0b0e14';
+    ctx.fillRect(14, 16, w - 28, h - 32);
+
+    // Internal wafer + gleaming gold contact teeth
+    const waferY = kind === 'HDMI' ? 48 : 54;
+    ctx.fillStyle = '#1f2937';
+    ctx.fillRect(28, waferY, w - 56, 18);
+    ctx.fillStyle = '#f5bd38';
+    for (let i = 0; i < 9; i += 1) {
+      ctx.fillRect(38 + i * 20, waferY + 3, 11, 12);
+    }
+
+    if (kind === 'DisplayPort') {
+      // Classic asymmetric bottom-left corner bevel indicator
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(14, h - 16);
+      ctx.lineTo(42, h - 16);
+      ctx.lineTo(14, h - 44);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
+/** Realistic metallic USB-A port face with black (USB 2.0) or cobalt-blue (USB 3.0) inner tongue */
+function createRearUsbFaceTexture(isUsb3: boolean): THREE.CanvasTexture {
+  return createCanvasTexture(192, 96, (ctx, w, h) => {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#0a0d12';
+    ctx.fillRect(14, 14, w - 28, h - 28);
+    ctx.fillStyle = isUsb3 ? '#2563eb' : '#2a303a';
+    ctx.fillRect(22, 22, w - 44, 24);
+    ctx.fillStyle = '#f4bd38';
+    for (let i = 0; i < 4; i += 1) {
+      ctx.fillRect(38 + i * 32, 34, 16, 10);
+    }
   });
 }
 
@@ -709,30 +873,57 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   );
   const matBrushedAlum = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc2c8d0,
-      roughness: 0.32,
-      metalness: 0.78,
+      color: 0xcbd2db,
+      roughness: 0.28,
+      metalness: 0.76,
+    }),
+  );
+  const matChrome = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.2,
+      metalness: 0.86,
+    }),
+  );
+  const matSsdChassis = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x4b5563,
+      roughness: 0.34,
+      metalness: 0.54,
     }),
   );
   const matDarkHeatsink = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x38404a,
-      roughness: 0.42,
+      color: 0x3b4450,
+      roughness: 0.4,
       metalness: 0.62,
     }),
   );
   const matCopper = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc27138,
-      roughness: 0.32,
+      color: 0xcf7a3c,
+      roughness: 0.3,
       metalness: 0.82,
     }),
   );
   const matGold = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe0a426,
-      roughness: 0.26,
-      metalness: 0.88,
+      color: 0xf4bd38,
+      emissive: 0x3b2704,
+      emissiveIntensity: 0.36,
+      roughness: 0.24,
+      metalness: 0.74,
+    }),
+  );
+  const matAudioPink = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.42 }),
+  );
+  const matCyanLed = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
     }),
   );
   const matPlasticBlack = trackMat(
@@ -991,11 +1182,32 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
 
     // Metallic Rear I/O Shroud block on top-left of motherboard
     addBox(mbGroup, 0.36, 1.18, 0.38, matBrushedAlum, -1.88, 1.24, -0.46);
-    // VRM Heatsinks (top & left of CPU socket)
+    // Finned VRM Heatsinks (top & left of CPU socket) + ferrite choke cubes & solid capacitors
     addBox(mbGroup, 0.22, 0.88, 0.24, matDarkHeatsink, -1.52, 1.05, -0.53);
     addBox(mbGroup, 0.82, 0.18, 0.22, matDarkHeatsink, -0.92, 1.72, -0.54);
-    // Chipset Heatsink (lower-right of motherboard, clear of M.2 NVMe slot)
-    addBox(mbGroup, 0.34, 0.34, 0.11, matDarkHeatsink, 0.58, -0.44, -0.595);
+    for (let vi = 0; vi < 5; vi += 1) {
+      addBox(
+        mbGroup,
+        0.08,
+        0.08,
+        0.07,
+        matCaseTrim,
+        -1.33,
+        0.74 + vi * 0.15,
+        -0.61,
+      );
+      const cap = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.028, 0.028, 0.08, 10)),
+        matChrome,
+      );
+      cap.rotation.x = Math.PI / 2;
+      cap.position.set(-1.33, 0.67 + vi * 0.15, -0.61);
+      mbGroup.add(cap);
+    }
+    // Brushed aluminum Chipset Heatsink with subtle fin slots
+    addBox(mbGroup, 0.36, 0.36, 0.11, matDarkHeatsink, 0.58, -0.44, -0.595);
+    addBox(mbGroup, 0.32, 0.04, 0.12, matBrushedAlum, 0.58, -0.34, -0.59);
+    addBox(mbGroup, 0.32, 0.04, 0.12, matBrushedAlum, 0.58, -0.54, -0.59);
     // CR2032 Silver CMOS Battery
     const cmosSocket = new THREE.Mesh(
       trackGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 20)),
@@ -1283,7 +1495,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         testId: 'svg-cpu-fan-plug',
         label: MOTHERBOARD_PORT_LABELS.cpuFan4Pin.label,
         ariaLabel: 'Разъём вентилятора CPU_FAN 4-pin — нажмите для подключения или снятия',
-        worldPos: new THREE.Vector3(plugPos.x, plugPos.y + 0.14, plugPos.z + 0.08),
+        worldPos: new THREE.Vector3(-1.12, 1.88, -0.42),
+        anchorWorldPos: plugPos.clone(),
         action: fanAction,
         kind: 'connector',
         stateAttr: {
@@ -1304,9 +1517,21 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       testId: MOTHERBOARD_PORT_LABELS.dimm.testId,
       label: MOTHERBOARD_PORT_LABELS.dimm.label,
       sublabel: `${mb.memoryType} · ${slotCount === 2 ? 'DIMM_A1 · DIMM_B1' : 'DIMM_A1..B2'}`,
-      worldPos: new THREE.Vector3(0.26, 1.66, -0.48),
+      worldPos: new THREE.Vector3(0.92, 1.76, -0.42),
+      anchorWorldPos: new THREE.Vector3(0.32, 1.56, -0.54),
     });
   }
+
+  const ramGoldTex = trackTex(createGoldFingersTexture(true, 0.56));
+  const matRamGoldFace = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: ramGoldTex,
+      emissive: 0x3b2704,
+      emissiveIntensity: 0.32,
+      roughness: 0.26,
+      metalness: 0.72,
+    }),
+  );
 
   if (mb) {
     const dimmGroup = new THREE.Group();
@@ -1326,19 +1551,21 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       slotGroup.position.set(sx, 1.0, -0.61);
       dimmGroup.add(slotGroup);
 
-      // Black DIMM slot housing
-      addBox(slotGroup, 0.075, 1.16, 0.11, matPlasticBlack, 0, 0, 0.02);
+      // Black DIMM slot housing with dark recessed channel
+      addBox(slotGroup, 0.078, 1.16, 0.11, matPlasticBlack, 0, 0, 0.02);
       // Key divider notch inside slot
-      addBox(slotGroup, 0.08, 0.05, 0.12, matCaseTrim, 0, -0.06, 0.025);
+      addBox(slotGroup, 0.082, 0.05, 0.12, matCaseTrim, 0, -0.06, 0.025);
 
       // Bottom white hinged retention latch (closed)
-      addBox(slotGroup, 0.08, 0.1, 0.14, matLatchIvory, 0, -0.61, 0.04);
+      addBox(slotGroup, 0.084, 0.1, 0.145, matLatchIvory, 0, -0.61, 0.04);
 
       // Top white hinged retention latch — swings wide open when unseated in cpu_ram close-up!
       const topLatchPivot = new THREE.Group();
       topLatchPivot.position.set(0, 0.58, showUnseated ? 0.04 : 0.02);
       topLatchPivot.rotation.x = showUnseated ? -1.18 : 0;
-      addBox(topLatchPivot, 0.088, 0.12, 0.16, matLatchIvory, 0, 0.05, 0.03);
+      addBox(topLatchPivot, 0.09, 0.125, 0.165, matLatchIvory, 0, 0.055, 0.03);
+      // Sculpted top thumb tab lip
+      addBox(topLatchPivot, 0.092, 0.036, 0.06, matLatchIvory, 0, 0.115, 0.095);
       slotGroup.add(topLatchPivot);
 
       if (stick && spec) {
@@ -1352,25 +1579,38 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         stickPivot.rotation.x = showUnseated ? 0.34 : 0;
         slotGroup.add(stickPivot);
 
-        // Gleaming gold contact fingers wrapping both faces along the -Z insertion edge (unmistakable when unseated!)
-        addBox(stickPivot, 0.044, 1.04, 0.15, matGold, 0, 0.52, 0.04);
+        // Realistic segmented gleaming gold contact fingers wrapping both faces along -Z insertion edge!
+        const goldEdge = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.046, 1.04, 0.155)),
+          [
+            matRamGoldFace,
+            matRamGoldFace,
+            matGold,
+            matGold,
+            matGold,
+            matGold,
+          ],
+        );
+        goldEdge.position.set(0, 0.52, 0.045);
+        stickPivot.add(goldEdge);
         // Dark green/charcoal RAM PCB body
         addBox(stickPivot, 0.038, 1.08, 0.34, matRamPcb, 0, 0.52, 0.25);
-        // 6 black DRAM IC chips on facing (+X) side
-        for (let chip = 0; chip < 6; chip += 1) {
+        // 8 black DRAM IC chips on facing side
+        for (let chip = 0; chip < 8; chip += 1) {
           addBox(
             stickPivot,
-            0.048,
-            0.11,
-            0.16,
+            0.05,
+            0.088,
+            0.165,
             matPlasticBlack,
             0,
-            0.14 + chip * 0.155,
+            0.1 + chip * 0.12,
             0.26,
           );
         }
-        // Subtle top brushed spreader spine
-        addBox(stickPivot, 0.046, 1.08, 0.05, matDarkHeatsink, 0, 0.52, 0.42);
+        // Brushed metallic heatspreader spine along top edge
+        addBox(stickPivot, 0.048, 1.08, 0.058, matDarkHeatsink, 0, 0.52, 0.425);
+        addBox(stickPivot, 0.05, 1.06, 0.018, matBrushedAlum, 0, 0.52, 0.455);
 
         if (zone === 'cpu_ram') {
           const ramAction: RigAction = {
@@ -1380,7 +1620,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           tagInteractive(slotGroup, `svg-ram-slot-${idx}`, ramAction);
           interactiveMeshes.push(slotGroup);
 
-          // Place label cleanly near lower/middle of slot so open top latch & gold contacts stay 100% visible!
+          // Place label cleanly BELOW the bottom DIMM latches with leader line up to stick!
           hotspots.push({
             id: `ram-slot-${idx}`,
             testId: `svg-ram-slot-${idx}`,
@@ -1388,9 +1628,14 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
             sublabel: `${spec.capacityGb} ГБ`,
             ariaLabel: `Слот ОЗУ ${slotNames[idx]} (${spec.name}) — нажмите для проверки посадки`,
             worldPos: new THREE.Vector3(
-              sx + 0.06,
-              0.36 + (idx % 2) * 0.3,
-              -0.18,
+              sx + (idx < 2 ? -0.18 : 0.24),
+              0.12 - (idx % 2) * 0.18,
+              -0.28,
+            ),
+            anchorWorldPos: new THREE.Vector3(
+              sx,
+              showUnseated ? 1.44 : 1.0,
+              showUnseated ? -0.22 : -0.34,
             ),
             action: ramAction,
             kind: 'connector',
@@ -1454,6 +1699,27 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         epsPlugPos.y,
         epsPlugPos.z,
       );
+      // Molded 4+4 split seam & side retention locking clip on EPS plug
+      addBox(
+        epsGroup,
+        0.016,
+        0.19,
+        0.185,
+        matCaseTrim,
+        epsPlugPos.x,
+        epsPlugPos.y,
+        epsPlugPos.z,
+      );
+      addBox(
+        epsGroup,
+        0.14,
+        0.04,
+        0.16,
+        matCaseTrim,
+        epsPlugPos.x,
+        epsPlugPos.y + 0.1,
+        epsPlugPos.z - 0.01,
+      );
       // Yellow (+12V) & Black (GND) 4+4 wire bundle routing toward top grommet
       [
         { dy: 0.04, mat: matWireYellow },
@@ -1484,7 +1750,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         label: MOTHERBOARD_PORT_LABELS.cpuPwr8Pin.label,
         sublabel: MOTHERBOARD_PORT_LABELS.cpuPwr8Pin.sublabel,
         ariaLabel: 'Разъём питания процессора CPU_PWR1 8-pin (4+4 EPS) — нажмите для подключения или снятия',
-        worldPos: new THREE.Vector3(epsPos.x - 0.62, epsPos.y - 0.08, epsPos.z + 0.08),
+        worldPos: new THREE.Vector3(-0.74, 1.98, -0.45),
+        anchorWorldPos: epsPlugPos.clone(),
         action: epsAction,
         kind: 'connector',
         stateAttr: {
@@ -1499,13 +1766,15 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     const atxGroup = new THREE.Group();
     powerGroup.add(atxGroup);
     addBox(atxGroup, 0.2, 0.96, 0.14, matPlasticBlack, atxPos.x, atxPos.y, atxPos.z + 0.03);
+    // Socket side latch catch
+    addBox(atxGroup, 0.03, 0.22, 0.12, matCaseTrim, atxPos.x + 0.11, atxPos.y, atxPos.z + 0.03);
 
     if (zone === 'power_panel') {
-      // Exposed 12x2 brass contacts inside ATX 24-pin housing (only inside power_panel so other zones never show false-unplugged sockets!)
+      // Exposed 12x2 brass contacts inside ATX 24-pin housing
       for (let row = 0; row < 12; row += 1) {
         for (let col = 0; col < 2; col += 1) {
           const pin = new THREE.Mesh(
-            trackGeom(new THREE.BoxGeometry(0.03, 0.03, 0.09)),
+            trackGeom(new THREE.BoxGeometry(0.03, 0.03, 0.095)),
             matGold,
           );
           pin.position.set(
@@ -1529,6 +1798,37 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         atxPlugPos.x,
         atxPlugPos.y,
         atxPlugPos.z,
+      );
+      // 20+4 split seam, side retention latch lever & molded cable comb
+      addBox(
+        atxGroup,
+        0.21,
+        0.02,
+        0.21,
+        matCaseTrim,
+        atxPlugPos.x,
+        atxPlugPos.y - 0.3,
+        atxPlugPos.z,
+      );
+      addBox(
+        atxGroup,
+        0.04,
+        0.24,
+        0.16,
+        matCaseTrim,
+        atxPlugPos.x + 0.115,
+        atxPlugPos.y,
+        atxPlugPos.z - 0.01,
+      );
+      addBox(
+        atxGroup,
+        0.06,
+        0.84,
+        0.06,
+        matCaseTrim,
+        atxPlugPos.x + 0.32,
+        atxPlugPos.y,
+        atxPlugPos.z + 0.19,
       );
       // Iconic multi-colored ATX 24-pin wire ribbon curving into right cable grommet
       const atxWires = [
@@ -1566,7 +1866,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         testId: 'svg-atx-24pin-plug',
         label: MOTHERBOARD_PORT_LABELS.atx24Pin.label,
         ariaLabel: 'Основной разъём питания материнской платы ATX_PWR1 24-pin — нажмите для подключения или снятия',
-        worldPos: new THREE.Vector3(atxPos.x + 0.58, atxPos.y + 0.52, atxPos.z + 0.12),
+        worldPos: new THREE.Vector3(1.56, 0.88, -0.35),
+        anchorWorldPos: atxPlugPos.clone(),
         action: atxAction,
         kind: 'connector',
         stateAttr: {
@@ -1581,10 +1882,15 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     const fpGroup = new THREE.Group();
     powerGroup.add(fpGroup);
 
-    // Header base block (neutral matte shroud outside power_panel; gleaming exposed 9 pins ONLY inside power_panel!)
+    // Header base block
     addBox(fpGroup, 0.72, 0.26, 0.08, matPlasticBlack, fpPos.x, fpPos.y, fpPos.z + 0.01);
 
     if (zone === 'power_panel') {
+      // Subtle color-coded base strips under pins (Green PWR_LED, Blue PWR_SW, Orange HDD_LED, Red RESET_SW)
+      addBox(fpGroup, 0.24, 0.09, 0.02, matWireGreen, fpPos.x - 0.195, fpPos.y + 0.055, fpPos.z + 0.045);
+      addBox(fpGroup, 0.24, 0.09, 0.02, matWireBlue, fpPos.x + 0.065, fpPos.y + 0.055, fpPos.z + 0.045);
+      addBox(fpGroup, 0.24, 0.09, 0.02, matWireOrange, fpPos.x - 0.195, fpPos.y - 0.055, fpPos.z + 0.045);
+      addBox(fpGroup, 0.24, 0.09, 0.02, matWireRed, fpPos.x + 0.065, fpPos.y - 0.055, fpPos.z + 0.045);
       // 9 gleaming brass vertical pins (top: pins 2,4,6,8 + missing #10 key; bottom: 1,3,5,7,9)
       for (let col = 0; col < 5; col += 1) {
         const px = fpPos.x - 0.26 + col * 0.13;
@@ -1696,8 +2002,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         label: jfp1Legend.title,
         sublabel: 'PWR_SW (пины 6-8)',
         ariaLabel: 'Фишка кнопки питания POWER SW на колодке JFP1 / F_PANEL (пины 6 и 8) — нажмите для подключения или снятия',
-        // Offset cleanly to the left of JFP1 so all 9 brass pins & lifted POWER SW plug stay 100% unobstructed!
-        worldPos: new THREE.Vector3(fpPos.x - 0.72, fpPos.y - 0.02, fpPos.z + 0.08),
+        // Offset cleanly to the left of JFP1 with leader line pointing directly to PWR_SW!
+        worldPos: new THREE.Vector3(fpPos.x - 0.92, fpPos.y + 0.12, fpPos.z + 0.08),
+        anchorWorldPos: swPos.clone(),
         action: fpAction,
         kind: 'connector',
         stateAttr: {
@@ -1706,13 +2013,14 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         },
       });
 
-      // Passive pinout legend anchored in lower-left clear margin (x < -0.55) well clear of (0.56, 0.87)
+      // Passive pinout legend anchored in lower-left clear margin
       portTags.push({
         id: 'tag-jfp1-pinout',
         testId: 'case-tag-jfp1-pinout',
         label: `${jfp1Legend.pins[0]} · ${jfp1Legend.pins[1]}`,
         sublabel: `${jfp1Legend.pins[2]} · ${jfp1Legend.pins[3]}`,
-        worldPos: new THREE.Vector3(-0.95, -0.88, -0.53),
+        worldPos: new THREE.Vector3(-0.98, -0.96, -0.53),
+        anchorWorldPos: fpPos.clone().add(new THREE.Vector3(-0.22, -0.05, 0.08)),
       });
     }
 
@@ -1762,15 +2070,60 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       gpuPivot.rotation.x = showGpuUnseated ? -0.14 : 0;
       gpuGroup.add(gpuPivot);
 
-      // Prominent gleaming gold PCIe x16 edge connector along -Z back/bottom edge (unmistakably visible above the empty slot when unseated!)
-      addBox(gpuPivot, 0.36, 0.15, 0.32, matGold, 0.5, -0.14, -0.04);
-      addBox(gpuPivot, 1.12, 0.15, 0.32, matGold, 1.32, -0.14, -0.04);
+      // Prominent segmented gleaming gold PCIe x16 edge connector along -Z back/bottom edge
+      const pcieGoldTex = trackTex(createGoldFingersTexture(false, 0.26));
+      const matPcieGoldFace = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: pcieGoldTex,
+          emissive: 0x3b2704,
+          emissiveIntensity: 0.34,
+          roughness: 0.25,
+          metalness: 0.74,
+        }),
+      );
+      const pcieEdgeShort = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.36, 0.15, 0.32)),
+        [
+          matGold,
+          matGold,
+          matPcieGoldFace,
+          matPcieGoldFace,
+          matPcieGoldFace,
+          matPcieGoldFace,
+        ],
+      );
+      pcieEdgeShort.position.set(0.5, -0.14, -0.04);
+      gpuPivot.add(pcieEdgeShort);
 
-      // Silver steel rear PCIe I/O expansion bracket
+      const pcieEdgeLong = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(1.12, 0.15, 0.32)),
+        [
+          matGold,
+          matGold,
+          matPcieGoldFace,
+          matPcieGoldFace,
+          matPcieGoldFace,
+          matPcieGoldFace,
+        ],
+      );
+      pcieEdgeLong.position.set(1.32, -0.14, -0.04);
+      gpuPivot.add(pcieEdgeLong);
+
+      // Silver steel rear PCIe I/O expansion bracket + retaining thumbscrew
       addBox(gpuPivot, 0.05, 0.44, 0.92, matBrushedAlum, 0.0, -0.1, 0.46);
+      const gpuScrew = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 12)),
+        matChrome,
+      );
+      gpuScrew.rotation.z = Math.PI / 2;
+      gpuScrew.position.set(-0.04, 0.06, 0.84);
+      gpuPivot.add(gpuScrew);
 
-      // Dark anodized top backplate
+      // Dark anodized top backplate with subtle airflow vent strips
       addBox(gpuPivot, 2.26, 0.05, 0.94, matDarkHeatsink, 1.15, 0.09, 0.54);
+      for (let gv = 0; gv < 4; gv += 1) {
+        addBox(gpuPivot, 0.14, 0.055, 0.44, matPlasticBlack, 1.56 + gv * 0.16, 0.095, 0.54);
+      }
       // Main graphite shroud body with PCIe 6+2 pin silkscreen next to 8-pin receptacle
       const gpuLabelTex = trackTex(
         createGpuLabelTexture(
@@ -1932,10 +2285,11 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           sublabel: GPU_PORT_LABELS.pcie6Plus2.sublabel,
           ariaLabel: 'Кабель дополнительного питания видеокарты PCIe 6+2 pin — нажмите для подключения или снятия',
           worldPos: new THREE.Vector3(
-            plugWorld.x + 0.42,
-            plugWorld.y - 0.16,
+            plugWorld.x + 0.54,
+            plugWorld.y - 0.24,
             plugWorld.z + 0.1,
           ),
+          anchorWorldPos: plugWorld.clone(),
           action: gpuPowerAction,
           kind: 'connector',
           stateAttr: {
@@ -1965,7 +2319,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           testId: 'svg-gpu-seat',
           label: GPU_PORT_LABELS.pcieX16Seat.label,
           ariaLabel: 'Видеокарта и фиксатор слота PCIe x16 — нажмите для проверки посадки',
-          worldPos: new THREE.Vector3(-1.2, pcieY - 0.3, 0.34),
+          worldPos: new THREE.Vector3(-1.18, pcieY - 0.54, 0.24),
+          anchorWorldPos: new THREE.Vector3(-0.22, pcieY, -0.45),
           action: seatAction,
           kind: 'connector',
           stateAttr: {
@@ -1980,7 +2335,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         testId: MOTHERBOARD_PORT_LABELS.pcieX16.testId,
         label: MOTHERBOARD_PORT_LABELS.pcieX16.label,
         sublabel: 'Слот видеокарты',
-        worldPos: new THREE.Vector3(-1.15, pcieY - 0.28, -0.35),
+        worldPos: new THREE.Vector3(-1.15, pcieY - 0.42, -0.35),
+        anchorWorldPos: new THREE.Vector3(-0.96, pcieY, -0.52),
       });
     }
 
@@ -1998,9 +2354,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     zone: 'storage',
   };
 
-  // 4-bay drive cage shelf brackets (all 4 SATA drives rest flush on their trays above PSU shroud!)
+  // 4-bay drive cage shelf brackets (centered cleanly for crystal-clear storage close-up!)
   for (let bay = 0; bay < 4; bay += 1) {
-    const by = 1.18 - bay * 0.66;
+    const by = 0.96 - bay * 0.56;
     const tray = addBox(
       storageGroup,
       0.94,
@@ -2049,8 +2405,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
 
       const m2Group = new THREE.Group();
       storageGroup.add(m2Group);
-      // M.2 M-Key socket on right
-      addBox(m2Group, 0.08, 0.18, 0.08, matPlasticBlack, m2X + 0.34, m2Y, -0.61);
+      // M.2 M-Key socket + gold pins + realistic controller & NAND flash packages
+      addBox(m2Group, 0.09, 0.19, 0.08, matPlasticBlack, m2X + 0.34, m2Y, -0.61);
+      addBox(m2Group, 0.04, 0.14, 0.03, matGold, m2X + 0.3, m2Y, -0.585);
       // M.2 stick body
       const m2LabelTex = trackTex(
         createLabelTexture(
@@ -2070,13 +2427,17 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       );
       stickMesh.position.set(m2X, m2Y, -0.585);
       m2Group.add(stickMesh);
+      // Silver NVMe controller chip + twin dark NAND packages
+      addBox(m2Group, 0.1, 0.11, 0.015, matBrushedAlum, m2X + 0.16, m2Y, -0.562);
+      addBox(m2Group, 0.15, 0.12, 0.015, matPlasticBlack, m2X - 0.04, m2Y, -0.562);
+      addBox(m2Group, 0.15, 0.12, 0.015, matPlasticBlack, m2X - 0.22, m2Y, -0.562);
       // Retaining standoff screw on left
       const screw = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 12)),
-        matBrushedAlum,
+        trackGeom(new THREE.CylinderGeometry(0.038, 0.038, 0.055, 12)),
+        matChrome,
       );
       screw.rotation.x = Math.PI / 2;
-      screw.position.set(m2X - 0.34, m2Y, -0.58);
+      screw.position.set(m2X - 0.34, m2Y, -0.578);
       m2Group.add(screw);
 
       if (isOverview) {
@@ -2087,38 +2448,38 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
 
     // 2.5" SATA SSD or 3.5" SATA HDD resting flush on matching 4-bay shelf
-    const bayY = 1.18 - sataRenderIdx * 0.66;
-    const driveH = isHdd ? 0.22 : 0.16;
+    const bayY = 0.96 - sataRenderIdx * 0.56;
+    const driveH = isHdd ? 0.24 : 0.2;
     const driveCenterY = bayY - 0.12 + driveH / 2;
     sataRenderIdx += 1;
 
     const driveUnit = new THREE.Group();
     driveUnit.position.set(1.62, driveCenterY, -0.05);
-    // Slight angle toward open side so connector ports on left face cleanly toward viewer!
-    driveUnit.rotation.y = -0.22;
+    // Slight angle toward open side so L-keyed 7-pin/15-pin connector edge faces cleanly toward viewer!
+    driveUnit.rotation.y = -0.34;
     storageGroup.add(driveUnit);
     const driveLabelTex = trackTex(
       createLabelTexture(
         `[${drive.slotLabel}] ${truncateText(spec?.name ?? drive.storageId, 16)}`,
         `${isHdd ? '3.5" HDD' : '2.5" SSD'} · ${spec?.capacityGb ?? 0} GB`,
-        isHdd ? '#d9dde3' : '#262d36',
-        isHdd ? '#1a1e24' : '#f5f2eb',
-        isHdd ? '#475569' : '#b57a28',
+        isHdd ? '#e2e6ec' : '#353e4a',
+        isHdd ? '#1a1e24' : '#f8fafc',
+        isHdd ? '#475569' : '#d99626',
       ),
     );
     const driveFaceMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: driveLabelTex,
-        roughness: 0.42,
-        metalness: isHdd ? 0.45 : 0.22,
+        roughness: 0.38,
+        metalness: isHdd ? 0.48 : 0.26,
       }),
     );
-    const driveBodyMat = isHdd ? matBrushedAlum : matCaseTrim;
+    const driveBodyMat = isHdd ? matBrushedAlum : matSsdChassis;
     const sataSideTex = trackTex(createSataSideSilkscreenTexture());
     const sataSideMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: sataSideTex,
-        roughness: 0.48,
+        roughness: 0.42,
       }),
     );
     const bodyMesh = new THREE.Mesh(
@@ -2133,39 +2494,49 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       ],
     );
     driveUnit.add(bodyMesh);
+    // Chamfered brushed aluminum edge trim along front & top so drive contour reads sharply
+    addBox(driveUnit, 0.85, 0.02, 0.93, matBrushedAlum, 0, driveH / 2 - 0.008, 0);
 
     if (isHdd) {
-      // Iconic HDD spindle platter hub boss on top
+      // Iconic HDD spindle platter hub boss + corner Torx screws
       const platter = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.18, 0.18, 0.03, 20)),
-        matBrushedAlum,
+        trackGeom(new THREE.CylinderGeometry(0.19, 0.19, 0.032, 20)),
+        matChrome,
       );
-      platter.position.set(0.08, driveH / 2 + 0.015, 0);
+      platter.position.set(0.08, driveH / 2 + 0.016, 0);
       driveUnit.add(platter);
     }
 
     // Physical SATA Data (7-pin) & SATA Power (15-pin) Cables ONLY in storage close-up!
     if (zone === 'storage') {
-      // Exposed L-keyed gold pin edges on the -X face of the drive (x = -0.43)
-      // 1) Upper/Front Narrow 7-pin SATA Data Port (z = +0.22)
+      const driveMatrix = new THREE.Matrix4().compose(
+        driveUnit.position,
+        driveUnit.quaternion,
+        driveUnit.scale,
+      );
+
+      // 1) Upper/Front Narrow 7-pin L-Keyed SATA Data Port (z = +0.22)
       const dataGroup = new THREE.Group();
       driveUnit.add(dataGroup);
-      addBox(dataGroup, 0.06, 0.07, 0.18, matPlasticBlack, -0.43, 0, 0.22);
-      addBox(dataGroup, 0.07, 0.035, 0.14, matGold, -0.44, 0, 0.22);
+      // Black plastic L-shroud + gleaming 7-pin gold contact blade
+      addBox(dataGroup, 0.07, 0.075, 0.19, matPlasticBlack, -0.43, 0, 0.22);
+      addBox(dataGroup, 0.095, 0.032, 0.14, matGold, -0.45, 0, 0.22);
+      // L-key vertical alignment tab
+      addBox(dataGroup, 0.095, 0.055, 0.022, matGold, -0.45, 0.012, 0.29);
 
-      const dataPlugX = drive.sataDataConnected ? -0.48 : -0.84;
-      addBox(dataGroup, 0.16, 0.085, 0.2, matPlugDark, dataPlugX, 0, 0.22);
-      // Silver locking clip on SATA Data plug
-      addBox(dataGroup, 0.06, 0.095, 0.08, matBrushedAlum, dataPlugX + 0.02, 0.01, 0.22);
+      const dataPlugX = drive.sataDataConnected ? -0.49 : -0.84;
+      addBox(dataGroup, 0.17, 0.09, 0.21, matPlugDark, dataPlugX, 0, 0.22);
+      // Gleaming silver spring-steel locking clip on SATA Data plug
+      addBox(dataGroup, 0.08, 0.1, 0.09, matChrome, dataPlugX + 0.02, 0.012, 0.22);
 
-      // Red flat SATA Data ribbon cable routing toward motherboard
+      // Vivid red flat SATA Data ribbon cable routing toward motherboard SATA1..4 block
       const redCable = createTube(
         [
           new THREE.Vector3(dataPlugX - 0.06, 0, 0.22),
           new THREE.Vector3(dataPlugX - 0.34, -0.04, 0.08),
           new THREE.Vector3(-1.05, -0.35, -0.42),
         ],
-        0.022,
+        0.024,
         matWireRed,
         trackGeom,
       );
@@ -2178,13 +2549,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tagInteractive(dataGroup, `svg-sata-data-${drive.instanceId}`, dataAction);
       interactiveMeshes.push(dataGroup);
 
-      const dataWorldPos = new THREE.Vector3(dataPlugX - 0.36, 0.16, 0.26).applyMatrix4(
-        new THREE.Matrix4().compose(
-          driveUnit.position,
-          driveUnit.quaternion,
-          driveUnit.scale,
-        ),
-      );
+      const dataAnchorWorld = new THREE.Vector3(
+        dataPlugX,
+        0.01,
+        0.22,
+      ).applyMatrix4(driveMatrix);
+      const dataWorldPos = new THREE.Vector3(
+        dataPlugX - 0.56,
+        0.2,
+        0.34,
+      ).applyMatrix4(driveMatrix);
       const drivePinLabels = getStorageDrivePinLabels(drive.slotLabel);
       hotspots.push({
         id: `sata-data-${drive.instanceId}`,
@@ -2193,6 +2567,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         sublabel: drivePinLabels.dataSublabel,
         ariaLabel: drivePinLabels.dataAriaLabel,
         worldPos: dataWorldPos,
+        anchorWorldPos: dataAnchorWorld,
         action: dataAction,
         kind: 'connector',
         stateAttr: {
@@ -2201,14 +2576,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         },
       });
 
-      // 2) Lower/Rear Wide 15-pin SATA Power Port (z = -0.14)
+      // 2) Lower/Rear Wide 15-pin L-Keyed SATA Power Port (z = -0.14)
       const pwrGroup = new THREE.Group();
       driveUnit.add(pwrGroup);
-      addBox(pwrGroup, 0.06, 0.075, 0.34, matPlasticBlack, -0.43, 0, -0.14);
-      addBox(pwrGroup, 0.07, 0.035, 0.28, matGold, -0.44, 0, -0.14);
+      addBox(pwrGroup, 0.07, 0.08, 0.35, matPlasticBlack, -0.43, 0, -0.14);
+      addBox(pwrGroup, 0.095, 0.032, 0.29, matGold, -0.45, 0, -0.14);
+      // L-key vertical alignment tab
+      addBox(pwrGroup, 0.095, 0.055, 0.024, matGold, -0.45, 0.012, -0.28);
 
-      const pwrPlugX = drive.sataPowerConnected ? -0.48 : -0.84;
-      addBox(pwrGroup, 0.16, 0.09, 0.36, matPlugDark, pwrPlugX, 0, -0.14);
+      const pwrPlugX = drive.sataPowerConnected ? -0.49 : -0.84;
+      addBox(pwrGroup, 0.17, 0.095, 0.37, matPlugDark, pwrPlugX, 0, -0.14);
 
       // Authentic 5-wire SATA Power harness (orange 3.3V, black GND, red 5V, black GND, yellow 12V)
       const sataPwrWires = [
@@ -2226,7 +2603,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
             new THREE.Vector3(pwrPlugX - 0.28, -0.16, dz - 0.04),
             new THREE.Vector3(-0.88, -1.2 - bayY, -0.22 + wi * 0.03),
           ],
-          0.014,
+          0.015,
           wMat,
           trackGeom,
         );
@@ -2240,13 +2617,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tagInteractive(pwrGroup, `svg-sata-power-${drive.instanceId}`, pwrAction);
       interactiveMeshes.push(pwrGroup);
 
-      const pwrWorldPos = new THREE.Vector3(pwrPlugX - 0.78, -0.1, -0.14).applyMatrix4(
-        new THREE.Matrix4().compose(
-          driveUnit.position,
-          driveUnit.quaternion,
-          driveUnit.scale,
-        ),
-      );
+      const pwrAnchorWorld = new THREE.Vector3(
+        pwrPlugX,
+        0.0,
+        -0.14,
+      ).applyMatrix4(driveMatrix);
+      const pwrWorldPos = new THREE.Vector3(
+        pwrPlugX - 0.92,
+        -0.12,
+        -0.14,
+      ).applyMatrix4(driveMatrix);
       hotspots.push({
         id: `sata-power-${drive.instanceId}`,
         testId: `svg-sata-power-${drive.instanceId}`,
@@ -2254,11 +2634,15 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         sublabel: drivePinLabels.powerSublabel,
         ariaLabel: drivePinLabels.powerAriaLabel,
         worldPos: pwrWorldPos,
+        anchorWorldPos: pwrAnchorWorld,
         action: pwrAction,
         kind: 'connector',
         stateAttr: {
           name: 'data-connected',
-          value: String(state.drives.find((d) => d.instanceId === drive.instanceId)?.sataPowerConnected ?? false),
+          value: String(
+            state.drives.find((d) => d.instanceId === drive.instanceId)
+              ?.sataPowerConnected ?? false,
+          ),
         },
       });
     }
@@ -2276,14 +2660,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         testId: MOTHERBOARD_PORT_LABELS.m2.testId,
         label: MOTHERBOARD_PORT_LABELS.m2.label,
         sublabel: 'M.2 NVMe',
-        worldPos: new THREE.Vector3(-0.02, -0.34, -0.54),
+        worldPos: new THREE.Vector3(-0.22, -0.82, -0.45),
+        anchorWorldPos: new THREE.Vector3(-0.02, -0.48, -0.56),
       },
       {
         id: 'tag-sata-ports',
         testId: MOTHERBOARD_PORT_LABELS.sata.testId,
         label: MOTHERBOARD_PORT_LABELS.sata.label,
         sublabel: 'SATA1..4',
-        worldPos: new THREE.Vector3(0.84, -0.24, -0.52),
+        worldPos: new THREE.Vector3(0.54, -0.86, -0.45),
+        anchorWorldPos: new THREE.Vector3(0.88, -0.46, -0.56),
       },
     );
   }
@@ -2380,28 +2766,100 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     addBox(rearWall, 0.04, 1.08, 0.03, matCaseOuter, -0.01, 1.24, 0.44 + gx * 0.11);
   }
 
+  // Shared realistic Rear I/O & GPU port face materials
+  const rearVgaTex = trackTex(createRearVgaFaceTexture());
+  const rearVgaMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: rearVgaTex, roughness: 0.42 }),
+  );
+  const rearHdmiTex = trackTex(createRearVideoFaceTexture('HDMI'));
+  const rearHdmiMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: rearHdmiTex, roughness: 0.35 }),
+  );
+  const rearDpTex = trackTex(createRearVideoFaceTexture('DisplayPort'));
+  const rearDpMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: rearDpTex, roughness: 0.35 }),
+  );
+  const rearDviTex = trackTex(createRearVideoFaceTexture('DVI-D'));
+  const rearDviMat = trackMat(
+    new THREE.MeshStandardMaterial({ map: rearDviTex, roughness: 0.42 }),
+  );
+  const rearUsb2Tex = trackTex(createRearUsbFaceTexture(false));
+  const rearUsb2Mat = trackMat(
+    new THREE.MeshStandardMaterial({ map: rearUsb2Tex, roughness: 0.32 }),
+  );
+  const rearUsb3Tex = trackTex(createRearUsbFaceTexture(true));
+  const rearUsb3Mat = trackMat(
+    new THREE.MeshStandardMaterial({ map: rearUsb3Tex, roughness: 0.32 }),
+  );
+
+  const buildRealisticRearVideoSocket = (
+    parent: THREE.Object3D,
+    port: string,
+    x: number,
+    y: number,
+    z: number,
+    h = 0.14,
+    w = 0.22,
+  ) => {
+    const faceMat =
+      port === 'VGA'
+        ? rearVgaMat
+        : port === 'HDMI'
+          ? rearHdmiMat
+          : port === 'DisplayPort'
+            ? rearDpMat
+            : rearDviMat;
+    const bodyMat =
+      port === 'VGA'
+        ? matVgaBlue
+        : port === 'DVI-D'
+          ? matLatchIvory
+          : matChrome;
+
+    // BoxGeometry face 1 (-X) faces the exterior rear camera!
+    const socket = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.08, h, w)),
+      [bodyMat, faceMat, bodyMat, bodyMat, bodyMat, bodyMat],
+    );
+    socket.position.set(x, y, z);
+    parent.add(socket);
+
+    if (port === 'VGA' || port === 'DVI-D') {
+      // Twin silver hex jackscrew standoffs on both sides of VGA / DVI-D
+      for (const dz of [-w / 2 - 0.028, w / 2 + 0.028]) {
+        const nut = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.09, 6)),
+          matChrome,
+        );
+        nut.rotation.z = Math.PI / 2;
+        nut.position.set(x - 0.012, y, z + dz);
+        parent.add(nut);
+      }
+    }
+  };
+
   // Motherboard onboard video output ports on Rear I/O shield
   const moboPorts = mb?.onboardVideoOutputs ?? [];
   const cableTarget = state.cables.monitorCable.target;
   const cablePort = state.cables.monitorCable.port;
-  const activeCableRef: { pos: THREE.Vector3 | null } = { pos: null };
+  const activeCableRef: { pos: THREE.Vector3 | null; port: string | null } = {
+    pos: null,
+    port: null,
+  };
 
   moboPorts.slice(0, 3).forEach((port, idx) => {
     const py = 1.66 - idx * 0.24;
     const pz = -0.46;
     const isSupported = port !== 'DVI-D';
     const isPlugged = cableTarget === 'mobo' && cablePort === port;
-    const portMat =
-      port === 'VGA' ? matVgaBlue : port === 'DVI-D' ? matLatchIvory : matPlasticBlack;
 
     const pGroup = new THREE.Group();
     rearWall.add(pGroup);
-    addBox(pGroup, 0.08, 0.16, 0.22, portMat, -0.03, py, pz);
-    // Gold/silver rim inside port
-    addBox(pGroup, 0.09, 0.07, 0.14, port === 'VGA' ? matBrushedAlum : matGold, -0.04, py, pz);
+    buildRealisticRearVideoSocket(pGroup, port, -0.03, py, pz, 0.13, 0.21);
 
     if (isPlugged) {
       activeCableRef.pos = new THREE.Vector3(-2.36, py, pz);
+      activeCableRef.port = port;
     }
 
     if (zone === 'psu_io' && isSupported) {
@@ -2415,7 +2873,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
   });
 
-  // 3 Clickable USB-A Ports on Rear I/O shield (Keyboard, Mouse, Bootable USB)
+  // 3 Clickable USB-A Ports on Rear I/O shield (Keyboard USB 2.0, Mouse USB 2.0, Bootable USB 3.0)
   const usbSpecs: Array<{
     id: string;
     testId: string;
@@ -2456,24 +2914,31 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     const uGroup = new THREE.Group();
     rearWall.add(uGroup);
     const uz = -0.16;
-    // Recessed metal USB-A receptacle
-    addBox(uGroup, 0.06, 0.14, 0.18, matPlasticBlack, -0.02, u.y, uz);
-    addBox(uGroup, 0.07, 0.04, 0.14, u.isFlashDrive ? matUsbBlue : matBrushedAlum, -0.025, u.y, uz);
+    // Realistic metallic USB-A sleeve with black (USB 2.0) or cobalt-blue (USB 3.0) face texture
+    const usbFaceMat = u.isFlashDrive ? rearUsb3Mat : rearUsb2Mat;
+    const usbMesh = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.07, 0.12, 0.19)),
+      [matChrome, usbFaceMat, matChrome, matChrome, matChrome, matChrome],
+    );
+    usbMesh.position.set(-0.025, u.y, uz);
+    uGroup.add(usbMesh);
 
-    // Show protruding rear USB connectors & flash drive ONLY in psu_io rear close-up (zero overview edge leaks)
+    // Show protruding rear USB connectors & flash drive ONLY in psu_io rear close-up
     if (zone === 'psu_io' && u.connected) {
       if (u.isFlashDrive) {
-        // Authentic brushed-silver + blue USB flash drive stick protruding outward!
-        addBox(uGroup, 0.14, 0.11, 0.14, matBrushedAlum, -0.1, u.y, uz);
-        addBox(uGroup, 0.34, 0.13, 0.18, matUsbBlue, -0.32, u.y, uz);
+        // Authentic brushed-metal collar + blue USB 3.0 flash drive body + glowing cyan activity LED!
+        addBox(uGroup, 0.12, 0.1, 0.15, matChrome, -0.1, u.y, uz);
+        addBox(uGroup, 0.34, 0.13, 0.19, matUsbBlue, -0.32, u.y, uz);
+        addBox(uGroup, 0.04, 0.045, 0.06, matCyanLed, -0.495, u.y, uz);
       } else {
-        // Molded black USB-A plug + black peripheral cord
-        addBox(uGroup, 0.2, 0.12, 0.16, matPlugDark, -0.12, u.y, uz);
+        // Molded black USB-A plug with strain-relief boot + black peripheral cord
+        addBox(uGroup, 0.2, 0.115, 0.165, matPlugDark, -0.12, u.y, uz);
+        addBox(uGroup, 0.08, 0.075, 0.1, matCaseTrim, -0.24, u.y, uz);
         const cord = createTube(
           [
-            new THREE.Vector3(-0.2, u.y, uz),
-            new THREE.Vector3(-0.46, u.y - 0.14, uz + 0.08),
-            new THREE.Vector3(-0.72, u.y - 0.45, uz + 0.18),
+            new THREE.Vector3(-0.26, u.y, uz),
+            new THREE.Vector3(-0.48, u.y - 0.14, uz + 0.08),
+            new THREE.Vector3(-0.74, u.y - 0.45, uz + 0.18),
           ],
           0.018,
           matWireBlack,
@@ -2489,19 +2954,32 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
   }
 
-  // Decorative 3.5mm Audio Jacks & Ethernet RJ-45 at bottom of Rear I/O
-  const audioColors = [matWireGreen, matWireRed, matWireBlue];
+  // Decorative RJ-45 Ethernet Port + 3 Color-Coded 3.5mm Audio Jacks (Green Line-Out, Pink Mic, Blue Line-In)
+  addBox(rearWall, 0.07, 0.17, 0.17, matChrome, -0.025, 0.78, -0.14);
+  addBox(rearWall, 0.08, 0.11, 0.12, matPlasticBlack, -0.032, 0.78, -0.14);
+  addBox(rearWall, 0.085, 0.028, 0.035, matWireGreen, -0.035, 0.84, -0.19);
+  addBox(rearWall, 0.085, 0.028, 0.035, matWireOrange, -0.035, 0.84, -0.09);
+
+  const audioColors = [matWireGreen, matAudioPink, matWireBlue];
   audioColors.forEach((aMat, ai) => {
+    const jz = -0.56 + ai * 0.125;
     const jack = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12)),
+      trackGeom(new THREE.CylinderGeometry(0.044, 0.044, 0.07, 14)),
       aMat,
     );
     jack.rotation.z = Math.PI / 2;
-    jack.position.set(-0.03, 0.78, -0.52 + ai * 0.14);
+    jack.position.set(-0.03, 0.78, jz);
     rearWall.add(jack);
+    const hole = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.076, 12)),
+      matPlasticBlack,
+    );
+    hole.rotation.z = Math.PI / 2;
+    hole.position.set(-0.033, 0.78, jz);
+    rearWall.add(hole);
   });
 
-  // 7b. GPU Rear Expansion Bracket (middle of rear wall: y = -0.14)
+  // 7b. GPU Rear Expansion Bracket (middle of rear wall: y = -0.16)
   addBox(rearWall, 0.04, 0.56, 1.04, matCaseTrim, 0, -0.16, -0.02);
   if (gpu) {
     const gpuBracketTex = trackTex(createGpuBracketTexture(gpuPortShortLabels));
@@ -2525,21 +3003,33 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     );
     gpuBracketMesh.position.set(-0.02, -0.16, -0.02);
     rearWall.add(gpuBracketMesh);
+    // Exhaust vent louvers across lower slot half of GPU bracket
+    for (let lv = 0; lv < 7; lv += 1) {
+      addBox(
+        rearWall,
+        0.068,
+        0.065,
+        0.08,
+        matPlasticBlack,
+        -0.025,
+        -0.29,
+        -0.36 + lv * 0.115,
+      );
+    }
+
     gpu.videoOutputs.slice(0, 4).forEach((port, idx) => {
       const pz = -0.36 + idx * 0.24;
-      const py = -0.16;
+      const py = -0.14;
       const isSupported = port !== 'DVI-D';
       const isPlugged = cableTarget === 'gpu' && cablePort === port;
-      const portMat =
-        port === 'VGA' ? matVgaBlue : port === 'DVI-D' ? matLatchIvory : matPlasticBlack;
 
       const gpGroup = new THREE.Group();
       rearWall.add(gpGroup);
-      addBox(gpGroup, 0.08, 0.14, 0.18, portMat, -0.05, py, pz);
-      addBox(gpGroup, 0.09, 0.06, 0.12, port === 'VGA' ? matBrushedAlum : matGold, -0.06, py, pz);
+      buildRealisticRearVideoSocket(gpGroup, port, -0.05, py, pz, 0.125, 0.19);
 
       if (isPlugged) {
         activeCableRef.pos = new THREE.Vector3(-2.38, py, pz);
+        activeCableRef.port = port;
       }
 
       if (zone === 'psu_io' && isSupported) {
@@ -2559,13 +3049,15 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     // Fallback anchor if user selected a mismatched port on an active target via dropdown
     if (!activeCableRef.pos && cableTarget === 'mobo' && moboPorts.length > 0) {
       activeCableRef.pos = new THREE.Vector3(-2.36, 1.66, -0.46);
+      activeCableRef.port = cablePort ?? moboPorts[0];
     } else if (
       !activeCableRef.pos &&
       cableTarget === 'gpu' &&
       gpu &&
       gpu.videoOutputs.length > 0
     ) {
-      activeCableRef.pos = new THREE.Vector3(-2.38, -0.16, -0.36);
+      activeCableRef.pos = new THREE.Vector3(-2.38, -0.14, -0.36);
+      activeCableRef.port = cablePort ?? gpu.videoOutputs[0];
     }
 
     const videoCableGroup = new THREE.Group();
@@ -2573,17 +3065,28 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
 
     const cablePos = activeCableRef.pos;
     if (cablePos) {
+      const isVgaCable = activeCableRef.port === 'VGA';
       const boot = addBox(
         videoCableGroup,
-        0.26,
-        0.15,
+        0.24,
+        0.135,
         0.2,
-        matPlugDark,
+        isVgaCable ? matVgaBlue : matPlugDark,
         cablePos.x - 0.12,
         cablePos.y,
         cablePos.z,
       );
       boot.name = 'rear-video-cable-boot';
+      addBox(
+        videoCableGroup,
+        0.04,
+        0.1,
+        0.16,
+        isVgaCable ? matChrome : matGold,
+        cablePos.x - 0.01,
+        cablePos.y,
+        cablePos.z,
+      );
       const vCable = createTube(
         [
           new THREE.Vector3(cablePos.x - 0.24, cablePos.y, cablePos.z),
@@ -2598,7 +3101,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
             cablePos.z + 1.05,
           ),
         ],
-        0.036,
+        0.034,
         matWireBlack,
         trackGeom,
       );
@@ -2611,8 +3114,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tagInteractive(videoCableGroup, 'rear-video-cable', detachAction);
       interactiveMeshes.push(videoCableGroup);
     } else {
-      // Unplugged video cable dangling clearly aside (click directly to plug into GPU or Motherboard!)
-      addBox(videoCableGroup, 0.24, 0.14, 0.18, matPlugDark, -2.75, -0.42, 0.65);
+      // Unplugged video cable dangling clearly aside
+      addBox(videoCableGroup, 0.24, 0.13, 0.18, matPlugDark, -2.75, -0.42, 0.65);
+      addBox(videoCableGroup, 0.05, 0.09, 0.13, matGold, -2.62, -0.42, 0.65);
       const looseCable = createTube(
         [
           new THREE.Vector3(-2.85, -0.42, 0.65),
@@ -2642,13 +3146,13 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
   }
 
-  // 7c. PSU Rear Wall (bottom of rear face: y = -1.74): IEC C14 220V Inlet + Physical Rocker Switch I / O
+  // 7c. PSU Rear Wall (bottom of rear face: y = -1.74): Honeycomb Mesh + IEC C14 220V Inlet + Physical Rocker Switch I / O
   const psuRearTex = trackTex(createPsuRearSilkscreenTexture());
   const psuRearExtMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: psuRearTex,
-      roughness: 0.55,
-      metalness: 0.16,
+      roughness: 0.52,
+      metalness: 0.2,
     }),
   );
   const psuRearPlateMesh = new THREE.Mesh(
@@ -2664,38 +3168,23 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   );
   psuRearPlateMesh.position.set(-0.01, -1.74, -0.02);
   rearWall.add(psuRearPlateMesh);
-  // Perforated PSU rear vent grid on right half
-  for (let row = 0; row < 4; row += 1) {
-    for (let col = 0; col < 5; col += 1) {
-      addBox(
-        rearWall,
-        0.06,
-        0.08,
-        0.08,
-        matCaseOuter,
-        -0.02,
-        -1.52 - row * 0.14,
-        0.16 + col * 0.12,
-      );
-    }
-  }
 
-  // Clickable IEC C14 220V Inlet & AC Cord Plug (z = -0.46)
+  // Clickable IEC C14 220V Inlet & AC Cord Plug (z = -0.44)
   const acGroup = new THREE.Group();
   rearWall.add(acGroup);
-  addBox(acGroup, 0.08, 0.38, 0.46, matCaseTrim, -0.03, -1.74, -0.44);
-  addBox(acGroup, 0.09, 0.28, 0.36, matPlasticBlack, -0.04, -1.74, -0.44);
+  addBox(acGroup, 0.08, 0.38, 0.46, matBrushedAlum, -0.03, -1.74, -0.44);
+  addBox(acGroup, 0.09, 0.29, 0.37, matPlasticBlack, -0.04, -1.74, -0.44);
 
   if (zone === 'psu_io') {
     if (!state.cables.acCordConnected) {
       // 3 unmistakable flat gleaming brass IEC C14 prongs inside empty inlet!
-      addBox(acGroup, 0.1, 0.1, 0.032, matGold, -0.07, -1.77, -0.53);
-      addBox(acGroup, 0.1, 0.1, 0.032, matGold, -0.07, -1.69, -0.44);
-      addBox(acGroup, 0.1, 0.1, 0.032, matGold, -0.07, -1.77, -0.35);
+      addBox(acGroup, 0.11, 0.105, 0.034, matGold, -0.075, -1.77, -0.53);
+      addBox(acGroup, 0.11, 0.105, 0.034, matGold, -0.075, -1.69, -0.44);
+      addBox(acGroup, 0.11, 0.105, 0.034, matGold, -0.075, -1.77, -0.35);
     } else {
-      // Molded black IEC C13 AC cord plug & heavy 220V power cable trailing downward!
-      addBox(acGroup, 0.34, 0.26, 0.34, matPlugDark, -0.2, -1.74, -0.44);
-      addBox(acGroup, 0.14, 0.14, 0.16, matCaseTrim, -0.4, -1.74, -0.44);
+      // Molded black IEC C13 AC cord plug with ribbed strain relief & heavy 220V power cable!
+      addBox(acGroup, 0.32, 0.26, 0.34, matPlugDark, -0.19, -1.74, -0.44);
+      addBox(acGroup, 0.14, 0.14, 0.16, matCaseTrim, -0.39, -1.74, -0.44);
       const acCord = createTube(
         [
           new THREE.Vector3(-0.44, -1.74, -0.44),
@@ -2713,7 +3202,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   // Clickable Physical 3D PSU Rocker Switch (I / O) at z = -0.04
   const switchGroup = new THREE.Group();
   rearWall.add(switchGroup);
-  addBox(switchGroup, 0.08, 0.38, 0.28, matCaseTrim, -0.03, -1.74, -0.04);
+  addBox(switchGroup, 0.08, 0.38, 0.28, matBrushedAlum, -0.03, -1.74, -0.04);
 
   // Rocker body physically pivots & illuminates ONLY in psu_io close-up (strict zero spoiler leak on overview!)
   const showRockerState = zone === 'psu_io';
@@ -2731,17 +3220,17 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   const matI = trackMat(
     new THREE.MeshStandardMaterial({
       map: texI,
-      roughness: 0.42,
-      emissive: showRockerState && state.cables.psuSwitchOn ? 0x164e31 : 0x000000,
-      emissiveIntensity: showRockerState && state.cables.psuSwitchOn ? 0.5 : 0,
+      roughness: 0.38,
+      emissive: showRockerState && state.cables.psuSwitchOn ? 0x16a34a : 0x000000,
+      emissiveIntensity: showRockerState && state.cables.psuSwitchOn ? 0.68 : 0,
     }),
   );
   const matO = trackMat(
     new THREE.MeshStandardMaterial({
       map: texO,
-      roughness: 0.42,
-      emissive: showRockerState && !state.cables.psuSwitchOn ? 0x5c1f1a : 0x000000,
-      emissiveIntensity: showRockerState && !state.cables.psuSwitchOn ? 0.5 : 0,
+      roughness: 0.38,
+      emissive: showRockerState && !state.cables.psuSwitchOn ? 0xdc2626 : 0x000000,
+      emissiveIntensity: showRockerState && !state.cables.psuSwitchOn ? 0.68 : 0,
     }),
   );
 
@@ -2769,8 +3258,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       testId: 'svg-ac-cord',
       label: PSU_PORT_LABELS.iecC14.label,
       ariaLabel: 'Гнездо питания 220В IEC C14 — нажмите для подключения или снятия шнура',
-      // Offset cleanly into left workbench margin so the 3 brass C14 prongs / plug stay 100% clear!
-      worldPos: new THREE.Vector3(-2.35, -1.72, -1.45),
+      // Offset cleanly into left workbench margin with crisp leader line straight to IEC C14!
+      worldPos: new THREE.Vector3(-2.35, -1.72, -1.68),
+      anchorWorldPos: new THREE.Vector3(-2.38, -1.74, -0.44),
       action: acAction,
       kind: 'connector',
       stateAttr: {
@@ -2787,8 +3277,9 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       testId: 'svg-psu-switch',
       label: PSU_PORT_LABELS.rockerSwitch.label,
       ariaLabel: 'Тумблер блока питания I / O — нажмите для переключения',
-      // Offset cleanly into right workbench margin so the tilted I / O rocker stays 100% clear!
-      worldPos: new THREE.Vector3(-2.35, -1.72, 1.38),
+      // Offset cleanly into right workbench margin with crisp leader line straight to I / O rocker!
+      worldPos: new THREE.Vector3(-2.35, -1.72, 1.62),
+      anchorWorldPos: new THREE.Vector3(-2.4, -1.74, -0.04),
       action: swAction,
       kind: 'connector',
       stateAttr: {
@@ -2797,20 +3288,22 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       },
     });
 
-    // Passive Rear I/O, USB (+Z grille half z > +0.12) and GPU output badges (all above y = -0.35 so center rocker switch stays clear!)
+    // Passive Rear I/O, USB & GPU badges parked cleanly in left/right workbench margins (ZERO tower occlusion!)
     const rearIoSummary = getRearIoPortSummary(mb);
     portTags.push(
       {
         id: 'tag-rear-io',
         testId: REAR_IO_PORT_LABELS.videoHeader.testId,
         label: rearIoSummary.videoText,
-        worldPos: new THREE.Vector3(-2.35, 2.02, -0.44),
+        worldPos: new THREE.Vector3(-2.35, 1.56, -1.72),
+        anchorWorldPos: new THREE.Vector3(-2.36, 1.54, -0.46),
       },
       {
         id: 'tag-rear-usb',
         testId: REAR_IO_PORT_LABELS.usbSummary.testId,
         label: REAR_IO_PORT_LABELS.usbSummary.label,
-        worldPos: new THREE.Vector3(-2.35, 1.36, 0.56),
+        worldPos: new THREE.Vector3(-2.35, 1.34, 1.72),
+        anchorWorldPos: new THREE.Vector3(-2.36, 1.32, -0.16),
       },
     );
     if (gpu) {
@@ -2818,7 +3311,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         id: 'tag-gpu-outputs',
         testId: GPU_PORT_LABELS.videoOutputs.testId,
         label: getGpuVideoOutputsSummary(gpu),
-        worldPos: new THREE.Vector3(-2.35, 0.24, 0.48),
+        worldPos: new THREE.Vector3(-2.35, -0.14, 1.72),
+        anchorWorldPos: new THREE.Vector3(-2.38, -0.14, 0.14),
       });
     }
   }
