@@ -16,6 +16,7 @@ import {
 } from '../../utils/case3d';
 import {
   CASE_CAMERA_PRESETS,
+  DEFAULT_DEOVERLAP_MAX_ITERATIONS,
   clampOrbitAngles,
   deoverlapHotspots,
 } from '../../utils/scene3dLayout';
@@ -23,6 +24,7 @@ import {
   buildPcCaseScene,
   type BuiltPcScene,
   type SceneHotspotAnchor,
+  type ScenePortTagAnchor,
 } from './pcCaseBuilder';
 
 interface CaseScene3DProps {
@@ -41,6 +43,7 @@ export function CaseScene3D({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pinElementsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const tagElementsRef = useRef<Map<string, HTMLElement>>(new Map());
   const ledElementRef = useRef<HTMLElement | null>(null);
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -56,6 +59,7 @@ export function CaseScene3D({
   const [hoveredHitId, setHoveredHitId] = useState<string | null>(null);
   const [orbitMoved, setOrbitMoved] = useState(false);
   const [hotspots, setHotspots] = useState<SceneHotspotAnchor[]>([]);
+  const [portTags, setPortTags] = useState<ScenePortTagAnchor[]>([]);
 
   const summary = useMemo(() => getCaseOverviewSummary(state), [state]);
   const summaryRef = useRef(summary);
@@ -123,8 +127,8 @@ export function CaseScene3D({
 
     const tmp = new THREE.Vector3();
 
-    // Phase 1: batch all DOM dimension reads before any style writes
-    const inputs = built.hotspots.map((spot) => {
+    // Phase 1: batch all DOM dimension reads before any style writes (pins + passive port tags together)
+    const pinInputs = built.hotspots.map((spot) => {
       tmp.copy(spot.worldPos).project(camera);
       const px = (tmp.x * 0.5 + 0.5) * width;
       const py = (-tmp.y * 0.5 + 0.5) * height;
@@ -140,21 +144,48 @@ export function CaseScene3D({
       };
     });
 
+    const tagInputs = built.portTags.map((tag) => {
+      tmp.copy(tag.worldPos).project(camera);
+      const px = (tmp.x * 0.5 + 0.5) * width;
+      const py = (-tmp.y * 0.5 + 0.5) * height;
+      const el = tagElementsRef.current.get(tag.id);
+      const measuredW = el ? el.offsetWidth : 124;
+      const measuredH = el ? el.offsetHeight : 28;
+      return {
+        id: `tag:${tag.id}`,
+        x: px,
+        y: py,
+        width: Math.max(64, measuredW),
+        height: Math.max(22, measuredH),
+      };
+    });
+
     const resolved = deoverlapHotspots(
-      inputs,
+      [...pinInputs, ...tagInputs],
       width,
       height,
       { top: 44, right: 10, bottom: 10, left: 10 },
       8,
+      DEFAULT_DEOVERLAP_MAX_ITERATIONS,
     );
 
     // Phase 2: batch all DOM style writes
     for (const pos of resolved) {
-      const el = pinElementsRef.current.get(pos.id);
-      if (el) {
-        el.style.left = `${pos.x}px`;
-        el.style.top = `${pos.y}px`;
-        el.style.opacity = '1';
+      if (pos.id.startsWith('tag:')) {
+        const tagId = pos.id.slice(4);
+        const tagEl = tagElementsRef.current.get(tagId);
+        if (tagEl) {
+          tagEl.style.left = `${pos.x}px`;
+          tagEl.style.top = `${pos.y}px`;
+          tagEl.style.opacity = '1';
+        }
+      } else {
+        const el = pinElementsRef.current.get(pos.id);
+        if (el) {
+          el.style.left = `${pos.x}px`;
+          el.style.top = `${pos.y}px`;
+          el.style.opacity = '1';
+        }
       }
     }
 
@@ -188,57 +219,79 @@ export function CaseScene3D({
     camera.lookAt(camStateRef.current.target);
     cameraRef.current = camera;
 
+    // WebGL Pre-Probe before instantiating THREE.WebGLRenderer so disabled WebGL logs ZERO console errors
+    const contextAttrs: WebGLContextAttributes = {
+      alpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    };
+    let probedGl: RenderingContext | null = null;
+    try {
+      probedGl =
+        canvas.getContext('webgl2', contextAttrs) ??
+        canvas.getContext('webgl', contextAttrs);
+    } catch {
+      probedGl = null;
+    }
+
     let renderer: THREE.WebGLRenderer | null = null;
     let scene: THREE.Scene | null = null;
 
-    try {
-      renderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        alpha: true,
-        preserveDrawingBuffer: true,
-        powerPreference: 'high-performance',
-      });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.06;
-      renderer.setSize(initialW, initialH, false);
-      rendererRef.current = renderer;
+    if (probedGl) {
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          context: probedGl as WebGLRenderingContext,
+          antialias: true,
+          alpha: true,
+          preserveDrawingBuffer: true,
+          powerPreference: 'high-performance',
+        });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.06;
+        renderer.setSize(initialW, initialH, false);
+        rendererRef.current = renderer;
 
-      scene = new THREE.Scene();
-      sceneRef.current = scene;
+        scene = new THREE.Scene();
+        sceneRef.current = scene;
 
-      // Balanced, calm daylight workshop lighting (front + side + dedicated rear fill)
-      const hemi = new THREE.HemisphereLight(0xfffdf8, 0x7b756b, 1.38);
-      scene.add(hemi);
+        // Balanced, calm daylight workshop lighting (front + side + dedicated rear fill)
+        const hemi = new THREE.HemisphereLight(0xfffdf8, 0x7b756b, 1.38);
+        scene.add(hemi);
 
-      const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.5);
-      keyLight.position.set(4.2, 5.2, 7.2);
-      scene.add(keyLight);
+        const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.5);
+        keyLight.position.set(4.2, 5.2, 7.2);
+        scene.add(keyLight);
 
-      const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
-      fillLight.position.set(-4.0, 2.2, 4.8);
-      scene.add(fillLight);
+        const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
+        fillLight.position.set(-4.0, 2.2, 4.8);
+        scene.add(fillLight);
 
-      // Dedicated crisp lighting for the -X Rear Panel (Rear I/O, GPU bracket, PSU IEC & switch)
-      const rearLight = new THREE.DirectionalLight(0xfffbf2, 1.55);
-      rearLight.position.set(-7.6, 2.6, 2.4);
-      scene.add(rearLight);
+        // Dedicated crisp lighting for the -X Rear Panel (Rear I/O, GPU bracket, PSU IEC & switch)
+        const rearLight = new THREE.DirectionalLight(0xfffbf2, 1.55);
+        rearLight.position.set(-7.6, 2.6, 2.4);
+        scene.add(rearLight);
 
-      const rearFill = new THREE.DirectionalLight(0xe6eefc, 0.65);
-      rearFill.position.set(-5.8, -1.6, -3.2);
-      scene.add(rearFill);
+        const rearFill = new THREE.DirectionalLight(0xe6eefc, 0.65);
+        rearFill.position.set(-5.8, -1.6, -3.2);
+        scene.add(rearFill);
 
-      // Attach any scene built before renderer init
-      if (builtRef.current) {
-        scene.add(builtRef.current.root);
+        // Attach any scene built before renderer init
+        if (builtRef.current) {
+          scene.add(builtRef.current.root);
+        }
+      } catch {
+        renderer = null;
+        scene = null;
+        rendererRef.current = null;
+        sceneRef.current = null;
+        webglReadyRef.current = false;
+        setWebglReady(false);
       }
-    } catch {
-      renderer = null;
-      scene = null;
-      rendererRef.current = null;
-      sceneRef.current = null;
+    } else {
       webglReadyRef.current = false;
       setWebglReady(false);
     }
@@ -401,6 +454,7 @@ export function CaseScene3D({
     hotspotsVersionRef.current += 1;
     lastProjKeyRef.current = '';
     setHotspots(nextBuilt.hotspots);
+    setPortTags(nextBuilt.portTags);
 
     // Project pins once with target camera preset so DOM layout is immediately clean
     if (camera && container) {
@@ -456,7 +510,7 @@ export function CaseScene3D({
       container.clientHeight,
       true,
     );
-  }, [hotspots, state.activeZoomZone]);
+  }, [hotspots, portTags, state.activeZoomZone]);
 
   // Raycast helper for direct 3D mesh clicks and hover
   const pickInteractiveAt = (
@@ -680,8 +734,38 @@ export function CaseScene3D({
         </div>
       )}
 
-      {/* Projected non-overlapping 3D interactive hotspots (synced with Three.js camera) */}
+      {/* Projected non-overlapping 3D interactive hotspots & passive port tags (synced with Three.js camera) */}
       <div className="scene3d-pins-layer">
+        {!isOverview &&
+          portTags.map((tag) => (
+            <div
+              key={tag.id}
+              ref={(el) => {
+                if (el) {
+                  tagElementsRef.current.set(tag.id, el);
+                } else {
+                  tagElementsRef.current.delete(tag.id);
+                }
+              }}
+              data-testid={tag.testId}
+              className="scene3d-port-tag"
+              style={{ left: '50%', top: '50%' }}
+              aria-hidden="true"
+            >
+              <span
+                className="scene3d-port-tag-text"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  lineHeight: 1.15,
+                  minWidth: 0,
+                }}
+              >
+                <strong>{tag.label}</strong>
+                {tag.sublabel && <small>{tag.sublabel}</small>}
+              </span>
+            </div>
+          ))}
         {hotspots.map((spot) => {
           const isHighlighted =
             hoveredHitId === spot.testId ||

@@ -96,6 +96,8 @@ export interface ResolvedHotspotPosition {
   y: number;
 }
 
+export const DEFAULT_DEOVERLAP_MAX_ITERATIONS = 48;
+
 /**
  * Deterministic 2D label de-overlap solver.
  * Nudges any colliding projected HUD pins vertically/horizontally while strictly
@@ -107,10 +109,16 @@ export function deoverlapHotspots(
   viewportHeight: number,
   padding: number | { top: number; right: number; bottom: number; left: number } = 8,
   gap = 6,
+  maxIterations = DEFAULT_DEOVERLAP_MAX_ITERATIONS,
 ): ResolvedHotspotPosition[] {
   if (inputs.length === 0 || viewportWidth <= 0 || viewportHeight <= 0) {
     return inputs.map((item) => ({ id: item.id, x: item.x, y: item.y }));
   }
+
+  const safeMaxIterations =
+    Number.isFinite(maxIterations) && maxIterations > 0
+      ? Math.floor(maxIterations)
+      : DEFAULT_DEOVERLAP_MAX_ITERATIONS;
 
   const pad =
     typeof padding === 'number'
@@ -146,8 +154,83 @@ export function deoverlapHotspots(
     };
   });
 
-  // Iterative pairwise separation (converges cleanly for 5-12 hotspots)
-  for (let iter = 0; iter < 24; iter += 1) {
+  const availableWidth = Math.max(0, viewportWidth - pad.left - pad.right);
+  const availableHeight = Math.max(0, viewportHeight - pad.top - pad.bottom);
+  const midX = (pad.left + viewportWidth - pad.right) / 2;
+  const midY = (pad.top + viewportHeight - pad.bottom) / 2;
+
+  const trySeparateAxis = (
+    a: (typeof boxes)[number],
+    b: (typeof boxes)[number],
+    axis: 'x' | 'y',
+    overlap: number,
+  ): {
+    ax: number;
+    ay: number;
+    bx: number;
+    by: number;
+    hitWall: boolean;
+    movedDist: number;
+  } => {
+    const delta = axis === 'y' ? b.y - a.y : b.x - a.x;
+    const mid = axis === 'y' ? midY : midX;
+    const posA = axis === 'y' ? a.y : a.x;
+    const dir =
+      Math.abs(delta) >= 0.5 ? (delta >= 0 ? 1 : -1) : posA <= mid ? 1 : -1;
+    const halfShift = overlap / 2 + 0.5;
+
+    let ax = a.x;
+    let ay = a.y;
+    let bx = b.x;
+    let by = b.y;
+
+    if (axis === 'y') {
+      ay -= dir * halfShift;
+      by += dir * halfShift;
+    } else {
+      ax -= dir * halfShift;
+      bx += dir * halfShift;
+    }
+
+    let ca = clampRect(ax, ay, a.w, a.h);
+    let cb = clampRect(bx, by, b.w, b.h);
+
+    const aWasClamped =
+      axis === 'y' ? Math.abs(ca.y - ay) > 0.05 : Math.abs(ca.x - ax) > 0.05;
+    const bWasClamped =
+      axis === 'y' ? Math.abs(cb.y - by) > 0.05 : Math.abs(cb.x - bx) > 0.05;
+
+    // If one box hit a viewport bound, transfer remaining push to the opposite box
+    if (aWasClamped && !bWasClamped) {
+      const lost = axis === 'y' ? Math.abs(ca.y - ay) : Math.abs(ca.x - ax);
+      if (axis === 'y') {
+        cb = clampRect(cb.x, cb.y + dir * lost, b.w, b.h);
+      } else {
+        cb = clampRect(cb.x + dir * lost, cb.y, b.w, b.h);
+      }
+    } else if (bWasClamped && !aWasClamped) {
+      const lost = axis === 'y' ? Math.abs(cb.y - by) : Math.abs(cb.x - bx);
+      if (axis === 'y') {
+        ca = clampRect(ca.x, ca.y - dir * lost, a.w, a.h);
+      } else {
+        ca = clampRect(ca.x - dir * lost, ca.y, a.w, a.h);
+      }
+    }
+
+    const movedDist =
+      Math.hypot(ca.x - a.x, ca.y - a.y) + Math.hypot(cb.x - b.x, cb.y - b.y);
+    return {
+      ax: ca.x,
+      ay: ca.y,
+      bx: cb.x,
+      by: cb.y,
+      hitWall: aWasClamped || bWasClamped,
+      movedDist,
+    };
+  };
+
+  // Iterative pairwise separation (up to 48 iterations so crowded zones converge cleanly)
+  for (let iter = 0; iter < safeMaxIterations; iter += 1) {
     let moved = false;
     for (let i = 0; i < boxes.length; i += 1) {
       for (let j = i + 1; j < boxes.length; j += 1) {
@@ -161,31 +244,162 @@ export function deoverlapHotspots(
         const overlapY = minDistY - Math.abs(dy);
 
         if (overlapX > 0 && overlapY > 0) {
-          moved = true;
-          // Prefer pushing along whichever axis needs smaller displacement
-          if (overlapY <= overlapX) {
-            const dirY = dy >= 0 ? 1 : -1;
-            const shift = overlapY / 2 + 0.5;
-            a.y -= dirY * shift;
-            b.y += dirY * shift;
-          } else {
-            const dirX = dx >= 0 ? 1 : -1;
-            const shift = overlapX / 2 + 0.5;
-            a.x -= dirX * shift;
-            b.x += dirX * shift;
+          const prevAx = a.x;
+          const prevAy = a.y;
+          const prevBx = b.x;
+          const prevBy = b.y;
+
+          const primaryAxis: 'x' | 'y' = overlapY <= overlapX ? 'y' : 'x';
+          const fallbackAxis: 'x' | 'y' = primaryAxis === 'y' ? 'x' : 'y';
+          const primaryOverlap = primaryAxis === 'y' ? overlapY : overlapX;
+          const fallbackOverlap = fallbackAxis === 'y' ? overlapY : overlapX;
+          const fallbackFitsViewport =
+            fallbackAxis === 'x'
+              ? minDistX <= availableWidth
+              : minDistY <= availableHeight;
+
+          let chosen = trySeparateAxis(a, b, primaryAxis, primaryOverlap);
+
+          // If either box hits a viewport edge on the primary axis (e.g. a crowded vertical
+          // column pinned against top/bottom), spread along the perpendicular axis into open space
+          if (chosen.hitWall && fallbackFitsViewport) {
+            const alt = trySeparateAxis(a, b, fallbackAxis, fallbackOverlap);
+            if (!alt.hitWall || alt.movedDist > chosen.movedDist + 0.5) {
+              chosen = alt;
+            }
           }
 
-          const ca = clampRect(a.x, a.y, a.w, a.h);
-          a.x = ca.x;
-          a.y = ca.y;
-          const cb = clampRect(b.x, b.y, b.w, b.h);
-          b.x = cb.x;
-          b.y = cb.y;
+          a.x = chosen.ax;
+          a.y = chosen.ay;
+          b.x = chosen.bx;
+          b.y = chosen.by;
+
+          if (
+            Math.abs(a.x - prevAx) >= 0.05 ||
+            Math.abs(a.y - prevAy) >= 0.05 ||
+            Math.abs(b.x - prevBx) >= 0.05 ||
+            Math.abs(b.y - prevBy) >= 0.05
+          ) {
+            moved = true;
+          }
         }
       }
     }
     if (!moved) {
       break;
+    }
+  }
+
+  // Deterministic cleanup pass: if any crowded pair remained trapped in a multi-box
+  // oscillation after pairwise relaxation, relocate only the colliding box to the
+  // closest collision-free position inside the padded viewport.
+  const hasOverlapWith = (
+    idx: number,
+    cx: number,
+    cy: number,
+    requiredGap: number,
+    ignoreSet?: Set<number>,
+  ): boolean => {
+    const target = boxes[idx];
+    const rx = Math.round(cx);
+    const ry = Math.round(cy);
+    for (let k = 0; k < boxes.length; k += 1) {
+      if (k === idx || ignoreSet?.has(k)) continue;
+      const other = boxes[k];
+      const minDistX = (target.w + other.w) / 2 + requiredGap;
+      const minDistY = (target.h + other.h) / 2 + requiredGap;
+      if (
+        Math.abs(rx - Math.round(other.x)) < minDistX &&
+        Math.abs(ry - Math.round(other.y)) < minDistY
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const collidingIndices: number[] = [];
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i];
+      const b = boxes[j];
+      const minDistX = (a.w + b.w) / 2 + Math.min(gap, 1);
+      const minDistY = (a.h + b.h) / 2 + Math.min(gap, 1);
+      if (
+        Math.abs(Math.round(a.x) - Math.round(b.x)) < minDistX &&
+        Math.abs(Math.round(a.y) - Math.round(b.y)) < minDistY
+      ) {
+        if (!collidingIndices.includes(j)) {
+          collidingIndices.push(j);
+        }
+      }
+    }
+  }
+
+  if (collidingIndices.length > 0) {
+    const unresolved = new Set<number>(collidingIndices);
+    for (const idx of collidingIndices) {
+      unresolved.delete(idx);
+      const box = boxes[idx];
+      const orig = inputs[idx];
+      const halfW = box.w / 2;
+      const halfH = box.h / 2;
+      const minX = Math.min(viewportWidth / 2, pad.left + halfW);
+      const maxX = Math.max(viewportWidth / 2, viewportWidth - pad.right - halfW);
+      const minY = Math.min(viewportHeight / 2, pad.top + halfH);
+      const maxY = Math.max(viewportHeight / 2, viewportHeight - pad.bottom - halfH);
+
+      const candidates: Array<{ x: number; y: number }> = [
+        { x: box.x, y: box.y },
+      ];
+
+      for (let k = 0; k < boxes.length; k += 1) {
+        if (k === idx || unresolved.has(k)) continue;
+        const other = boxes[k];
+        const stepX = (box.w + other.w) / 2 + gap;
+        const stepY = (box.h + other.h) / 2 + gap;
+        candidates.push(
+          { x: other.x + stepX, y: box.y },
+          { x: other.x - stepX, y: box.y },
+          { x: other.x + stepX, y: other.y },
+          { x: other.x - stepX, y: other.y },
+          { x: box.x, y: other.y + stepY },
+          { x: box.x, y: other.y - stepY },
+          { x: other.x, y: other.y + stepY },
+          { x: other.x, y: other.y - stepY },
+        );
+      }
+
+      const step = 18;
+      for (let gy = minY; gy <= maxY + 0.5; gy += step) {
+        const cy = Math.min(maxY, gy);
+        for (let gx = minX; gx <= maxX + 0.5; gx += step) {
+          const cx = Math.min(maxX, gx);
+          candidates.push({ x: cx, y: cy });
+        }
+      }
+
+      let bestPos: { x: number; y: number } | null = null;
+      let bestDist = Number.POSITIVE_INFINITY;
+
+      for (const reqGap of [gap, Math.min(gap, 2), 0]) {
+        for (const cand of candidates) {
+          const clamped = clampRect(cand.x, cand.y, box.w, box.h);
+          if (!hasOverlapWith(idx, clamped.x, clamped.y, reqGap, unresolved)) {
+            const dist = Math.hypot(clamped.x - orig.x, clamped.y - orig.y);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestPos = clamped;
+            }
+          }
+        }
+        if (bestPos) break;
+      }
+
+      if (bestPos) {
+        box.x = bestPos.x;
+        box.y = bestPos.y;
+      }
     }
   }
 

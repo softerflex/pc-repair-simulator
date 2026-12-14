@@ -35,6 +35,7 @@ async function openZoneFromOverview(
   const backBtn = page.getByTestId('system-unit-back-btn');
   if (await backBtn.isVisible()) {
     await backBtn.click();
+    await page.waitForTimeout(450);
   }
   await expect(page.getByTestId('case-3d-stage')).toBeVisible();
   await page.getByTestId(nodeTestId).click();
@@ -95,12 +96,12 @@ async function assertResponsiveLayout(
         if (el.closest('.is-inactive')) continue;
         const style = window.getComputedStyle(el);
         if (style.display === 'none' || style.visibility === 'hidden') continue;
-        const catalogList = el.closest('.catalog-list');
+        const scrollPort = el.closest('.catalog-list, .monitor-screen');
         const rect = el.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) continue;
 
-        if (catalogList) {
-          const listRect = catalogList.getBoundingClientRect();
+        if (scrollPort) {
+          const listRect = scrollPort.getBoundingClientRect();
           if (rect.bottom <= listRect.top || rect.top >= listRect.bottom) {
             continue;
           }
@@ -204,10 +205,18 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
       errs.push(`[${zone}] Failed to sample 3D canvas: ${String(e)}`);
     }
 
-    // Verify every projected 3D hotspot button stays within viewport bounds with zero overlap
+    // Verify every projected 3D hotspot button and passive port tag stays within viewport bounds with zero overlap
     const pins = Array.from(
       viewport.querySelectorAll<HTMLButtonElement>('.scene3d-pin'),
     );
+    const portTags = Array.from(
+      viewport.querySelectorAll<HTMLElement>('.scene3d-port-tag'),
+    );
+
+    if (viewport.classList.contains('scene3d-overview') && portTags.length > 0) {
+      errs.push(`[${zone}] Overview must have 0 .scene3d-port-tag elements (found ${portTags.length})`);
+    }
+
     const rects: { label: string; r: DOMRect }[] = [];
     for (const pin of pins) {
       const r = pin.getBoundingClientRect();
@@ -229,6 +238,48 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
       rects.push({ label, r });
     }
 
+    for (const tag of portTags) {
+      const style = window.getComputedStyle(tag);
+      const label = tag.getAttribute('data-testid') || tag.textContent?.trim() || 'port-tag';
+      if (style.pointerEvents !== 'none') {
+        errs.push(`[${zone}] .scene3d-port-tag "${label}" must have pointer-events: none (got ${style.pointerEvents})`);
+      }
+      const r = tag.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) {
+        errs.push(`[${zone}] 3D port tag "${label}" has zero dimensions`);
+        continue;
+      }
+      if (
+        r.left < vRect.left - 2 ||
+        r.right > vRect.right + 2 ||
+        r.top < vRect.top - 2 ||
+        r.bottom > vRect.bottom + 2
+      ) {
+        errs.push(
+          `[${zone}] 3D port tag "${label}" escapes viewport: [${r.left.toFixed(1)},${r.top.toFixed(1)},${r.right.toFixed(1)},${r.bottom.toFixed(1)}] vs [${vRect.left.toFixed(1)},${vRect.top.toFixed(1)},${vRect.right.toFixed(1)},${vRect.bottom.toFixed(1)}]`,
+        );
+      }
+      rects.push({ label: `tag:${label}`, r });
+    }
+
+    if (viewport.getAttribute('data-camera-zone') === 'storage') {
+      const sataPins = pins.filter((pin) => {
+        const tid = pin.getAttribute('data-testid') ?? '';
+        return tid.startsWith('svg-sata-data-') || tid.startsWith('svg-sata-power-');
+      });
+      for (const pin of sataPins) {
+        const tid = pin.getAttribute('data-testid') ?? 'sata-pin';
+        const parts = Array.from(pin.querySelectorAll<HTMLElement>('strong, small'));
+        for (const part of parts) {
+          if (part.scrollWidth > part.clientWidth + 1) {
+            errs.push(
+              `[${zone}] SATA label "${tid}" truncated (${part.textContent}): scrollWidth=${part.scrollWidth} > clientWidth=${part.clientWidth}`,
+            );
+          }
+        }
+      }
+    }
+
     for (let i = 0; i < rects.length; i += 1) {
       for (let j = i + 1; j < rects.length; j += 1) {
         const a = rects[i];
@@ -237,7 +288,7 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
         const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
         if (ox > 2 && oy > 2) {
           errs.push(
-            `[${zone}] 3D pin overlap: "${a.label}" vs "${b.label}" (${ox.toFixed(1)}x${oy.toFixed(1)}px)`,
+            `[${zone}] 3D overlay overlap: "${a.label}" vs "${b.label}" (${ox.toFixed(1)}x${oy.toFixed(1)}px)`,
           );
         }
       }
@@ -247,6 +298,182 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
   }, zoneLabel);
 
   expect(issues, `3D scene issues in ${zoneLabel}`).toEqual([]);
+}
+
+async function assertMonitor3DSceneClean(
+  page: Page,
+  poseLabel: string,
+  expectedFace: 'front' | 'rear',
+) {
+  await page.waitForTimeout(180);
+  const issues = await page.evaluate(
+    ({ pose, face }) => {
+      const errs: string[] = [];
+      const viewport = document.querySelector<HTMLElement>('.monitor-3d-viewport');
+      const canvas = document.querySelector<HTMLCanvasElement>(
+        '[data-testid="monitor-3d-canvas"]',
+      );
+      const body = document.querySelector<HTMLElement>('[data-testid="monitor-3d-body"]');
+      const frontFace = document.querySelector<HTMLElement>(
+        '[data-testid="monitor-front-face"]',
+      );
+      const rearPanel = document.querySelector<HTMLElement>(
+        '[data-testid="monitor-rear-panel"]',
+      );
+
+      if (!viewport || !canvas || !body || !frontFace || !rearPanel) {
+        return [`[${pose}] Missing monitor 3D DOM nodes`];
+      }
+
+      if (viewport.getAttribute('data-webgl') !== 'true') {
+        errs.push(`[${pose}] Monitor WebGL 3D renderer is not active`);
+      }
+
+      if (body.getAttribute('data-face') !== face) {
+        errs.push(
+          `[${pose}] Expected data-face="${face}", got "${body.getAttribute('data-face')}"`,
+        );
+      }
+
+      const vRect = viewport.getBoundingClientRect();
+      const cRect = canvas.getBoundingClientRect();
+      if (vRect.left < -1 || vRect.right > window.innerWidth + 1) {
+        errs.push(
+          `[${pose}] .monitor-3d-viewport clips horizontally: [${vRect.left.toFixed(1)}, ${vRect.right.toFixed(1)}] vs innerWidth=${window.innerWidth}`,
+        );
+      }
+      if (cRect.width < 200 || cRect.height < 200) {
+        errs.push(
+          `[${pose}] Monitor 3D canvas too small: ${cRect.width.toFixed(0)}x${cRect.height.toFixed(0)}`,
+        );
+      }
+
+      try {
+        const dataUrl = canvas.toDataURL('image/png');
+        if (!dataUrl || dataUrl.length < 3000) {
+          errs.push(
+            `[${pose}] Monitor 3D WebGL canvas appears blank (dataUrl len=${dataUrl?.length ?? 0})`,
+          );
+        }
+      } catch (e) {
+        errs.push(`[${pose}] Failed to sample Monitor 3D canvas: ${String(e)}`);
+      }
+
+      const pins = Array.from(
+        viewport.querySelectorAll<HTMLButtonElement>('.scene3d-pin'),
+      );
+      const tags = Array.from(
+        viewport.querySelectorAll<HTMLElement>('.scene3d-port-tag'),
+      );
+      const frontStyle = window.getComputedStyle(frontFace);
+
+      if (face === 'front') {
+        if (pins.length > 0 || tags.length > 0) {
+          errs.push(
+            `[${pose}] Rear pins/tags must be unmounted on front face (pins=${pins.length}, tags=${tags.length})`,
+          );
+        }
+        if (frontStyle.visibility !== 'visible') {
+          errs.push(`[${pose}] Front face must be visible on front pose`);
+        }
+        const fRect = frontFace.getBoundingClientRect();
+        if (
+          fRect.width < 120 ||
+          fRect.height < 100 ||
+          fRect.left < vRect.left - 2 ||
+          fRect.right > vRect.right + 2 ||
+          fRect.top < vRect.top - 2 ||
+          fRect.bottom > vRect.bottom + 2
+        ) {
+          errs.push(
+            `[${pose}] Front overlay quad out of viewport bounds: [${fRect.left.toFixed(1)},${fRect.top.toFixed(1)},${fRect.right.toFixed(1)},${fRect.bottom.toFixed(1)}] vs [${vRect.left.toFixed(1)},${vRect.top.toFixed(1)},${vRect.right.toFixed(1)},${vRect.bottom.toFixed(1)}]`,
+          );
+        }
+      } else {
+        if (frontStyle.visibility !== 'hidden') {
+          errs.push(`[${pose}] Front face must be hidden on rear pose`);
+        }
+        const rearStyle = window.getComputedStyle(rearPanel);
+        if (rearStyle.display === 'none') {
+          errs.push(`[${pose}] Compact rear panel must be visible on rear pose`);
+        }
+        const expectedPinIds = [
+          'monitor-3d-pin-VGA',
+          'monitor-3d-pin-HDMI',
+          'monitor-3d-pin-DisplayPort',
+          'monitor-3d-pin-power',
+        ];
+        for (const tid of expectedPinIds) {
+          if (!viewport.querySelector(`[data-testid="${tid}"]`)) {
+            errs.push(`[${pose}] Missing rear 3D pin "${tid}"`);
+          }
+        }
+        if (!viewport.querySelector('[data-testid="monitor-3d-tag-iec-c14"]')) {
+          errs.push(`[${pose}] Missing rear 3D tag "monitor-3d-tag-iec-c14"`);
+        }
+
+        const rects: { label: string; r: DOMRect }[] = [];
+        for (const pin of pins) {
+          const r = pin.getBoundingClientRect();
+          const label = pin.getAttribute('data-testid') || 'monitor-pin';
+          if (
+            r.width === 0 ||
+            r.height === 0 ||
+            r.left < vRect.left - 2 ||
+            r.right > vRect.right + 2 ||
+            r.top < vRect.top - 2 ||
+            r.bottom > vRect.bottom + 2
+          ) {
+            errs.push(
+              `[${pose}] Monitor rear pin "${label}" out of viewport bounds`,
+            );
+          }
+          rects.push({ label, r });
+        }
+        for (const tag of tags) {
+          const style = window.getComputedStyle(tag);
+          const label = tag.getAttribute('data-testid') || 'monitor-tag';
+          if (style.pointerEvents !== 'none') {
+            errs.push(
+              `[${pose}] Monitor tag "${label}" must have pointer-events: none`,
+            );
+          }
+          const r = tag.getBoundingClientRect();
+          if (
+            r.width === 0 ||
+            r.height === 0 ||
+            r.left < vRect.left - 2 ||
+            r.right > vRect.right + 2 ||
+            r.top < vRect.top - 2 ||
+            r.bottom > vRect.bottom + 2
+          ) {
+            errs.push(
+              `[${pose}] Monitor rear tag "${label}" out of viewport bounds`,
+            );
+          }
+          rects.push({ label: `tag:${label}`, r });
+        }
+        for (let i = 0; i < rects.length; i += 1) {
+          for (let j = i + 1; j < rects.length; j += 1) {
+            const a = rects[i];
+            const b = rects[j];
+            const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+            const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+            if (ox > 2 && oy > 2) {
+              errs.push(
+                `[${pose}] Monitor rear overlay overlap: "${a.label}" vs "${b.label}" (${ox.toFixed(1)}x${oy.toFixed(1)}px)`,
+              );
+            }
+          }
+        }
+      }
+
+      return errs;
+    },
+    { pose: poseLabel, face: expectedFace },
+  );
+
+  expect(issues, `Monitor 3D issues at ${poseLabel}`).toEqual([]);
 }
 
 test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbench, BIOS, 5-Step OOBE OS Install & Responsive Layout', () => {
@@ -263,19 +490,17 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(page.getByTestId('monitor-3d-stage')).toBeVisible();
     await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
 
-    // Desktop 1440x900: single-row sleek TopBar, zero vertical clipping, attached 3D monitor stand, zero duplicate flip button
+    // Desktop 1440x900: single-row sleek TopBar, zero vertical clipping, real WebGL 3D monitor, zero duplicate flip button
     const desktopMetrics = await page.evaluate(() => ({
       topbarH: document.querySelector('.topbar')?.getBoundingClientRect().height ?? 999,
       scrollH: document.documentElement.scrollHeight,
       innerH: window.innerHeight,
-      bezelBottom: document.querySelector('.monitor-bezel')?.getBoundingClientRect().bottom ?? 0,
-      standTop: document.querySelector('.monitor-3d-stand')?.getBoundingClientRect().top ?? 999,
     }));
     expect(desktopMetrics.topbarH).toBeLessThanOrEqual(66);
     expect(desktopMetrics.scrollH).toBeLessThanOrEqual(desktopMetrics.innerH + 2);
-    expect(Math.abs(desktopMetrics.standTop - desktopMetrics.bezelBottom)).toBeLessThanOrEqual(5);
     await expect(page.getByTestId('monitor-open-rear-btn')).toHaveCount(0);
     await assert3DSceneClean(page, 'overview (1440x900)');
+    await assertMonitor3DSceneClean(page, 'monitor front 0° (1440x900)', 'front');
 
     // Workbench drawer is closed/unmounted by default; zero quick-jump zone tabs exist
     await expect(page.getByTestId('workbench-drawer')).toHaveCount(0);
@@ -304,8 +529,33 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
 
     for (const item of zones) {
       await openZoneFromOverview(page, item.nodeTestId, item.zone);
-      if (item.zone === 'power_panel') {
-        await expect(page.getByTestId('toggle-eps-cpu')).toBeVisible();
+      await assert3DSceneClean(page, `Test1 ${item.zone}`);
+      if (item.zone === 'cpu_ram') {
+        await expect(page.getByTestId('svg-cpu-fan-plug')).toContainText('CPU_FAN 4-pin');
+        await expect(page.getByTestId('case-tag-dimm')).toContainText('DIMM');
+      } else if (item.zone === 'power_panel') {
+        await expect(page.getByTestId('svg-atx-24pin-plug')).toContainText('ATX_PWR1 24-pin');
+        await expect(page.getByTestId('svg-eps-cpu-plug')).toContainText('CPU_PWR1 8-pin');
+        await expect(page.getByTestId('svg-fpanel-pwr-plug')).toContainText('JFP1 / F_PANEL');
+        const jfpLegend = page.getByTestId('case-tag-jfp1-pinout');
+        await expect(jfpLegend).toContainText('PWR_SW');
+        await expect(jfpLegend).toContainText('RESET_SW');
+        await expect(jfpLegend).toContainText('PWR_LED');
+        await expect(jfpLegend).toContainText('HDD_LED');
+      } else if (item.zone === 'gpu_pcie') {
+        await expect(page.getByTestId('svg-gpu-seat')).toContainText('PCIe x16');
+        await expect(page.getByTestId('svg-gpu-power-plug')).toContainText('PCIe 6+2 pin');
+      } else if (item.zone === 'storage') {
+        await expect(page.getByTestId('case-tag-m2')).toContainText('M.2');
+        await expect(page.getByTestId('case-tag-sata')).toContainText('SATA');
+        await expect(page.getByTestId('svg-sata-data-drive-1')).toContainText('7-pin SATA Data');
+        await expect(page.getByTestId('svg-sata-power-drive-1')).toContainText('15-pin SATA Power');
+      } else if (item.zone === 'psu_io') {
+        await expect(page.getByTestId('case-tag-rear-io')).toContainText('Rear I/O');
+        await expect(page.getByTestId('case-tag-rear-usb')).toContainText('USB');
+        await expect(page.getByTestId('case-tag-gpu-outputs')).toContainText('Видеовыходы GPU');
+        await expect(page.getByTestId('svg-ac-cord')).toContainText('220V IEC C14');
+        await expect(page.getByTestId('svg-psu-switch')).toContainText('I / O');
       }
       await page.getByTestId('system-unit-back-btn').click();
       await expect(page.getByTestId('case-3d-stage')).toBeVisible();
@@ -444,9 +694,10 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'A2',
     );
 
-    // 1. Rotate via monitor-rotate-toggle-btn
+    // 1. Rotate via monitor-rotate-toggle-btn & verify WebGL 3D rear pins + non-overlap + 1440x900 fit
     const monitorBody = page.getByTestId('monitor-3d-body');
     await expect(monitorBody).toHaveAttribute('data-face', 'front');
+    await assertMonitor3DSceneClean(page, 'test2 front 0°', 'front');
     await page.getByTestId('monitor-rotate-toggle-btn').click();
     await expect(monitorBody).toHaveAttribute('data-face', 'rear');
     await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
@@ -454,9 +705,16 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'visibility',
       'hidden',
     );
+    await assertMonitor3DSceneClean(page, 'test2 rear 180°', 'rear');
+    await expect(page.getByTestId('monitor-3d-tag-iec-c14')).toContainText('220V IEC C14');
+    const rearHeightMetrics = await page.evaluate(() => ({
+      scrollH: document.documentElement.scrollHeight,
+      innerH: window.innerHeight,
+    }));
+    expect(rearHeightMetrics.scrollH).toBeLessThanOrEqual(rearHeightMetrics.innerH + 2);
 
-    // Interact with rear inputs (HDMI, DisplayPort, VGA), rear power, and cable controls
-    await page.getByTestId('monitor-rear-input-DisplayPort').click();
+    // Click projected 3D rear pins directly on the WebGL monitor scene
+    await page.getByTestId('monitor-3d-pin-DisplayPort').click();
     await expect(
       page.getByTestId('monitor-rear-input-DisplayPort'),
     ).toHaveAttribute('aria-pressed', 'true');
@@ -464,7 +722,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'OSD вход: DisplayPort',
     );
 
-    await page.getByTestId('monitor-rear-input-VGA').click();
+    await page.getByTestId('monitor-3d-pin-VGA').click();
     await expect(page.getByTestId('monitor-rear-input-VGA')).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -476,7 +734,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'true',
     );
 
-    await page.getByTestId('monitor-rear-power-btn').click();
+    await page.getByTestId('monitor-3d-pin-power').click();
     await expect(page.getByTestId('monitor-rear-power-btn')).toHaveAttribute(
       'aria-pressed',
       'false',
@@ -501,6 +759,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('monitor-rotate-toggle-btn').click();
     await expect(monitorBody).toHaveAttribute('data-face', 'front');
     await expect(postLogo).toBeVisible();
+    await assertMonitor3DSceneClean(page, 'test2 back to front 0°', 'front');
 
     // 2. Rotate via monitor-rotate-slider and back
     await page.getByTestId('monitor-rotate-slider').fill('180');
@@ -510,15 +769,9 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(monitorBody).toHaveAttribute('data-face', 'front');
     await expect(postLogo).toBeVisible();
 
-    // 3. No duplicate monitor-open-rear-btn exists; stand remains attached to bezel on front view
+    // 3. No duplicate monitor-open-rear-btn exists; monitor WebGL canvas stays non-blank
     await expect(page.getByTestId('monitor-open-rear-btn')).toHaveCount(0);
-    const standGap = await page.evaluate(() => {
-      const bezel = document.querySelector('.monitor-bezel')?.getBoundingClientRect();
-      const stand = document.querySelector('.monitor-3d-stand')?.getBoundingClientRect();
-      if (!bezel || !stand) return 999;
-      return Math.abs(stand.top - bezel.bottom);
-    });
-    expect(standGap).toBeLessThanOrEqual(5);
+    await assertMonitor3DSceneClean(page, 'test2 slider return 0°', 'front');
 
     // 4. Regression: horizontal pointer drag on .monitor-3d-drag-hint / .monitor-3d-viewport rotates without text selection or pointercancel
     const dragHintBox = await page
@@ -545,9 +798,18 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     expect(selectionAfterForward).toBe('');
 
     // Drag back to the left -> returns to front (0°) without text selection
-    await page.mouse.move(dragEndX, dragY);
+    const dragHintBoxBack = await page
+      .locator('.monitor-3d-drag-hint')
+      .boundingBox();
+    expect(dragHintBoxBack).not.toBeNull();
+    const dragBackY = dragHintBoxBack!.y + dragHintBoxBack!.height / 2;
+    const dragBackStartX =
+      dragHintBoxBack!.x + Math.min(dragHintBoxBack!.width - 20, 260);
+    const dragBackEndX = dragHintBoxBack!.x + 20;
+
+    await page.mouse.move(dragBackStartX, dragBackY);
     await page.mouse.down();
-    await page.mouse.move(dragStartX, dragY, { steps: 10 });
+    await page.mouse.move(dragBackEndX, dragBackY, { steps: 10 });
     await expect(monitorBody).toHaveAttribute('data-dragging', 'true');
     await page.mouse.up();
     await expect(monitorBody).toHaveAttribute('data-yaw', '0');
@@ -785,6 +1047,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     // Laptop 1024x768 across 3D overview and all 5 close-up zones
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.getByTestId('system-unit-back-btn').click();
+    await page.waitForTimeout(450);
     await assertResponsiveLayout(page, '1024x768 overview + bios');
     for (const item of [
       { node: 'case-node-cpu-ram', zone: 'cpu_ram' },
@@ -806,6 +1069,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
 
     await page.getByTestId('mobile-panel-schematic').click();
     await page.getByTestId('system-unit-back-btn').click();
+    await page.waitForTimeout(450);
     await assertResponsiveLayout(page, '768x1024 3D overview', 35.5);
     await openZoneFromOverview(page, 'case-node-cpu-ram', 'cpu_ram');
     await assertResponsiveLayout(page, '768x1024 closeup cpu_ram', 35.5);
@@ -845,6 +1109,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
 
     await openZoneFromOverview(page, 'case-node-storage', 'storage');
     await assertResponsiveLayout(page, '390x844 closeup storage', 35.5);
+    await assert3DSceneClean(page, '390x844 closeup storage');
 
     await page.getByTestId('workbench-toggle-btn').click();
     await assertResponsiveLayout(page, '390x844 workbench drawer', 35.5);
@@ -852,9 +1117,11 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
 
     await page.getByTestId('mobile-panel-monitor').click();
     await assertResponsiveLayout(page, '390x844 monitor front', 35.5);
+    await assertMonitor3DSceneClean(page, '390x844 monitor front', 'front');
     await page.getByTestId('monitor-rotate-toggle-btn').click();
     await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
     await assertResponsiveLayout(page, '390x844 monitor rear', 35.5);
+    await assertMonitor3DSceneClean(page, '390x844 monitor rear', 'rear');
 
     expect(errors).toEqual([]);
   });
@@ -1086,13 +1353,16 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await assert3DSceneClean(page, 'storage (4 simultaneous SATA drives)');
     await page.getByTestId('system-unit-back-btn').click();
 
-    // 4. WebGL context loss transitions cleanly to non-WebGL fallback without overlapping pins
+    // 4. WebGL context loss transitions cleanly to non-WebGL fallback for both Case and 3D Monitor
     const ctxLossPrevented = await page.evaluate(() => {
-      const canvas = document.querySelector('[data-testid="pc-case-3d-canvas"]');
-      if (!canvas) return false;
-      const ev = new Event('webglcontextlost', { cancelable: true });
-      canvas.dispatchEvent(ev);
-      return ev.defaultPrevented;
+      const caseCanvas = document.querySelector('[data-testid="pc-case-3d-canvas"]');
+      const monCanvas = document.querySelector('[data-testid="monitor-3d-canvas"]');
+      if (!caseCanvas || !monCanvas) return false;
+      const ev1 = new Event('webglcontextlost', { cancelable: true });
+      const ev2 = new Event('webglcontextlost', { cancelable: true });
+      caseCanvas.dispatchEvent(ev1);
+      monCanvas.dispatchEvent(ev2);
+      return ev1.defaultPrevented && ev2.defaultPrevented;
     });
     expect(ctxLossPrevented).toBe(true);
     await expect(page.locator('.scene3d-viewport')).toHaveAttribute(
@@ -1100,15 +1370,19 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'false',
     );
     await expect(page.locator('.scene3d-fallback-backdrop')).toBeVisible();
+    await expect(page.locator('.monitor-3d-viewport')).toHaveAttribute(
+      'data-webgl',
+      'false',
+    );
+    await expect(page.locator('.monitor-fallback-backdrop')).toBeVisible();
 
     expect(errors).toEqual([]);
 
-    // 5. WebGL completely disabled browser still projects & separates all pins cleanly
+    // 5. WebGL completely disabled browser still projects & separates all Case and Monitor pins cleanly with 0 console/page errors
     const noGlPage = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
-    const noGlPageErrors: string[] = [];
-    noGlPage.on('pageerror', (err) => noGlPageErrors.push(err.message));
+    const noGlErrors = trackRuntimeErrors(noGlPage);
     await noGlPage.addInitScript(() => {
       const orig = HTMLCanvasElement.prototype.getContext;
       HTMLCanvasElement.prototype.getContext = function (
@@ -1134,12 +1408,20 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'false',
     );
     await expect(noGlPage.locator('.scene3d-fallback-backdrop')).toBeVisible();
+    await expect(noGlPage.locator('.monitor-3d-viewport')).toHaveAttribute(
+      'data-webgl',
+      'false',
+    );
+    await expect(noGlPage.locator('.monitor-fallback-backdrop')).toBeVisible();
+    await expect(noGlPage.getByTestId('monitor-phase-off')).toBeVisible();
     const fallbackPinCheck = await noGlPage.evaluate(() => {
       const vp = document
         .querySelector('.scene3d-viewport')!
         .getBoundingClientRect();
       const pins = Array.from(
-        document.querySelectorAll<HTMLElement>('.scene3d-pin'),
+        vp.width > 0
+          ? document.querySelectorAll<HTMLElement>('.scene3d-viewport .scene3d-pin')
+          : [],
       ).map((el) => ({
         id: el.getAttribute('data-testid') ?? 'pin',
         r: el.getBoundingClientRect(),
@@ -1173,10 +1455,56 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     expect(fallbackPinCheck.count).toBe(5);
     expect(fallbackPinCheck.errs).toEqual([]);
 
+    // Monitor3D fallback: front screen works & rotating to rear renders non-overlapping pins + rear panel
+    await noGlPage.getByTestId('power-btn').click();
+    await expect(noGlPage.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await noGlPage.getByTestId('monitor-rotate-toggle-btn').click();
+    await expect(noGlPage.getByTestId('monitor-rear-panel')).toBeVisible();
+    const monitorFallbackRearErrs = await noGlPage.evaluate(() => {
+      const vp = document
+        .querySelector('.monitor-3d-viewport')!
+        .getBoundingClientRect();
+      const items = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '.monitor-3d-viewport .scene3d-pin, .monitor-3d-viewport .scene3d-port-tag',
+        ),
+      ).map((el) => ({
+        id: el.getAttribute('data-testid') ?? 'mon-item',
+        r: el.getBoundingClientRect(),
+      }));
+      const errs: string[] = [];
+      if (items.length < 5) errs.push(`Expected >= 5 rear items, got ${items.length}`);
+      for (const item of items) {
+        if (
+          item.r.left < vp.left - 2 ||
+          item.r.right > vp.right + 2 ||
+          item.r.top < vp.top - 2 ||
+          item.r.bottom > vp.bottom + 2
+        ) {
+          errs.push(`Out of bounds: ${item.id}`);
+        }
+      }
+      for (let i = 0; i < items.length; i += 1) {
+        for (let j = i + 1; j < items.length; j += 1) {
+          const ox =
+            Math.min(items[i].r.right, items[j].r.right) -
+            Math.max(items[i].r.left, items[j].r.left);
+          const oy =
+            Math.min(items[i].r.bottom, items[j].r.bottom) -
+            Math.max(items[i].r.top, items[j].r.top);
+          if (ox > 2 && oy > 2) {
+            errs.push(`Overlap: ${items[i].id} vs ${items[j].id}`);
+          }
+        }
+      }
+      return errs;
+    });
+    expect(monitorFallbackRearErrs).toEqual([]);
+
     // Clicking a fallback pin opens the close-up view cleanly
     await noGlPage.getByTestId('case-node-cpu-ram').click();
     await expect(noGlPage.getByTestId('closeup-zone-cpu_ram')).toBeVisible();
-    expect(noGlPageErrors).toEqual([]);
+    expect(noGlErrors).toEqual([]);
     await noGlPage.close();
   });
 });

@@ -67,6 +67,7 @@ async function assertOverviewSpoilerFree(page: Page) {
   const caseStage = page.getByTestId('case-3d-stage');
   await expect(caseStage).toBeVisible();
   await expect(caseStage.locator('.badge-error, .badge-warn')).toHaveCount(0);
+  await expect(caseStage.locator('.scene3d-port-tag')).toHaveCount(0);
 
   const overviewText = (await caseStage.textContent()) ?? '';
   const forbiddenSnippets = [
@@ -119,6 +120,13 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
     const pins = Array.from(
       viewport.querySelectorAll<HTMLButtonElement>('.scene3d-pin'),
     );
+    const portTags = Array.from(
+      viewport.querySelectorAll<HTMLElement>('.scene3d-port-tag'),
+    );
+    if (viewport.classList.contains('scene3d-overview') && portTags.length > 0) {
+      errs.push(`[${zone}] Overview must have 0 .scene3d-port-tag elements`);
+    }
+
     const rects: { label: string; r: DOMRect }[] = [];
     for (const pin of pins) {
       const r = pin.getBoundingClientRect();
@@ -133,6 +141,25 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
       }
       rects.push({ label, r });
     }
+    for (const tag of portTags) {
+      const style = window.getComputedStyle(tag);
+      const label = tag.getAttribute('data-testid') || 'port-tag';
+      if (style.pointerEvents !== 'none') {
+        errs.push(`[${zone}] 3D port tag "${label}" must have pointer-events: none`);
+      }
+      const r = tag.getBoundingClientRect();
+      if (
+        r.width === 0 ||
+        r.height === 0 ||
+        r.left < vRect.left - 2 ||
+        r.right > vRect.right + 2 ||
+        r.top < vRect.top - 2 ||
+        r.bottom > vRect.bottom + 2
+      ) {
+        errs.push(`[${zone}] 3D port tag "${label}" escapes viewport bounds`);
+      }
+      rects.push({ label: `tag:${label}`, r });
+    }
     for (let i = 0; i < rects.length; i += 1) {
       for (let j = i + 1; j < rects.length; j += 1) {
         const a = rects[i];
@@ -141,7 +168,7 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
         const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
         if (ox > 2 && oy > 2) {
           errs.push(
-            `[${zone}] 3D pin overlap: "${a.label}" vs "${b.label}" (${ox.toFixed(1)}x${oy.toFixed(1)}px)`,
+            `[${zone}] 3D overlay overlap: "${a.label}" vs "${b.label}" (${ox.toFixed(1)}x${oy.toFixed(1)}px)`,
           );
         }
       }
@@ -726,6 +753,16 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
       await assertOverviewSpoilerFree(page);
       await openCaseNode(page, nodeTestId, zone);
       await assert3DSceneClean(page, `${zone} (${faultId})`);
+      if (zone === 'power_panel') {
+        await expect(page.getByTestId('case-tag-jfp1-pinout')).toContainText('PWR_SW');
+        await expect(page.getByTestId('svg-atx-24pin-plug')).toContainText('ATX_PWR1 24-pin');
+      } else if (zone === 'storage') {
+        await expect(page.getByTestId('svg-sata-power-drive-1')).toContainText('15-pin SATA Power');
+        await expect(page.getByTestId('svg-sata-data-drive-1')).toContainText('7-pin SATA Data');
+      } else if (zone === 'psu_io') {
+        await expect(page.getByTestId('case-tag-rear-io')).toContainText('Rear I/O');
+        await expect(page.getByTestId('case-tag-rear-usb')).toContainText('USB');
+      }
     }
 
     // 1. Power panel 3D direct click: EPS 8-pin toggles disconnected -> connected

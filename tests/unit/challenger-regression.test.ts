@@ -1,4 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import {
+  buildMonitorScene,
+  updateMonitorScreenTexture,
+} from '../../src/components/monitorBuilder';
+import {
+  MONITOR_CAMERA_FOV,
+  MONITOR_CAMERA_TARGET_Y,
+  MONITOR_HEAD_GEOMETRY,
+  MONITOR_STAND_GEOMETRY,
+  computeMonitorCameraDistance,
+} from '../../src/utils/monitor3d';
+import {
+  CASE_CAMERA_PRESETS,
+  DEFAULT_DEOVERLAP_MAX_ITERATIONS,
+  deoverlapHotspots,
+} from '../../src/utils/scene3dLayout';
 import {
   COOLERS,
   CPUS,
@@ -681,6 +698,207 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
       const allowedOobe = rigReducer(s, { type: 'TOGGLE_BOOTABLE_USB' });
       expect(allowedOobe.cables.bootableUsbConnected).toBe(false);
       expect(allowedOobe.lastNoticeRu).toBeNull();
+    });
+  });
+
+  describe('3D Monitor & Case Scene Gate 2 Challenger Probes', () => {
+    it('verifies buildMonitorScene headless Node mesh coordinates match MONITOR_HEAD_GEOMETRY/MONITOR_STAND_GEOMETRY, zero-spoiler LED, and rapid toggle stress', () => {
+      const state = createWorkingRigState();
+      const built = buildMonitorScene(state);
+      try {
+        built.root.updateMatrixWorld(true);
+        const turntableBox = new THREE.Box3().setFromObject(built.turntable);
+        expect(turntableBox.min.y).toBeCloseTo(MONITOR_STAND_GEOMETRY.deskY, 3);
+        expect(turntableBox.max.y).toBeGreaterThanOrEqual(MONITOR_HEAD_GEOMETRY.topY);
+        expect(built.screenMesh.position.z).toBeLessThan(MONITOR_HEAD_GEOMETRY.depth / 2);
+
+        // Zero-spoiler front LED during monitor_power_off in training mode
+        const offFaultRig = generateFaultRig({ faultId: 'monitor_power_off' });
+        built.updateDynamicState(offFaultRig);
+        expect(built.bezelLedMat.emissiveIntensity).toBe(0);
+
+        // Rapid 100-cycle dynamic state + screen mirror update stress
+        const ports: MonitorInput[] = ['VGA', 'HDMI', 'DisplayPort'];
+        for (let i = 0; i < 100; i += 1) {
+          const next: RigState = {
+            ...state,
+            monitor: {
+              powerOn: i % 2 === 0,
+              inputSource: ports[i % 3],
+            },
+            cables: {
+              ...state.cables,
+              monitorCable:
+                i % 4 === 0
+                  ? { target: 'none', port: null }
+                  : { target: i % 2 === 0 ? 'gpu' : 'mobo', port: ports[i % 3] },
+            },
+          };
+          updateMonitorScreenTexture(built, next);
+          built.updateDynamicState(next);
+        }
+      } finally {
+        built.dispose();
+      }
+    });
+
+    it('verifies BoxGeometry -X face UV orientation matches pcCaseBuilder rear-wall texture mapping', () => {
+      const box = new THREE.BoxGeometry(0.08, 4.56, 1.82);
+      try {
+        const pos = box.attributes.position;
+        const uv = box.attributes.uv;
+        const idx = box.index!;
+        const negXGroup = box.groups[1]; // materialIndex 1 (-X exterior face)
+        for (let i = negXGroup.start; i < negXGroup.start + negXGroup.count; i += 1) {
+          const vi = idx.getX(i);
+          expect(pos.getX(vi)).toBeCloseTo(-0.04, 5);
+          const expectedU = (pos.getZ(vi) + 0.91) / 1.82;
+          const expectedV = (pos.getY(vi) + 2.28) / 4.56;
+          expect(uv.getX(vi)).toBeCloseTo(expectedU, 5);
+          expect(uv.getY(vi)).toBeCloseTo(expectedV, 5);
+        }
+      } finally {
+        box.dispose();
+      }
+    });
+
+    it('separates all 5 rear Monitor3D pins/tags across desktop, laptop, and mobile at yaw 91°/135°/180°', () => {
+      const built = buildMonitorScene(createWorkingRigState());
+      try {
+        const viewports = [
+          { w: 720, h: 320 },
+          { w: 490, h: 290 },
+          { w: 368, h: 440 },
+        ];
+        for (const vp of viewports) {
+          for (const yaw of [91, 135, 180]) {
+            const dist = computeMonitorCameraDistance(vp.w / vp.h, MONITOR_CAMERA_FOV, true);
+            const cam = new THREE.PerspectiveCamera(MONITOR_CAMERA_FOV, vp.w / vp.h, 0.1, 50);
+            cam.position.set(0, MONITOR_CAMERA_TARGET_Y, dist);
+            cam.lookAt(0, MONITOR_CAMERA_TARGET_Y, 0);
+            cam.updateProjectionMatrix();
+            cam.updateMatrixWorld();
+
+            built.turntable.rotation.y = THREE.MathUtils.degToRad(yaw);
+            built.turntable.updateMatrixWorld(true);
+
+            const tmp = new THREE.Vector3();
+            const inputs = built.rearAnchors.map((a) => {
+              tmp.copy(a.localPos).applyMatrix4(built.turntable.matrixWorld).project(cam);
+              return {
+                id: a.id,
+                x: (tmp.x * 0.5 + 0.5) * vp.w,
+                y: (-tmp.y * 0.5 + 0.5) * vp.h,
+                width: a.interactive ? 160 : 120,
+                height: a.interactive ? 38 : 32,
+              };
+            });
+            const resolved = deoverlapHotspots(
+              inputs,
+              vp.w,
+              vp.h,
+              { top: 10, right: 10, bottom: 10, left: 10 },
+              8,
+              DEFAULT_DEOVERLAP_MAX_ITERATIONS,
+            );
+            const byId = new Map(resolved.map((r) => [r.id, r]));
+            for (let i = 0; i < inputs.length; i += 1) {
+              for (let j = i + 1; j < inputs.length; j += 1) {
+                const a = inputs[i];
+                const b = inputs[j];
+                const pa = byId.get(a.id)!;
+                const pb = byId.get(b.id)!;
+                const ox = (a.width + b.width) / 2 - Math.abs(pa.x - pb.x);
+                const oy = (a.height + b.height) / 2 - Math.abs(pa.y - pb.y);
+                expect(ox > 2 && oy > 2).toBe(false);
+              }
+            }
+          }
+        }
+      } finally {
+        built.dispose();
+      }
+    });
+
+    it('BUG-6: deoverlapHotspots separates 4 simultaneous SATA drives + M.2/SATA port tags in storage zone on laptop (490x380) and mobile (368x350)', () => {
+      const preset = CASE_CAMERA_PRESETS.storage;
+      // Exact local SATA drive positions from pcCaseBuilder.ts (bays 0..3)
+      const driveCenters = [0, 1, 2, 3].map((idx) => {
+        const bayY = 1.18 - idx * 0.66;
+        const driveH = idx >= 2 ? 0.22 : 0.16;
+        return new THREE.Vector3(1.62, bayY - 0.12 + driveH / 2, -0.05);
+      });
+      const driveQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -0.22, 0));
+      const driveScale = new THREE.Vector3(1, 1, 1);
+
+      const anchors: Array<{ id: string; worldPos: THREE.Vector3; width: number; height: number }> = [];
+      driveCenters.forEach((pos, idx) => {
+        const mat = new THREE.Matrix4().compose(pos, driveQuat, driveScale);
+        anchors.push({
+          id: `sata-data-drive-${idx + 1}`,
+          worldPos: new THREE.Vector3(-0.48 - 0.36, 0.16, 0.26).applyMatrix4(mat),
+          width: 117,
+          height: 36,
+        });
+        anchors.push({
+          id: `sata-power-drive-${idx + 1}`,
+          worldPos: new THREE.Vector3(-0.48 - 0.78, -0.1, -0.14).applyMatrix4(mat),
+          width: 128,
+          height: 36,
+        });
+      });
+      anchors.push(
+        { id: 'tag-m2-slot', worldPos: new THREE.Vector3(-0.02, -0.34, -0.54), width: 69, height: 32 },
+        { id: 'tag-sata-ports', worldPos: new THREE.Vector3(0.84, -0.24, -0.52), width: 81, height: 32 },
+      );
+
+      for (const vp of [
+        { name: 'laptop-490x380', w: 490, h: 380 },
+        { name: 'mobile-368x350', w: 368, h: 350 },
+      ]) {
+        const cam = new THREE.PerspectiveCamera(preset.fov, vp.w / vp.h, 0.1, 50);
+        cam.position.set(...preset.position);
+        cam.lookAt(...preset.target);
+        cam.updateProjectionMatrix();
+        cam.updateMatrixWorld();
+
+        const tmp = new THREE.Vector3();
+        const inputs = anchors.map((a) => {
+          tmp.copy(a.worldPos).project(cam);
+          return {
+            id: a.id,
+            x: (tmp.x * 0.5 + 0.5) * vp.w,
+            y: (-tmp.y * 0.5 + 0.5) * vp.h,
+            width: a.width,
+            height: a.height,
+          };
+        });
+
+        const resolved = deoverlapHotspots(
+          inputs,
+          vp.w,
+          vp.h,
+          { top: 44, right: 10, bottom: 10, left: 10 },
+          8,
+          DEFAULT_DEOVERLAP_MAX_ITERATIONS,
+        );
+        const byId = new Map(resolved.map((r) => [r.id, r]));
+        const overlaps: string[] = [];
+        for (let i = 0; i < inputs.length; i += 1) {
+          for (let j = i + 1; j < inputs.length; j += 1) {
+            const a = inputs[i];
+            const b = inputs[j];
+            const pa = byId.get(a.id)!;
+            const pb = byId.get(b.id)!;
+            const ox = (a.width + b.width) / 2 - Math.abs(pa.x - pb.x);
+            const oy = (a.height + b.height) / 2 - Math.abs(pa.y - pb.y);
+            if (ox > 2 && oy > 2) {
+              overlaps.push(`${a.id} vs ${b.id} (${ox.toFixed(1)}x${oy.toFixed(1)}px)`);
+            }
+          }
+        }
+        expect(overlaps, `Overlaps at ${vp.name}`).toEqual([]);
+      }
     });
   });
 });

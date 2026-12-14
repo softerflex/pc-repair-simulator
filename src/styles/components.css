@@ -958,6 +958,63 @@
   color: #d6cfc2;
 }
 
+.scene3d-pin.is-selected {
+  border-color: #d99626;
+  background: rgba(250, 242, 227, 0.96);
+}
+
+.scene3d-pin.is-plugged {
+  box-shadow: inset 3px 0 0 #22c55e, 0 2px 6px rgba(24, 27, 32, 0.12);
+}
+
+.monitor-3d-viewport .scene3d-pin {
+  max-width: 240px;
+}
+
+.scene3d-port-tag {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 4;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(30, 67, 50, 0.36);
+  background: rgba(242, 238, 229, 0.94);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: 0 1px 4px rgba(24, 27, 32, 0.12);
+  max-width: 220px;
+}
+
+.scene3d-port-tag strong {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent-pcb);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.scene3d-port-tag small {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: normal;
+  line-height: 1.2;
+  max-width: 100%;
+}
+
 .scene3d-fallback-note {
   position: absolute;
   bottom: 8px;
@@ -1069,7 +1126,7 @@
   overflow-wrap: anywhere;
 }
 
-/* ==================== COHESIVE EXTRUDED 3D MONITOR ==================== */
+/* ==================== THREE.JS WEBGL 3D MONITOR ==================== */
 .monitor-3d-stage {
   gap: 8px;
 }
@@ -1125,15 +1182,21 @@
   cursor: pointer;
 }
 
-.monitor-3d-viewport {
-  perspective: 1350px;
+.monitor-3d-drag-surface {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  background: radial-gradient(circle at 50% 35%, #f1ede4 0%, #ded7c8 100%);
-  border: 1px solid var(--border-strong);
+  gap: 8px;
+  min-width: 0;
+}
+
+.monitor-3d-viewport {
+  position: relative;
+  width: 100%;
+  height: 496px;
   border-radius: var(--radius-md);
-  padding: 14px 14px 10px;
+  border: 1px solid var(--border-strong);
+  background: radial-gradient(circle at 50% 35%, #f1ede4 0%, #ded7c8 100%);
+  overflow: hidden;
   touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
@@ -1141,127 +1204,98 @@
   min-width: 0;
 }
 
+.monitor-3d-viewport.is-rear {
+  height: 320px;
+}
+
 .monitor-3d-viewport:active {
   cursor: grabbing;
 }
 
-.monitor-desk-assembly {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  min-width: 0;
+.monitor-3d-viewport.cursor-pointer {
+  cursor: pointer;
+}
+
+.monitor-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.monitor-fallback-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .monitor-3d-body {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  transform-style: preserve-3d;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  transform-origin: center center;
-  min-width: 0;
-}
-
-.monitor-3d-body[data-dragging='true'] {
-  transition: none;
-}
-
-/* True 3D extruded monitor casing thickness edges (14px deep) */
-.monitor-3d-edge {
   position: absolute;
-  background: #242930;
+  inset: 0;
   pointer-events: none;
-  backface-visibility: visible;
-}
-
-.monitor-3d-edge-left {
-  top: 8px;
-  bottom: 8px;
-  left: 0;
-  width: 14px;
-  transform: translateX(-7px) rotateY(-90deg);
-  background: linear-gradient(180deg, #323842 0%, #232830 50%, #191d23 100%);
-}
-
-.monitor-3d-edge-right {
-  top: 8px;
-  bottom: 8px;
-  right: 0;
-  width: 14px;
-  transform: translateX(7px) rotateY(90deg);
-  background: linear-gradient(180deg, #323842 0%, #232830 50%, #191d23 100%);
-}
-
-.monitor-3d-edge-top {
-  left: 8px;
-  right: 8px;
-  top: 0;
-  height: 14px;
-  transform: translateY(-7px) rotateX(90deg);
-  background: #333943;
-}
-
-.monitor-3d-edge-bottom {
-  left: 8px;
-  right: 8px;
-  bottom: 0;
-  height: 14px;
-  transform: translateY(7px) rotateX(-90deg);
-  background: #171b21;
+  z-index: 3;
 }
 
 .monitor-3d-face {
-  grid-area: 1 / 1;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
 .monitor-3d-face-front {
-  transform: translateZ(7px);
+  position: absolute;
+  will-change: transform, opacity;
 }
 
-.monitor-3d-face.is-active {
+.monitor-3d-face-front.is-active {
   visibility: visible;
   pointer-events: auto;
 }
 
-.monitor-3d-face.is-inactive {
+.monitor-3d-face-front.is-inactive {
   visibility: hidden;
   pointer-events: none;
 }
 
-/* Front bezel & chin — exact cohesive height matching rear face */
+/* Front bezel & chin — fluidly matches projected 3D screen+chin quad */
 .monitor-front-shell {
-  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  min-width: 0;
 }
 
 .monitor-bezel {
-  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: #1e2228;
-  border-radius: 8px;
-  padding: 9px 9px 0;
-  border: 2px solid #353b45;
+  border-radius: 6px;
+  padding: 6px 6px 0;
+  border: 1px solid #353b45;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  min-height: 416px;
 }
 
 .monitor-screen {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
   background: #0b0e14;
   border-radius: 3px;
-  min-height: 358px;
   color: #f1f5f9;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   -webkit-user-select: text;
   user-select: text;
 }
@@ -1271,8 +1305,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 4px 7px;
+  padding: 3px 4px 4px;
   color: #a8b0bc;
+  flex-shrink: 0;
 }
 
 .monitor-chin-left,
@@ -1280,6 +1315,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .monitor-chin-brand {
@@ -1288,6 +1324,7 @@
   font-weight: 700;
   letter-spacing: 0.08em;
   color: #b8c0cc;
+  white-space: nowrap;
 }
 
 .monitor-chin-input {
@@ -1298,6 +1335,7 @@
   background: #13161b;
   border: 1px solid #343a44;
   color: #cbd5e1;
+  white-space: nowrap;
 }
 
 .monitor-chin-led {
@@ -1305,6 +1343,7 @@
   height: 7px;
   border-radius: 50%;
   background: #374151;
+  flex-shrink: 0;
 }
 
 .monitor-chin-led.is-active {
@@ -1341,165 +1380,89 @@
   color: #f3d08b;
 }
 
-/* Firmly attached physical aluminum monitor stand — ZERO gap */
-.monitor-3d-stand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  pointer-events: none;
-  margin-top: -1px;
-  position: relative;
-  z-index: 1;
-}
-
-.monitor-3d-collar {
-  width: 68px;
-  height: 7px;
-  background: #262b33;
-  border-radius: 0 0 4px 4px;
-  border: 1px solid #171a20;
-  border-top: none;
-}
-
-.monitor-3d-neck {
-  width: 42px;
-  height: 34px;
-  background: linear-gradient(90deg, #8e96a1 0%, #c8cdd4 45%, #848c97 100%);
-  border-left: 1px solid #6b727d;
-  border-right: 1px solid #6b727d;
-}
-
-.monitor-3d-base {
-  width: 192px;
-  height: 11px;
-  background: linear-gradient(180deg, #b8bec7 0%, #7d8590 100%);
-  border-radius: 4px 4px 2px 2px;
-  border: 1px solid #5a616b;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-
-.monitor-3d-shadow {
-  width: 224px;
-  height: 6px;
-  margin-top: -1px;
-  border-radius: 50%;
-  background: rgba(28, 31, 36, 0.16);
-  filter: blur(2px);
-}
-
 .monitor-3d-drag-hint {
-  margin: 7px 0 0;
+  margin: 0;
+  padding: 2px 6px;
   text-align: center;
   font-size: 11px;
   color: var(--text-muted);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-/* Rear Monitor Face (180°) — matches front 416px bezel height seamlessly */
+/* Compact Accessible Rear I/O & Cable Strip (<= 185px tall on desktop) */
 .monitor-3d-face-rear {
   background: #1e2228;
-  border: 2px solid #353b45;
-  border-radius: 8px;
-  padding: 10px;
+  border: 1px solid #353b45;
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
   color: #f1f5f9;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-height: 416px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.monitor-3d-face-rear.is-inactive {
+  display: none;
 }
 
 .monitor-rear-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.monitor-rear-title-group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  width: 100%;
 }
 
 .monitor-rear-heading {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
   color: #d7dde5;
 }
 
 .monitor-input-pill {
-  padding: 2px 7px;
+  padding: 1px 7px;
   border-radius: var(--radius-sm);
   border: 1px solid #444d59;
   background: #14181e;
-  font-size: 11px;
+  font-size: 10.5px;
   font-family: var(--font-mono);
   color: #dce3ec;
 }
 
-.monitor-rear-chassis {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
-  background: #171b21;
-  border: 1px solid #323944;
-  border-radius: 6px;
-  padding: 9px;
-  min-width: 0;
-}
-
-.monitor-rear-io-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(0, 0.88fr);
-  gap: 8px;
-}
-
-.monitor-rear-ports-section,
-.monitor-rear-power-section,
-.monitor-rear-cable-section {
-  background: #21262f;
-  border: 1px solid #363e4a;
-  border-radius: 5px;
-  padding: 8px;
+.monitor-rear-compact-grid {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
 
-.monitor-rear-section-title {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  color: #aeb7c4;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.monitor-rear-ports-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+.monitor-rear-inputs-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
 }
 
 .monitor-rear-port-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 6px;
   width: 100%;
   min-height: 40px;
-  padding: 5px 7px;
+  padding: 4px 8px;
   border-radius: 4px;
   border: 1px solid #414a57;
   background: #161a20;
   color: #f1f5f9;
   text-align: left;
   transition: border-color 0.12s ease, background 0.12s ease;
+  min-width: 0;
 }
 
 .monitor-rear-port-btn:hover {
@@ -1516,28 +1479,27 @@
   box-shadow: inset 3px 0 0 #22c55e;
 }
 
-.monitor-rear-port-svg {
-  width: 56px;
-  height: 30px;
-  flex-shrink: 0;
-}
-
 .monitor-rear-port-info {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  flex: 1 1 70px;
   min-width: 0;
 }
 
 .monitor-rear-port-info strong {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .monitor-rear-port-info small {
-  font-size: 10.5px;
+  font-size: 9.5px;
   color: #9aa3b2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .monitor-rear-port-badges {
@@ -1545,13 +1507,14 @@
   flex-wrap: wrap;
   gap: 3px;
   justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .monitor-port-tag {
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   font-weight: 700;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 3px;
   border: 1px solid;
 }
@@ -1569,19 +1532,18 @@
 }
 
 .monitor-rear-power-btn {
-  flex: 1 1 auto;
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 8px;
+  align-items: center;
+  gap: 7px;
   width: 100%;
-  min-height: 44px;
-  padding: 8px;
+  min-height: 40px;
+  padding: 4px 8px;
   border-radius: 4px;
   border: 1px solid #414a57;
   background: #161a20;
   color: #f1f5f9;
   text-align: left;
+  min-width: 0;
 }
 
 .monitor-rear-power-btn:hover {
@@ -1593,36 +1555,24 @@
   border-color: #2f965d;
 }
 
-.monitor-rear-power-visual {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-}
-
-.monitor-rear-iec-svg {
-  width: 112px;
-  height: 52px;
-  flex-shrink: 0;
-}
-
 .monitor-rocker-switch {
   display: inline-flex;
   flex-direction: column;
   border: 1px solid #64748b;
   border-radius: 3px;
   overflow: hidden;
-  width: 26px;
+  width: 22px;
+  flex-shrink: 0;
   background: #0d1014;
 }
 
 .monitor-rocker-half {
-  padding: 3px 0;
+  padding: 1px 0;
   text-align: center;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 700;
+  line-height: 1.15;
   color: #94a3b8;
   background: #1b2028;
 }
@@ -1640,23 +1590,54 @@
 .monitor-power-btn-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  min-width: 0;
 }
 
 .monitor-power-btn-text strong {
-  font-size: 11.5px;
+  font-size: 11px;
   color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .monitor-power-btn-text small {
-  font-size: 10.5px;
+  font-size: 9.5px;
   color: #9aa3b2;
+  white-space: nowrap;
 }
 
-.monitor-rear-cable-grid {
+.monitor-rear-cable-strip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 4px 8px;
+  align-items: end;
+  background: #171b21;
+  border: 1px solid #323944;
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+
+.monitor-rear-select-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+  min-width: 0;
+}
+
+.monitor-rear-select-field span {
+  white-space: nowrap;
+}
+
+.monitor-rear-select-field .select-control {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-primary);
+  background: #faf8f3;
 }
 
 .form-field {
@@ -1668,18 +1649,10 @@
   color: var(--text-secondary);
 }
 
-.monitor-rear-cable-section .form-field {
-  color: #cbd5e1;
-}
-
-.monitor-rear-cable-section .select-control {
-  color: var(--text-primary);
-  background: #faf8f3;
-}
-
 .monitor-rear-cable-summary {
+  grid-column: 1 / -1;
   margin: 0;
-  font-size: 11px;
+  font-size: 10.5px;
   color: #cbd5e1;
 }
 
@@ -1696,6 +1669,8 @@
 
 .monitor-phase {
   flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -1756,11 +1731,14 @@
 
 .monitor-post-screen {
   flex: 1 1 auto;
-  padding: 14px 16px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   font-family: var(--font-mono);
   background: #090d14;
 }
@@ -1868,7 +1846,10 @@
 /* Boot Menu */
 .monitor-bootmenu-screen {
   flex: 1 1 auto;
-  padding: 14px;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
   display: grid;
   place-items: center;
   background: #0f172a;
@@ -1932,6 +1913,8 @@
 /* ==================== CLASSIC UEFI BIOS SCREEN ==================== */
 .bios-root {
   flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   background: #0c1b33;
@@ -2001,10 +1984,10 @@
 }
 
 .bios-content {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 0;
   padding: 9px 11px;
   overflow-y: auto;
-  max-height: 295px;
 }
 
 .bios-section {
@@ -2128,6 +2111,8 @@
 /* ==================== OS INSTALLER & DESKTOP ==================== */
 .installer-root {
   flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
   background: #f6f4ef;
   color: #1c1f24;
   display: flex;
@@ -2165,10 +2150,10 @@
 }
 
 .installer-body {
-  padding: 11px 13px;
-  flex: 1 1 auto;
+  padding: 10px 12px;
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
-  max-height: 315px;
 }
 
 .installer-step-card {
@@ -2352,13 +2337,16 @@
 /* OS Desktop */
 .os-desktop-screen {
   flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
   background: #d8e2ec;
   color: #1c1f24;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px;
+  padding: 8px 10px;
 }
 
 .os-desktop-window {
@@ -3093,6 +3081,14 @@
   .scene3d-viewport.scene3d-closeup {
     height: 380px;
   }
+
+  .monitor-3d-viewport {
+    height: 430px;
+  }
+
+  .monitor-3d-viewport.is-rear {
+    height: 290px;
+  }
 }
 
 @media (max-width: 960px) {
@@ -3176,6 +3172,15 @@
     height: 350px;
   }
 
+  .monitor-3d-viewport,
+  .monitor-3d-viewport.is-rear {
+    height: 440px;
+  }
+
+  .monitor-rear-inputs-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .bios-grid,
   .progress-summary-bar {
     grid-template-columns: minmax(0, 1fr);
@@ -3208,8 +3213,26 @@
     padding: 4px 7px;
   }
 
+  .monitor-3d-viewport .scene3d-pin {
+    max-width: 168px;
+  }
+
   .scene3d-pin-text strong {
     font-size: 11px;
+  }
+
+  .scene3d-port-tag {
+    max-width: 164px;
+    padding: 2px 6px;
+    font-size: 9.5px;
+  }
+
+  .scene3d-port-tag strong {
+    font-size: 9.5px;
+  }
+
+  .scene3d-port-tag small {
+    font-size: 8.5px;
   }
 
   .scene3d-hud-chip {
@@ -3217,17 +3240,100 @@
     padding: 2px 6px;
   }
 
-  .monitor-3d-viewport {
-    padding: 10px 8px 8px;
+  .monitor-3d-viewport,
+  .monitor-3d-viewport.is-rear {
+    height: 440px;
+    padding: 0;
   }
 
-  .monitor-bezel,
-  .monitor-3d-face-rear {
-    min-height: 390px;
+  .monitor-bezel {
+    padding: 4px 4px 0;
+    min-height: 0;
   }
 
-  .monitor-rear-io-grid,
-  .monitor-rear-cable-grid,
+  .monitor-bezel-chin {
+    padding: 3px 3px 4px;
+    gap: 4px;
+  }
+
+  .monitor-chin-brand {
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+  }
+
+  .monitor-chin-input {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+
+  .monitor-chin-power-btn {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+
+  .monitor-post-screen {
+    padding: 8px 9px;
+    gap: 6px;
+  }
+
+  .bios-topbar {
+    padding: 5px 8px;
+    font-size: 10.5px;
+  }
+
+  .bios-tabs {
+    padding: 4px 6px 0;
+  }
+
+  .bios-tab-btn {
+    padding: 3px 7px;
+    font-size: 10.5px;
+  }
+
+  .bios-content {
+    padding: 6px 8px;
+  }
+
+  .installer-header {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .installer-header h3 {
+    font-size: 12px;
+  }
+
+  .installer-body {
+    padding: 7px 8px;
+  }
+
+  .os-desktop-screen {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .os-window-bar {
+    padding: 4px 7px;
+    font-size: 10.5px;
+  }
+
+  .os-window-body {
+    padding: 6px 8px;
+  }
+
+  .os-taskbar {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+
+  .monitor-screen .btn {
+    white-space: normal;
+    font-size: 11.5px;
+    padding: 4px 8px;
+  }
+
+  .monitor-rear-inputs-row,
+  .monitor-rear-cable-strip,
   .post-summary-grid,
   .os-sys-grid,
   .installer-oobe-grid {

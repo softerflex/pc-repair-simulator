@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — 3D WebGL-монитор и маркировка портов без спойлеров / Three.js WebGL 3D Monitor & Spoiler-Free Port Labeling
+
+### 🇷🇺 Русский
+- **Добавлено:**
+  - Полноценный 3D-монитор на Three.js WebGL (`Monitor3D`, `monitorBuilder`, `monitor3d.ts`), согласованный по освещению, материалам и верстаку с 3D-системным блоком: скульптурная рамка, крепление VESA 100×100, монолитная подставка с нулевым зазором, задний корпус с вентиляцией, объёмные 3D-порты `VGA`, `HDMI`, `DisplayPort`, `220V IEC C14`, подключённый/свободный кабель, наклонный тумблер `I / O` и резервный режим без WebGL без ошибок в консоли.
+  - Единый реестр физической маркировки разъёмов и портов (`portLabels.ts`) с шелкографией на 3D-геометрии и неперекрывающимися подписями (`pcCaseBuilder`, `CaseScene3D`, `CloseUpActionStrip`, `Monitor3D`) для материнской платы (`ATX_PWR1 24-pin`, `CPU_PWR1 8-pin`, `CPU_FAN 4-pin`, распиновка `JFP1 / F_PANEL`: `PWR_SW`, `RESET_SW`, `PWR_LED`, `HDD_LED`, слоты `DIMM`, `PCIe x16`, `M.2`, физические 3D-порты `SATA`), задней панели Rear I/O (`VGA`, `HDMI`, `DP`, `USB` клавиатуры/мыши/флешки), видеокарты (`PCIe 6+2 pin`, видеовыходы), накопителей (`7-pin SATA Data`, `15-pin SATA Power`), блока питания (`220V IEC C14`, тумблер `I / O`) и 3D-монитора.
+  - Расширенный набор проверок (152 unit-теста Vitest + 10 E2E-тестов Playwright в Chrome), подтверждающий рендер WebGL-монитора, отсутствие наложений подписей и корректную работу без WebGL.
+- **Изменено:**
+  - Плавный разворот 3D-монитора `0°–180°` и переключение ракурса «экран ↔ задняя панель» с сохранением живого интерактивного экрана во всех 9 режимах (POST, VGA BIOS, 4-вкладочный UEFI BIOS, Boot Menu, 5-шаговый установщик ОС/OOBE и рабочий стол ОС), а также прокручиваемого адаптивного макета на мобильных экранах (`390×844`).
+  - Сохранены все 17 сценариев неисправностей, диагностическая POST-карта, сессионный трекер прогресса (сброс при перезагрузке), спокойная эстетика мастерской и строгое правило нулевых спойлеров на общем 3D-плане в режиме обучения.
+- **Исправлено:**
+  - Улучшен алгоритм разведения 3D-меток (`deoverlapHotspots` в `scene3dLayout.ts`) для плотных конфигураций с 4 SATA-накопителями на `1024×768` и `390×844`.
+  - Добавлена предварительная проверка контекста WebGL в `CaseScene3D` и `Monitor3D`, исключающая ошибки консоли при отключённом WebGL.
+
+### 🇬🇧 English
+- **Added:**
+  - Full Three.js WebGL 3D monitor (`Monitor3D`, `monitorBuilder`, `monitor3d.ts`) cohesive in lighting, materials, and workbench depth with the 3D system unit: sculpted bezel, VESA 100×100 mount, zero-gap desk stand, louvered rear housing, 3D `VGA`, `HDMI`, `DisplayPort`, and `220V IEC C14` sockets, seated/dangling video and AC cables, tilting `I / O` rocker switch, and non-WebGL fallback with zero console errors.
+  - Unified physical port, header, and connector labeling (`portLabels.ts`, `pcCaseBuilder`, `CaseScene3D`, `CloseUpActionStrip`, `Monitor3D`) across Motherboard (`ATX_PWR1 24-pin`, `CPU_PWR1 8-pin`, `CPU_FAN 4-pin`, `JFP1 / F_PANEL` with `PWR_SW`/`RESET_SW`/`PWR_LED`/`HDD_LED`, `DIMM`, `PCIe x16`, `M.2`, and physical 3D `SATA` ports), Rear I/O (`VGA`, `HDMI`, `DP`, keyboard/mouse/bootable `USB`), GPU (`PCIe 6+2 pin`, video outputs), Storage (`7-pin SATA Data`, `15-pin SATA Power`), PSU (`220V IEC C14`, `I / O`), and 3D Monitor.
+  - Expanded test coverage (152 Vitest unit tests + 10 Playwright Chrome E2E specs) verifying WebGL 3D monitor rendering, zero label overlaps, and WebGL-disabled fallback behavior.
+- **Changed:**
+  - `0°–180°` 3D monitor rotation and front/rear quick toggle synchronized with a live interactive display across all 9 screen phases (POST, VGA BIOS, 4-tab UEFI BIOS, Boot Menu, 5-step OS Installer/OOBE, and OS Desktop) and scrollable compact mobile layout (`390×844`).
+  - Preserved all 17 fault scenarios, the diagnostic POST card, session-only progress tracker, calm workshop aesthetic, and strict zero-spoiler overview behavior in Training Mode.
+- **Fixed:**
+  - Improved the 3D label de-overlap solver (`deoverlapHotspots` in `scene3dLayout.ts`) to cleanly separate dense 4-SATA drive layouts on `1024×768` and `390×844`.
+  - Added pre-probing of WebGL contexts in `CaseScene3D` and `Monitor3D` for zero console errors when WebGL is unavailable.
+
+---
+
 ## [2026-12-14] — 3D-версия стенда, публикация на Vercel и перенос в GitHub / 3D Redesign, Vercel Production Deploy & Initial GitHub Publish
 
 ### 🇷🇺 Русский

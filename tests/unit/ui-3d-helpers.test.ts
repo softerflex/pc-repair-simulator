@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  GPUS,
+  MOTHERBOARDS,
   createEmptyRigState,
   createWorkingRigState,
   getGpuById,
@@ -20,15 +22,43 @@ import {
 } from '../../src/utils/case3d';
 import {
   CASE_CAMERA_PRESETS,
+  DEFAULT_DEOVERLAP_MAX_ITERATIONS,
   clampOrbitAngles,
   deoverlapHotspots,
 } from '../../src/utils/scene3dLayout';
 import {
+  MONITOR_CAMERA_FOV,
+  MONITOR_CAMERA_TARGET_Y,
+  MONITOR_HEAD_GEOMETRY,
+  MONITOR_PORT_DESCRIPTORS,
+  MONITOR_STAND_GEOMETRY,
   clampMonitorYaw,
+  computeMonitorCameraDistance,
+  computeMonitorOverlayPerspectivePx,
+  computeMonitorOverlayRect,
+  getMonitorFaceMetrics,
   isMonitorRearVisible,
   resolveMonitorCableSelection,
   snapMonitorYaw,
 } from '../../src/utils/monitor3d';
+import {
+  GPU_PORT_LABELS,
+  MONITOR_PORT_LABELS,
+  MOTHERBOARD_PORT_LABELS,
+  PSU_PORT_LABELS,
+  R2_PORT_LABEL_INVENTORY,
+  REAR_IO_PORT_LABELS,
+  STORAGE_PORT_LABELS,
+  formatVideoPortLabel,
+  getDimmSlotNames,
+  getGpuVideoOutputLabels,
+  getGpuVideoOutputsSummary,
+  getJfp1PinoutLegend,
+  getMonitorRearLabels,
+  getRearIoPortSummary,
+  getSataPortNames,
+  getStorageDrivePinLabels,
+} from '../../src/utils/portLabels';
 
 function deterministicRng(seed = 0.37): () => number {
   let state = seed;
@@ -479,6 +509,449 @@ describe('scene3dLayout helpers', () => {
         const oy =
           (crowded[i].height + crowded[j].height) / 2 - Math.abs(a.y - b.y);
         expect(ox > 1 && oy > 1).toBe(false);
+      }
+    }
+  });
+
+  it('converges on densely crowded pin + port-tag inputs within the 48-iteration cap with zero overlap and full containment', () => {
+    expect(DEFAULT_DEOVERLAP_MAX_ITERATIONS).toBe(48);
+
+    // Simulate a crowded close-up zone (e.g., 10 pins + passive port tags clustered tightly)
+    const denseCluster = [
+      { id: 'pin-1', x: 220, y: 210, width: 148, height: 34 },
+      { id: 'pin-2', x: 222, y: 212, width: 148, height: 34 },
+      { id: 'pin-3', x: 224, y: 214, width: 148, height: 34 },
+      { id: 'pin-4', x: 226, y: 216, width: 148, height: 34 },
+      { id: 'pin-5', x: 218, y: 218, width: 148, height: 34 },
+      { id: 'pin-6', x: 225, y: 220, width: 148, height: 34 },
+      { id: 'tag-1', x: 220, y: 215, width: 164, height: 24 },
+      { id: 'tag-2', x: 223, y: 217, width: 164, height: 24 },
+      { id: 'tag-3', x: 221, y: 213, width: 132, height: 24 },
+      { id: 'tag-4', x: 219, y: 211, width: 132, height: 24 },
+    ];
+
+    const viewportW = 540;
+    const viewportH = 496;
+    const pad = { top: 44, right: 10, bottom: 10, left: 10 };
+    const gap = 6;
+
+    const firstRun = deoverlapHotspots(denseCluster, viewportW, viewportH, pad, gap);
+    const secondRun = deoverlapHotspots(denseCluster, viewportW, viewportH, pad, gap);
+    expect(firstRun).toEqual(secondRun);
+    expect(firstRun).toHaveLength(denseCluster.length);
+
+    const byId = new Map(firstRun.map((pos) => [pos.id, pos]));
+    for (const item of denseCluster) {
+      const pos = byId.get(item.id)!;
+      expect(pos.x - item.width / 2).toBeGreaterThanOrEqual(pad.left - 1);
+      expect(pos.x + item.width / 2).toBeLessThanOrEqual(viewportW - pad.right + 1);
+      expect(pos.y - item.height / 2).toBeGreaterThanOrEqual(pad.top - 1);
+      expect(pos.y + item.height / 2).toBeLessThanOrEqual(viewportH - pad.bottom + 1);
+    }
+
+    for (let i = 0; i < denseCluster.length; i += 1) {
+      for (let j = i + 1; j < denseCluster.length; j += 1) {
+        const a = denseCluster[i];
+        const b = denseCluster[j];
+        const posA = byId.get(a.id)!;
+        const posB = byId.get(b.id)!;
+        const overlapX = (a.width + b.width) / 2 - Math.abs(posA.x - posB.x);
+        const overlapY = (a.height + b.height) / 2 - Math.abs(posA.y - posB.y);
+        expect(overlapX > 1 && overlapY > 1).toBe(false);
+      }
+    }
+  });
+});
+
+describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)', () => {
+  it('enforces zero-gap vertical attachment across head, collar, neck, base, and desk plane', () => {
+    const head = MONITOR_HEAD_GEOMETRY;
+    const stand = MONITOR_STAND_GEOMETRY;
+
+    // Zero-gap attachment invariants from SPEC.md
+    expect(stand.collarTopY).toBeGreaterThanOrEqual(head.bottomY - 0.01);
+    expect(stand.neckTopY).toBeGreaterThanOrEqual(stand.collarBottomY - 0.01);
+    expect(stand.baseTopY).toBeGreaterThanOrEqual(stand.neckBottomY - 0.01);
+    expect(stand.baseBottomY).toBe(stand.deskY);
+
+    // Internal bounding consistency of head and stand segments
+    expect(head.topY - head.bottomY).toBeCloseTo(head.height, 6);
+    expect((head.topY + head.bottomY) / 2).toBeCloseTo(head.centerY, 6);
+    expect(head.screenCenterY + head.screenHeight / 2).toBeLessThanOrEqual(head.topY);
+    expect(head.chinCenterY - head.chinHeight / 2).toBeGreaterThanOrEqual(head.bottomY);
+
+    expect(stand.collarTopY - stand.collarBottomY).toBeCloseTo(stand.collarHeight, 6);
+    expect(stand.neckTopY - stand.neckBottomY).toBeCloseTo(stand.neckHeight, 6);
+    expect(stand.baseTopY - stand.baseBottomY).toBeCloseTo(stand.baseHeight, 6);
+    expect(MONITOR_CAMERA_TARGET_Y).toBeCloseTo((head.topY + stand.deskY) / 2, 6);
+  });
+
+  it.each([
+    { label: 'desktop 16:9 front', aspect: 16 / 9, fov: 36, rear: false },
+    { label: 'desktop 16:9 rear', aspect: 16 / 9, fov: 36, rear: true },
+    { label: 'desktop stage 720x496 front', aspect: 720 / 496, fov: 36, rear: false },
+    { label: 'desktop stage 720x320 rear', aspect: 720 / 320, fov: 36, rear: true },
+    { label: 'tablet 4:3 front', aspect: 4 / 3, fov: 36, rear: false },
+    { label: 'tablet 4:3 rear', aspect: 4 / 3, fov: 36, rear: true },
+    { label: 'mobile 390x440 front', aspect: 390 / 440, fov: 36, rear: false },
+    { label: 'mobile 390x440 rear', aspect: 390 / 440, fov: 36, rear: true },
+    { label: 'ultra-narrow clamped front', aspect: 0.4, fov: 36, rear: false },
+  ])(
+    'computeMonitorCameraDistance produces finite positive distance for $label',
+    ({ aspect, fov, rear }) => {
+      const dist = computeMonitorCameraDistance(aspect, fov, rear);
+      expect(Number.isFinite(dist)).toBe(true);
+      expect(dist).toBeGreaterThan(MONITOR_HEAD_GEOMETRY.width);
+
+      // Rear view requires at least as much framing clearance as front view
+      const frontDist = computeMonitorCameraDistance(aspect, fov, false);
+      if (rear) {
+        expect(dist).toBeGreaterThanOrEqual(frontDist);
+      }
+    },
+  );
+
+  it('handles camera distance edge cases and clamps ultra-narrow aspect at 0.55', () => {
+    expect(computeMonitorCameraDistance(0.3, 36, false)).toBeCloseTo(
+      computeMonitorCameraDistance(0.55, 36, false),
+      6,
+    );
+    expect(computeMonitorCameraDistance(Number.NaN, Number.NaN, false)).toBeCloseTo(
+      computeMonitorCameraDistance(1, MONITOR_CAMERA_FOV, false),
+      6,
+    );
+    expect(computeMonitorCameraDistance(1.4, 36, false)).toBeLessThan(
+      computeMonitorCameraDistance(0.6, 36, false),
+    );
+  });
+
+  it('computes perspective px proportional to viewport height and handles invalid inputs', () => {
+    const p496 = computeMonitorOverlayPerspectivePx(496, 36);
+    const p248 = computeMonitorOverlayPerspectivePx(248, 36);
+    expect(p496).toBeCloseTo(248 / Math.tan((18 * Math.PI) / 180), 6);
+    expect(p496 / p248).toBeCloseTo(2, 6);
+
+    const fallback = computeMonitorOverlayPerspectivePx(-10, 200);
+    expect(fallback).toBeCloseTo(
+      computeMonitorOverlayPerspectivePx(1, MONITOR_CAMERA_FOV),
+      6,
+    );
+  });
+
+  describe('computeMonitorOverlayRect across viewports and front/rear yaw poses', () => {
+    const viewports = [
+      { name: 'desktop', width: 720, height: 496 },
+      { name: 'tablet', width: 520, height: 430 },
+      { name: 'mobile', width: 370, height: 440 },
+    ] as const;
+
+    it.each(viewports)(
+      'fits front overlay inside $name viewport ($width x $height) at 0° and tracks 45°/78°/90°/180° poses',
+      ({ width, height }) => {
+        const frontDist = computeMonitorCameraDistance(
+          width / height,
+          MONITOR_CAMERA_FOV,
+          false,
+        );
+        const frontRect = computeMonitorOverlayRect({
+          viewportWidth: width,
+          viewportHeight: height,
+          cameraDistance: frontDist,
+          yawDeg: 0,
+        });
+
+        expect(frontRect.visible).toBe(true);
+        expect(frontRect.opacity).toBe(1);
+        expect(frontRect.transform).toBe('none');
+        expect(frontRect.left).toBeGreaterThanOrEqual(0);
+        expect(frontRect.top).toBeGreaterThanOrEqual(0);
+        expect(frontRect.left + frontRect.width).toBeLessThanOrEqual(width);
+        expect(frontRect.top + frontRect.height).toBeLessThanOrEqual(height);
+        expect(frontRect.width / frontRect.height).toBeCloseTo(
+          MONITOR_HEAD_GEOMETRY.overlayWidth / MONITOR_HEAD_GEOMETRY.overlayHeight,
+          4,
+        );
+
+        const yaw45 = computeMonitorOverlayRect({
+          viewportWidth: width,
+          viewportHeight: height,
+          cameraDistance: frontDist,
+          yawDeg: 45,
+        });
+        expect(yaw45.visible).toBe(true);
+        expect(yaw45.opacity).toBe(1);
+        expect(yaw45.transform).toBe(
+          `perspective(${yaw45.perspPx.toFixed(2)}px) rotateY(45deg)`,
+        );
+
+        const yaw78 = computeMonitorOverlayRect({
+          viewportWidth: width,
+          viewportHeight: height,
+          cameraDistance: frontDist,
+          yawDeg: 78,
+        });
+        expect(yaw78.visible).toBe(true);
+        expect(yaw78.opacity).toBeGreaterThan(0);
+        expect(yaw78.opacity).toBeLessThan(1);
+
+        const yaw86 = computeMonitorOverlayRect({
+          viewportWidth: width,
+          viewportHeight: height,
+          cameraDistance: frontDist,
+          yawDeg: 86,
+        });
+        expect(yaw86.visible).toBe(true);
+        expect(yaw86.opacity).toBe(0);
+
+        const rearDist = computeMonitorCameraDistance(
+          width / height,
+          MONITOR_CAMERA_FOV,
+          true,
+        );
+        for (const rearYaw of [91, 135, 180]) {
+          const rearRect = computeMonitorOverlayRect({
+            viewportWidth: width,
+            viewportHeight: height,
+            cameraDistance: rearDist,
+            yawDeg: rearYaw,
+          });
+          expect(rearRect.visible).toBe(false);
+          expect(rearRect.opacity).toBe(0);
+        }
+      },
+    );
+
+    it('falls back safely when cameraDistance is <= head depth or non-finite', () => {
+      const rect = computeMonitorOverlayRect({
+        viewportWidth: 600,
+        viewportHeight: 400,
+        cameraDistance: 0.05,
+        yawDeg: 0,
+      });
+      expect(Number.isFinite(rect.width)).toBe(true);
+      expect(rect.width).toBeGreaterThan(0);
+      expect(rect.width).toBeLessThanOrEqual(600);
+      expect(getMonitorFaceMetrics(90).face).toBe('front');
+      expect(getMonitorFaceMetrics(90.1).face).toBe('rear');
+    });
+  });
+
+  it('exposes complete MONITOR_PORT_DESCRIPTORS for VGA, HDMI, DisplayPort, 220V IEC C14, and I / O power switch', () => {
+    expect(MONITOR_PORT_DESCRIPTORS).toHaveLength(5);
+    expect(getMonitorRearLabels()).toBe(MONITOR_PORT_DESCRIPTORS);
+
+    const byId = new Map(MONITOR_PORT_DESCRIPTORS.map((d) => [d.id, d]));
+    expect(byId.size).toBe(5);
+    expect(new Set(MONITOR_PORT_DESCRIPTORS.map((d) => d.pinTestId)).size).toBe(5);
+
+    expect(byId.get('VGA')).toMatchObject({
+      kind: 'video',
+      silkscreen: 'VGA',
+      pinTestId: 'monitor-3d-pin-VGA',
+      rearButtonTestId: 'monitor-rear-input-VGA',
+    });
+    expect(byId.get('HDMI')).toMatchObject({
+      kind: 'video',
+      silkscreen: 'HDMI',
+      pinTestId: 'monitor-3d-pin-HDMI',
+      rearButtonTestId: 'monitor-rear-input-HDMI',
+    });
+    expect(byId.get('DisplayPort')).toMatchObject({
+      kind: 'video',
+      shortLabel: 'DP',
+      silkscreen: 'DisplayPort',
+      pinTestId: 'monitor-3d-pin-DisplayPort',
+      rearButtonTestId: 'monitor-rear-input-DisplayPort',
+    });
+    expect(byId.get('iec_c14')).toMatchObject({
+      kind: 'power_inlet',
+      label: '220V IEC C14',
+      silkscreen: '220V IEC C14',
+      pinTestId: 'monitor-3d-tag-iec-c14',
+    });
+    expect(byId.get('power_switch')).toMatchObject({
+      kind: 'power_switch',
+      shortLabel: 'I / O',
+      silkscreen: 'I / O',
+      pinTestId: 'monitor-3d-pin-power',
+      rearButtonTestId: 'monitor-rear-power-btn',
+      frontButtonTestId: 'monitor-bezel-power-btn',
+    });
+  });
+});
+
+describe('portLabels R2 inventory, pure helpers & zero-spoiler invariants (M1)', () => {
+  it('covers the full R2 physical label inventory across all 6 hardware areas with unique IDs', () => {
+    expect(new Set(R2_PORT_LABEL_INVENTORY.map((entry) => entry.id)).size).toBe(
+      R2_PORT_LABEL_INVENTORY.length,
+    );
+
+    const areas = new Set(R2_PORT_LABEL_INVENTORY.map((entry) => entry.area));
+    expect(areas).toEqual(
+      new Set(['motherboard', 'rear_io', 'gpu', 'storage', 'psu', 'monitor']),
+    );
+
+    // Motherboard
+    expect(MOTHERBOARD_PORT_LABELS.atx24Pin.label).toBe('ATX_PWR1 24-pin');
+    expect(MOTHERBOARD_PORT_LABELS.cpuPwr8Pin.label).toBe('CPU_PWR1 8-pin');
+    expect(MOTHERBOARD_PORT_LABELS.cpuFan4Pin.label).toBe('CPU_FAN 4-pin');
+    expect(MOTHERBOARD_PORT_LABELS.jfp1.label).toBe('JFP1 / F_PANEL');
+    expect(MOTHERBOARD_PORT_LABELS.jfp1.pinout).toEqual([
+      'PWR_SW',
+      'RESET_SW',
+      'PWR_LED',
+      'HDD_LED',
+    ]);
+    expect(MOTHERBOARD_PORT_LABELS.dimm.silkscreen).toBe('DIMM');
+    expect(MOTHERBOARD_PORT_LABELS.pcieX16.silkscreen).toBe('PCIe x16');
+    expect(MOTHERBOARD_PORT_LABELS.m2.silkscreen).toBe('M.2');
+    expect(MOTHERBOARD_PORT_LABELS.sata.silkscreen).toBe('SATA');
+
+    // Rear I/O
+    expect(REAR_IO_PORT_LABELS.videoHeader.pinout).toEqual(['VGA', 'HDMI', 'DP']);
+    expect(REAR_IO_PORT_LABELS.usbKeyboard.silkscreen).toBe('USB Клав.');
+    expect(REAR_IO_PORT_LABELS.usbMouse.silkscreen).toBe('USB Мышь');
+    expect(REAR_IO_PORT_LABELS.usbFlash.silkscreen).toBe('USB Флешка');
+
+    // GPU
+    expect(GPU_PORT_LABELS.pcie6Plus2.label).toBe('PCIe 6+2 pin');
+    expect(GPU_PORT_LABELS.pcieX16Seat.silkscreen).toBe('PCIe x16');
+    expect(GPU_PORT_LABELS.videoOutputs.pinout).toEqual(['VGA', 'HDMI', 'DP', 'DVI-D']);
+
+    // Storage
+    expect(STORAGE_PORT_LABELS.sataData.label).toBe('7-pin SATA Data');
+    expect(STORAGE_PORT_LABELS.sataPower.label).toBe('15-pin SATA Power');
+
+    // PSU
+    expect(PSU_PORT_LABELS.iecC14.label).toBe('220V IEC C14');
+    expect(PSU_PORT_LABELS.rockerSwitch.silkscreen).toBe('I / O');
+    expect(PSU_PORT_LABELS.rockerSwitch.pinout).toEqual(['I', 'O']);
+
+    // Monitor
+    expect(MONITOR_PORT_LABELS.vga.silkscreen).toBe('VGA');
+    expect(MONITOR_PORT_LABELS.hdmi.silkscreen).toBe('HDMI');
+    expect(MONITOR_PORT_LABELS.displayPort.silkscreen).toBe('DisplayPort');
+    expect(MONITOR_PORT_LABELS.iecC14.silkscreen).toBe('220V IEC C14');
+    expect(MONITOR_PORT_LABELS.rearPowerSwitch.silkscreen).toBe('I / O');
+    expect(MONITOR_PORT_LABELS.frontPowerButton.silkscreen).toBe('⏻');
+  });
+
+  it('formats video ports, DIMM slot names, SATA port names, and JFP1 legend accurately', () => {
+    expect(formatVideoPortLabel('DisplayPort')).toBe('DP');
+    expect(formatVideoPortLabel('DisplayPort', false)).toBe('DisplayPort');
+    expect(formatVideoPortLabel('VGA')).toBe('VGA');
+    expect(formatVideoPortLabel('HDMI')).toBe('HDMI');
+    expect(formatVideoPortLabel('DVI-D')).toBe('DVI-D');
+
+    expect(getDimmSlotNames(2)).toEqual(['DIMM_A1', 'DIMM_B1']);
+    expect(getDimmSlotNames(4)).toEqual(['DIMM_A1', 'DIMM_A2', 'DIMM_B1', 'DIMM_B2']);
+
+    expect(getSataPortNames()).toEqual(['SATA1', 'SATA2', 'SATA3', 'SATA4']);
+    expect(getSataPortNames(2)).toEqual(['SATA1', 'SATA2']);
+    expect(getSataPortNames(0)).toEqual(['SATA1']);
+    expect(getSataPortNames(12)).toEqual([
+      'SATA1',
+      'SATA2',
+      'SATA3',
+      'SATA4',
+      'SATA5',
+      'SATA6',
+      'SATA7',
+      'SATA8',
+    ]);
+    expect(getSataPortNames(Number.NaN)).toEqual(['SATA1', 'SATA2', 'SATA3', 'SATA4']);
+
+    expect(getJfp1PinoutLegend()).toEqual({
+      title: 'JFP1 / F_PANEL',
+      pins: ['PWR_SW', 'RESET_SW', 'PWR_LED', 'HDD_LED'],
+      summary: 'PWR_SW · RESET_SW · PWR_LED · HDD_LED',
+    });
+  });
+
+  it('computes Rear I/O, GPU video output, and Storage pin labels across real catalog specs', () => {
+    const mbVgaDvi = getMotherboardById('mb-asus-h81m-k')!;
+    expect(getRearIoPortSummary(mbVgaDvi)).toEqual({
+      videoLabels: ['VGA', 'DVI-D'],
+      videoText: 'Rear I/O: VGA · DVI-D',
+      usbLabels: ['USB Клав.', 'USB Мышь', 'USB Флешка'],
+      usbText: 'USB: Клав. · Мышь · Флешка',
+      summaryText: 'Rear I/O: VGA · DVI-D · USB: Клав. · Мышь · Флешка',
+    });
+
+    const mbHdmiDp = getMotherboardById('mb-msi-b550-a-pro')!;
+    expect(getRearIoPortSummary(mbHdmiDp).videoLabels).toEqual(['HDMI', 'DP']);
+
+    const mbNoVideo = getMotherboardById('mb-gb-970a-ds3p')!;
+    expect(getRearIoPortSummary(mbNoVideo).videoText).toBe('Rear I/O: нет видео');
+    expect(getRearIoPortSummary(null).videoText).toBe('Rear I/O: нет видео');
+
+    const gpuHdmiDp = getGpuById('gpu-rx-6400')!;
+    expect(getGpuVideoOutputLabels(gpuHdmiDp)).toEqual(['HDMI', 'DP']);
+    expect(getGpuVideoOutputLabels(gpuHdmiDp, { compact: false })).toEqual([
+      'HDMI',
+      'DisplayPort',
+    ]);
+    expect(getGpuVideoOutputsSummary(gpuHdmiDp)).toBe('Видеовыходы GPU: HDMI · DP');
+    expect(getGpuVideoOutputLabels(null)).toEqual([]);
+    expect(getGpuVideoOutputsSummary(null)).toBe('Видеовыходы GPU: нет');
+
+    expect(getStorageDrivePinLabels('SATA1')).toEqual({
+      dataLabel: 'SATA1 · Data',
+      dataSublabel: '7-pin SATA Data',
+      dataAriaLabel:
+        'Кабель 7-pin SATA Data для SATA1 — нажмите для подключения или снятия',
+      powerLabel: 'SATA1 · Power',
+      powerSublabel: '15-pin SATA Power',
+      powerAriaLabel:
+        'Кабель 15-pin SATA Power для SATA1 — нажмите для подключения или снятия',
+    });
+  });
+
+  it('maintains strict zero-spoiler invariants across all port labels and catalog summaries', () => {
+    const FORBIDDEN_SPOILER_PATTERNS = [
+      /неисправ/i,
+      /ошибк/i,
+      /полом/i,
+      /отключ/i,
+      /не защёлкнут/i,
+      /перекос/i,
+      /подсказ/i,
+      /заменит/i,
+      /\bfault\b/i,
+      /\berror\b/i,
+      /\bbroken\b/i,
+      /\bunseated\b/i,
+      /\bspoiler\b/i,
+      /\bmissing\b/i,
+    ];
+
+    const textsToCheck: string[] = [];
+    for (const entry of R2_PORT_LABEL_INVENTORY) {
+      textsToCheck.push(entry.label, entry.silkscreen);
+      if (entry.sublabel) textsToCheck.push(entry.sublabel);
+      if (entry.pinout) textsToCheck.push(...entry.pinout);
+    }
+    for (const desc of MONITOR_PORT_DESCRIPTORS) {
+      textsToCheck.push(desc.label, desc.shortLabel, desc.specLabel, desc.silkscreen);
+    }
+    for (const mb of MOTHERBOARDS) {
+      const rear = getRearIoPortSummary(mb);
+      textsToCheck.push(rear.videoText, rear.usbText, rear.summaryText);
+    }
+    for (const gpu of GPUS) {
+      textsToCheck.push(getGpuVideoOutputsSummary(gpu));
+    }
+    const sata1 = getStorageDrivePinLabels('SATA1');
+    textsToCheck.push(
+      sata1.dataLabel,
+      sata1.dataSublabel,
+      sata1.powerLabel,
+      sata1.powerSublabel,
+    );
+
+    for (const text of textsToCheck) {
+      for (const pattern of FORBIDDEN_SPOILER_PATTERNS) {
+        expect(text).not.toMatch(pattern);
       }
     }
   });

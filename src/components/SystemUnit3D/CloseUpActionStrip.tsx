@@ -16,6 +16,11 @@ import {
 import type { MonitorInput } from '../../types/hardware';
 import type { RigState } from '../../types/rig';
 import { resolveMonitorCableSelection } from '../../utils/monitor3d';
+import {
+  formatVideoPortLabel,
+  getDimmSlotNames,
+  getGpuVideoOutputsSummary,
+} from '../../utils/portLabels';
 
 interface CloseUpActionStripProps {
   state: RigState;
@@ -40,10 +45,7 @@ export function CloseUpActionStrip({
 
   if (zone === 'cpu_ram') {
     const slotCount = mb?.memorySlots ?? 4;
-    const slotNames =
-      slotCount === 2
-        ? ['DIMM_A1', 'DIMM_B1']
-        : ['DIMM_A1', 'DIMM_A2', 'DIMM_B1', 'DIMM_B2'];
+    const slotNames = getDimmSlotNames(slotCount);
 
     return (
       <div className="closeup-strip zone-view" data-testid="closeup-strip-cpu_ram">
@@ -141,7 +143,7 @@ export function CloseUpActionStrip({
             onClick={() => dispatch({ type: 'TOGGLE_ATX_24PIN' })}
           >
             {isTraining
-              ? 'ATX 24-pin'
+              ? 'ATX_PWR1 24-pin'
               : cables.atx24Pin
                 ? 'Откл. ATX 24-pin'
                 : 'Подкл. ATX 24-pin'}
@@ -153,7 +155,7 @@ export function CloseUpActionStrip({
             onClick={() => dispatch({ type: 'TOGGLE_EPS_CPU' })}
           >
             {isTraining
-              ? 'CPU_PWR (4+4 EPS)'
+              ? 'CPU_PWR1 8-pin (4+4 EPS)'
               : cables.epsCpuPower
                 ? 'Откл. CPU_PWR'
                 : 'Подкл. CPU_PWR'}
@@ -165,7 +167,7 @@ export function CloseUpActionStrip({
             onClick={() => dispatch({ type: 'TOGGLE_FPANEL_POWER_SW' })}
           >
             {isTraining
-              ? 'F_PANEL PWR_SW (пины 6–8)'
+              ? 'JFP1 / F_PANEL PWR_SW (пины 6–8)'
               : cables.frontPanelPowerSw
                 ? 'Откл. PWR_SW'
                 : 'Подкл. PWR_SW'}
@@ -185,7 +187,7 @@ export function CloseUpActionStrip({
           {gpu ? (
             <span>
               <strong>{gpu.name}</strong> · {gpu.vramGb} ГБ {gpu.vramType} ·{' '}
-              {gpu.videoOutputs.join('/')}
+              {getGpuVideoOutputsSummary(gpu)}
             </span>
           ) : (
             <span>
@@ -448,12 +450,20 @@ export function CloseUpActionStrip({
             <option value="mobo">
               Плата (
               {mb && mb.onboardVideoOutputs.length > 0
-                ? mb.onboardVideoOutputs.join('/')
+                ? mb.onboardVideoOutputs
+                    .map((port) => formatVideoPortLabel(port, true))
+                    .join('/')
                 : 'нет'}
               )
             </option>
             <option value="gpu" disabled={!gpu}>
-              Видеокарта ({gpu ? gpu.videoOutputs.join('/') : 'нет'})
+              Видеокарта (
+              {gpu
+                ? gpu.videoOutputs
+                    .map((port) => formatVideoPortLabel(port, true))
+                    .join('/')
+                : 'нет'}
+              )
             </option>
           </select>
         </label>
@@ -498,7 +508,7 @@ export function CloseUpActionStrip({
 
         {psu && (
           <span className="closeup-strip-note">
-            БП: {psu.wattage} Вт
+            БП: {psu.wattage} Вт · 220V IEC C14
           </span>
         )}
       </div>
