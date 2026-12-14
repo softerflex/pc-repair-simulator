@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
+import {
+  playFaultResolvedSound,
+  playPowerSafetyErrorSound,
+} from '../../src/utils/postAudio';
 import {
   GPUS,
   MOTHERBOARDS,
@@ -1271,6 +1275,75 @@ describe('portLabels R2 inventory, pure helpers & zero-spoiler invariants (M1)',
       for (const pattern of FORBIDDEN_SPOILER_PATTERNS) {
         expect(text).not.toMatch(pattern);
       }
+    }
+  });
+});
+
+describe('Web Audio feedback cues (victory chime & power-safety error buzz)', () => {
+  it('plays ascending 3-tone victory chime and descending 2-tone safety error buzz safely', () => {
+    const played: Array<{ type: string; freq: number }> = [];
+    class FakeAudioContext {
+      currentTime = 1.0;
+      state: AudioContextState = 'running';
+      destination = {};
+      resume = vi.fn().mockResolvedValue(undefined);
+      createOscillator() {
+        const osc = {
+          type: 'sine',
+          frequency: {
+            setValueAtTime: (freq: number) => {
+              played.push({ type: osc.type, freq });
+            },
+          },
+          connect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        };
+        return osc;
+      }
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+        };
+      }
+    }
+
+    const prevWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      writable: true,
+      value: { AudioContext: FakeAudioContext },
+    });
+
+    try {
+      // Disabled calls must be silent no-ops
+      playFaultResolvedSound(false);
+      playPowerSafetyErrorSound(false);
+      expect(played).toHaveLength(0);
+
+      // Victory chime: 3 ascending warm triangle notes
+      playFaultResolvedSound(true);
+      expect(played).toHaveLength(3);
+      expect(played.map((p) => p.type)).toEqual(['triangle', 'triangle', 'triangle']);
+      expect(played[0]!.freq).toBeLessThan(played[1]!.freq);
+      expect(played[1]!.freq).toBeLessThan(played[2]!.freq);
+
+      // Power-safety warning: 2 distinct descending error tones
+      played.length = 0;
+      playPowerSafetyErrorSound(true);
+      expect(played).toHaveLength(2);
+      expect(played.map((p) => p.type)).toEqual(['sawtooth', 'sawtooth']);
+      expect(played[0]!.freq).toBeGreaterThan(played[1]!.freq);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        writable: true,
+        value: prevWindow,
+      });
     }
   });
 });

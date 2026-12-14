@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Звуковые сигналы победы и ошибки техники безопасности / Victory Chime & Power-Safety Error Audio Cues
+
+### 🇷🇺 Русский
+- **Добавлено:**
+  - **Сигнал победы (`playFaultResolvedSound` в `src/utils/postAudio.ts`):** при появлении сообщения «Неисправность устранена!» в режиме тренировки однократно воспроизводится короткий приятный восходящий аккорд (3 тона `C5 → E5 → G5`, ~390 мс через Web Audio API).
+  - **Звук ошибки техники безопасности (`playPowerSafetyErrorSound` в `src/utils/postAudio.ts`):** при каждой попытке установить, снять или переставить внутренний компонент либо кабель при включённом ПК вместе с миганием плашки «Техника безопасности» воспроизводится отчётливый короткий нисходящий сигнал ошибки (`310 Гц → 215 Гц`).
+- **Проверено:**
+  - Добавлен модульный тест Web Audio (`tests/unit/ui-3d-helpers.test.ts`), пройдены все **174/174** unit-тестов Vitest, **12/12** E2E-тестов Playwright в Chrome и проверка в продакшене на Vercel.
+
+### 🇬🇧 English
+- **Added:**
+  - **Fault Resolved Victory Chime (`playFaultResolvedSound` in `src/utils/postAudio.ts`):** plays a brief warm ascending 3-note chime (`C5 → E5 → G5`, ~390ms via Web Audio API) once whenever a training fault transitions to resolved.
+  - **Power-Safety Error Alert (`playPowerSafetyErrorSound` in `src/utils/postAudio.ts`):** plays a crisp descending 2-tone error buzz (`310 Hz → 215 Hz`) synchronized with every repeated flash of the `power-safety-banner` when attempting internal hardware/cable mutations while powered on.
+- **Verified:**
+  - Added Web Audio unit test coverage (`tests/unit/ui-3d-helpers.test.ts`); all **174/174** Vitest unit tests, **12/12** Playwright Chrome E2E specs, and live Vercel production checks passed.
+
+---
+
 ## [2026-12-14] — Оптимизация 3D-производительности, плавные физические 3D-анимации и индустриальный редизайн / 3D Performance Overhaul, Smooth Physical 3D Animations & Swiss Industrial Bench Redesign
 
 ### 🇷🇺 Русский

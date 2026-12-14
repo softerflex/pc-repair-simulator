@@ -13,7 +13,11 @@ import { SystemUnit3D } from './components/SystemUnit3D/SystemUnit3D';
 import { TopBar } from './components/TopBar';
 import { WorkbenchDrawer } from './components/WorkbenchDrawer';
 import type { ScreenPhase } from './types/rig';
-import { playPostBeepPattern } from './utils/postAudio';
+import {
+  playFaultResolvedSound,
+  playPostBeepPattern,
+  playPowerSafetyErrorSound,
+} from './utils/postAudio';
 
 type MobilePanel = 'schematic' | 'monitor';
 
@@ -40,6 +44,8 @@ export default function App() {
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('schematic');
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const lastPlayedCycleRef = useRef(state.bootCycleId);
+  const prevFaultResolvedRef = useRef(false);
+  const lastSafetyPulseRef = useRef(state.noticePulseId ?? 0);
 
   const dispatch = useCallback((action: RigAction) => {
     rawDispatch(action);
@@ -76,6 +82,23 @@ export default function App() {
 
   const compatSummary = validateRigCompatibility(state);
   const isPowerSafetyNotice = state.lastNoticeRu === POWER_SAFETY_TEXT;
+  const currentNoticePulseId = state.noticePulseId ?? 0;
+
+  // Play a warm short victory chime strictly once when a training fault transitions to resolved
+  useEffect(() => {
+    if (faultResolved && !prevFaultResolvedRef.current) {
+      playFaultResolvedSound(true);
+    }
+    prevFaultResolvedRef.current = faultResolved;
+  }, [faultResolved]);
+
+  // Play a distinct warning/error buzz on every blocked internal component/cable attempt while PC is ON
+  useEffect(() => {
+    if (isPowerSafetyNotice && currentNoticePulseId > 0 && currentNoticePulseId !== lastSafetyPulseRef.current) {
+      lastSafetyPulseRef.current = currentNoticePulseId;
+      playPowerSafetyErrorSound(true);
+    }
+  }, [isPowerSafetyNotice, currentNoticePulseId]);
   const compatBannerMessage = !isPowerSafetyNotice
     ? (state.lastNoticeRu ?? compatSummary.errors[0]?.reasonRu ?? null)
     : null;

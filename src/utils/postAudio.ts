@@ -1,6 +1,48 @@
-type BeepStep = { freqHz: number; durationMs: number; pauseAfterMs: number };
+type BeepStep = {
+  freqHz: number;
+  durationMs: number;
+  pauseAfterMs: number;
+  wave?: OscillatorType;
+  peakGain?: number;
+};
 
 let sharedAudioCtx: AudioContext | null = null;
+
+function playToneSequence(pattern: readonly BeepStep[], enabled: boolean): void {
+  if (!enabled || pattern.length === 0) return;
+
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    let offsetSec = ctx.currentTime + 0.015;
+    for (const step of pattern) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = step.wave ?? 'square';
+      osc.frequency.setValueAtTime(step.freqHz, offsetSec);
+
+      const peak = step.peakGain ?? 0.055;
+      const durSec = step.durationMs / 1000;
+      const attackSec = Math.min(0.012, durSec * 0.2);
+      const releaseStart = Math.max(attackSec + 0.01, durSec - 0.02);
+
+      gain.gain.setValueAtTime(0.0001, offsetSec);
+      gain.gain.exponentialRampToValueAtTime(peak, offsetSec + attackSec);
+      gain.gain.setValueAtTime(peak, offsetSec + releaseStart);
+      gain.gain.exponentialRampToValueAtTime(0.0001, offsetSec + durSec);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(offsetSec);
+      osc.stop(offsetSec + durSec + 0.01);
+
+      offsetSec += durSec + step.pauseAfterMs / 1000;
+    }
+  } catch {
+    // Safely swallow Web Audio errors in restricted environments
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -75,42 +117,34 @@ function getBeepPattern(
   }
 }
 
+const VICTORY_CHIME_PATTERN: readonly BeepStep[] = [
+  { freqHz: 523.25, durationMs: 85, pauseAfterMs: 25, wave: 'triangle', peakGain: 0.075 },
+  { freqHz: 659.25, durationMs: 85, pauseAfterMs: 25, wave: 'triangle', peakGain: 0.08 },
+  { freqHz: 783.99, durationMs: 175, pauseAfterMs: 0, wave: 'triangle', peakGain: 0.085 },
+];
+
+const SAFETY_ERROR_PATTERN: readonly BeepStep[] = [
+  { freqHz: 310, durationMs: 80, pauseAfterMs: 35, wave: 'sawtooth', peakGain: 0.05 },
+  { freqHz: 215, durationMs: 130, pauseAfterMs: 0, wave: 'sawtooth', peakGain: 0.055 },
+];
+
 export function playPostBeepPattern(
   errorCode: string | null,
   postOk: boolean,
   enabled: boolean,
 ): void {
-  if (!enabled) return;
   const pattern = getBeepPattern(errorCode, postOk);
-  if (pattern.length === 0) return;
+  playToneSequence(pattern, enabled);
+}
 
-  const ctx = getAudioContext();
-  if (!ctx) return;
+/** Short warm ascending chime played once when a training fault is resolved. */
+export function playFaultResolvedSound(enabled = true): void {
+  playToneSequence(VICTORY_CHIME_PATTERN, enabled);
+}
 
-  try {
-    let offsetSec = ctx.currentTime + 0.02;
-    for (const step of pattern) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(step.freqHz, offsetSec);
-
-      const durSec = step.durationMs / 1000;
-      gain.gain.setValueAtTime(0.0001, offsetSec);
-      gain.gain.exponentialRampToValueAtTime(0.055, offsetSec + 0.01);
-      gain.gain.setValueAtTime(0.055, offsetSec + Math.max(0.02, durSec - 0.015));
-      gain.gain.exponentialRampToValueAtTime(0.0001, offsetSec + durSec);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(offsetSec);
-      osc.stop(offsetSec + durSec + 0.01);
-
-      offsetSec += durSec + step.pauseAfterMs / 1000;
-    }
-  } catch {
-    // Safely swallow Web Audio errors in restricted environments
-  }
+/** Distinct short descending error buzz played on every power-safety blocked action. */
+export function playPowerSafetyErrorSound(enabled = true): void {
+  playToneSequence(SAFETY_ERROR_PATTERN, enabled);
 }
 
 export function getShortPostBeepLabelRu(
