@@ -1,0 +1,747 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import * as THREE from 'three';
+import type { RigAction } from '../../engine';
+import type { RigState } from '../../types/rig';
+import {
+  getCaseOverviewSummary,
+  type InspectableCaseZoneId,
+} from '../../utils/case3d';
+import {
+  CASE_CAMERA_PRESETS,
+  clampOrbitAngles,
+  deoverlapHotspots,
+} from '../../utils/scene3dLayout';
+import {
+  buildPcCaseScene,
+  type BuiltPcScene,
+  type SceneHotspotAnchor,
+} from './pcCaseBuilder';
+
+interface CaseScene3DProps {
+  state: RigState;
+  dispatch: Dispatch<RigAction>;
+  hoveredZone: InspectableCaseZoneId | null;
+  onHoverZone: (zone: InspectableCaseZoneId | null) => void;
+}
+
+export function CaseScene3D({
+  state,
+  dispatch,
+  hoveredZone,
+  onHoverZone,
+}: CaseScene3DProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pinElementsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const ledElementRef = useRef<HTMLElement | null>(null);
+
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const builtRef = useRef<BuiltPcScene | null>(null);
+  const webglReadyRef = useRef(true);
+  const lastProjKeyRef = useRef('');
+  const hotspotsVersionRef = useRef(0);
+
+  const [webglReady, setWebglReady] = useState(true);
+  webglReadyRef.current = webglReady;
+  const [hoveredHitId, setHoveredHitId] = useState<string | null>(null);
+  const [orbitMoved, setOrbitMoved] = useState(false);
+  const [hotspots, setHotspots] = useState<SceneHotspotAnchor[]>([]);
+
+  const summary = useMemo(() => getCaseOverviewSummary(state), [state]);
+  const summaryRef = useRef(summary);
+  summaryRef.current = summary;
+
+  const zoneRef = useRef(state.activeZoomZone);
+  zoneRef.current = state.activeZoomZone;
+
+  const dispatchRef = useRef(dispatch);
+  dispatchRef.current = dispatch;
+
+  const onHoverZoneRef = useRef(onHoverZone);
+  onHoverZoneRef.current = onHoverZone;
+
+  const camStateRef = useRef({
+    pos: new THREE.Vector3(...CASE_CAMERA_PRESETS.overview.position),
+    target: new THREE.Vector3(...CASE_CAMERA_PRESETS.overview.target),
+    fov: CASE_CAMERA_PRESETS.overview.fov,
+    orbitYaw: 0,
+    orbitPitch: 0,
+    snapNext: true,
+  });
+
+  const dragRef = useRef({
+    active: false,
+    pointerId: null as number | null,
+    startX: 0,
+    startY: 0,
+    startYaw: 0,
+    startPitch: 0,
+    moved: false,
+  });
+
+  // Helper: project all current hotspot anchors + 5VSB LED to 2D canvas pixel coordinates
+  // Batches all DOM reads before DOM writes to avoid layout thrashing.
+  const projectPinsNow = (
+    camera: THREE.PerspectiveCamera,
+    built: BuiltPcScene | null,
+    width: number,
+    height: number,
+    force = false,
+  ) => {
+    if (!built || width <= 0 || height <= 0) return;
+
+    camera.updateMatrixWorld();
+
+    const projKey = [
+      hotspotsVersionRef.current,
+      width,
+      height,
+      Math.round(camera.position.x * 1000),
+      Math.round(camera.position.y * 1000),
+      Math.round(camera.position.z * 1000),
+      Math.round(camera.quaternion.x * 1000),
+      Math.round(camera.quaternion.y * 1000),
+      Math.round(camera.quaternion.z * 1000),
+      Math.round(camera.quaternion.w * 1000),
+      Math.round(camera.fov * 100),
+    ].join(':');
+
+    if (!force && projKey === lastProjKeyRef.current) {
+      return;
+    }
+    lastProjKeyRef.current = projKey;
+
+    const tmp = new THREE.Vector3();
+
+    // Phase 1: batch all DOM dimension reads before any style writes
+    const inputs = built.hotspots.map((spot) => {
+      tmp.copy(spot.worldPos).project(camera);
+      const px = (tmp.x * 0.5 + 0.5) * width;
+      const py = (-tmp.y * 0.5 + 0.5) * height;
+      const el = pinElementsRef.current.get(spot.id);
+      const measuredW = el ? el.offsetWidth : spot.kind === 'overview-node' ? 148 : 116;
+      const measuredH = el ? el.offsetHeight : spot.kind === 'overview-node' ? 42 : 34;
+      return {
+        id: spot.id,
+        x: px,
+        y: py,
+        width: Math.max(84, measuredW),
+        height: Math.max(34, measuredH),
+      };
+    });
+
+    const resolved = deoverlapHotspots(
+      inputs,
+      width,
+      height,
+      { top: 44, right: 10, bottom: 10, left: 10 },
+      8,
+    );
+
+    // Phase 2: batch all DOM style writes
+    for (const pos of resolved) {
+      const el = pinElementsRef.current.get(pos.id);
+      if (el) {
+        el.style.left = `${pos.x}px`;
+        el.style.top = `${pos.y}px`;
+        el.style.opacity = '1';
+      }
+    }
+
+    if (ledElementRef.current) {
+      tmp.copy(built.standbyLedWorldPos).project(camera);
+      const lx = Math.max(28, Math.min(width - 28, (tmp.x * 0.5 + 0.5) * width));
+      const ly = Math.max(18, Math.min(height - 18, (-tmp.y * 0.5 + 0.5) * height));
+      ledElementRef.current.style.left = `${Math.round(lx)}px`;
+      ledElementRef.current.style.top = `${Math.round(ly)}px`;
+      ledElementRef.current.style.opacity = '1';
+    }
+  };
+
+  // 1. Initialize PerspectiveCamera (always, even without WebGL!), optional WebGLRenderer, Context-Loss Handlers, ResizeObserver & RAF Loop
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const container = containerRef.current;
+    if (!canvas || !container) return;
+
+    const initialW = Math.max(300, container.clientWidth);
+    const initialH = Math.max(260, container.clientHeight);
+
+    // Always instantiate the PerspectiveCamera first (pure CPU math) so non-WebGL fallback pins project & de-overlap cleanly!
+    const camera = new THREE.PerspectiveCamera(
+      CASE_CAMERA_PRESETS.overview.fov,
+      initialW / initialH,
+      0.1,
+      50,
+    );
+    camera.position.copy(camStateRef.current.pos);
+    camera.lookAt(camStateRef.current.target);
+    cameraRef.current = camera;
+
+    let renderer: THREE.WebGLRenderer | null = null;
+    let scene: THREE.Scene | null = null;
+
+    try {
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: true,
+        preserveDrawingBuffer: true,
+        powerPreference: 'high-performance',
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.setSize(initialW, initialH, false);
+      rendererRef.current = renderer;
+
+      scene = new THREE.Scene();
+      sceneRef.current = scene;
+
+      // Balanced, calm daylight workshop lighting (front + side + dedicated rear fill)
+      const hemi = new THREE.HemisphereLight(0xfffdf8, 0x7b756b, 1.38);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.5);
+      keyLight.position.set(4.2, 5.2, 7.2);
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0xeef4ff, 0.72);
+      fillLight.position.set(-4.0, 2.2, 4.8);
+      scene.add(fillLight);
+
+      // Dedicated crisp lighting for the -X Rear Panel (Rear I/O, GPU bracket, PSU IEC & switch)
+      const rearLight = new THREE.DirectionalLight(0xfffbf2, 1.55);
+      rearLight.position.set(-7.6, 2.6, 2.4);
+      scene.add(rearLight);
+
+      const rearFill = new THREE.DirectionalLight(0xe6eefc, 0.65);
+      rearFill.position.set(-5.8, -1.6, -3.2);
+      scene.add(rearFill);
+
+      // Attach any scene built before renderer init
+      if (builtRef.current) {
+        scene.add(builtRef.current.root);
+      }
+    } catch {
+      renderer = null;
+      scene = null;
+      rendererRef.current = null;
+      sceneRef.current = null;
+      webglReadyRef.current = false;
+      setWebglReady(false);
+    }
+
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      webglReadyRef.current = false;
+      setWebglReady(false);
+    };
+
+    const handleContextRestored = () => {
+      if (rendererRef.current) {
+        webglReadyRef.current = true;
+        setWebglReady(true);
+        lastProjKeyRef.current = '';
+      }
+    };
+
+    canvas.addEventListener('webglcontextlost', handleContextLost, false);
+    canvas.addEventListener('webglcontextrestored', handleContextRestored, false);
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.max(280, Math.round(entry.contentRect.width));
+        const h = Math.max(240, Math.round(entry.contentRect.height));
+        if (renderer) {
+          renderer.setSize(w, h, false);
+        }
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        projectPinsNow(camera, builtRef.current, w, h, true);
+      }
+    });
+    resizeObserver.observe(container);
+
+    let rafId = 0;
+    let lastTime = performance.now();
+
+    const animate = (now: number) => {
+      rafId = window.requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const preset = CASE_CAMERA_PRESETS[zoneRef.current];
+      const cs = camStateRef.current;
+
+      // Compute desired camera position with bounded user orbit around preset.target
+      const baseTarget = new THREE.Vector3(...preset.target);
+      const baseOffset = new THREE.Vector3(...preset.position).sub(baseTarget);
+      const spherical = new THREE.Spherical().setFromVector3(baseOffset);
+      spherical.theta += cs.orbitYaw;
+      spherical.phi = Math.max(
+        0.35,
+        Math.min(Math.PI - 0.35, spherical.phi - cs.orbitPitch),
+      );
+      const desiredPos = baseTarget
+        .clone()
+        .add(new THREE.Vector3().setFromSpherical(spherical));
+
+      const damp = cs.snapNext ? 1 : 1 - Math.exp(-14 * dt);
+      cs.snapNext = false;
+
+      cs.pos.lerp(desiredPos, damp);
+      cs.target.lerp(baseTarget, damp);
+      cs.fov += (preset.fov - cs.fov) * damp;
+
+      if (cs.pos.distanceToSquared(desiredPos) < 0.00008) {
+        cs.pos.copy(desiredPos);
+      }
+      if (cs.target.distanceToSquared(baseTarget) < 0.00008) {
+        cs.target.copy(baseTarget);
+      }
+
+      camera.position.copy(cs.pos);
+      if (Math.abs(camera.fov - cs.fov) > 0.02) {
+        camera.fov = cs.fov;
+        camera.updateProjectionMatrix();
+      }
+      camera.lookAt(cs.target);
+
+      const built = builtRef.current;
+      if (renderer && scene && webglReadyRef.current) {
+        // Spin 3D CPU & GPU cooling fans smoothly when powered and connected
+        if (built) {
+          if (built.cpuFanRotor && summaryRef.current.cpuFanSpinning) {
+            built.cpuFanRotor.rotation.z -= dt * 11.5;
+          }
+          if (summaryRef.current.gpuFansSpinning) {
+            for (const rotor of built.gpuFanRotors) {
+              rotor.rotation.y -= dt * 13.0;
+            }
+          }
+        }
+        renderer.render(scene, camera);
+      }
+
+      const cw = container.clientWidth;
+      const ch = container.clientHeight;
+      projectPinsNow(camera, built, cw, ch);
+    };
+
+    rafId = window.requestAnimationFrame(animate);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+      canvas.removeEventListener(
+        'webglcontextrestored',
+        handleContextRestored,
+        false,
+      );
+      if (builtRef.current) {
+        if (scene) {
+          scene.remove(builtRef.current.root);
+        }
+        builtRef.current.dispose();
+        builtRef.current = null;
+      }
+      renderer?.dispose();
+      rendererRef.current = null;
+      sceneRef.current = null;
+      cameraRef.current = null;
+    };
+  }, []);
+
+  // 2. Reset orbit angles whenever zooming zones, switching fault scenarios, modes, or motherboards
+  useEffect(() => {
+    camStateRef.current.orbitYaw = 0;
+    camStateRef.current.orbitPitch = 0;
+    setOrbitMoved(false);
+    setHoveredHitId(null);
+    lastProjKeyRef.current = '';
+  }, [
+    state.activeZoomZone,
+    state.activeFaultId,
+    state.mode,
+    state.motherboardId,
+  ]);
+
+  // 3. Rebuild procedural 3D hardware meshes cleanly when rig state changes
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    const container = containerRef.current;
+
+    const nextBuilt = buildPcCaseScene(state);
+
+    if (scene) {
+      if (builtRef.current) {
+        scene.remove(builtRef.current.root);
+        builtRef.current.dispose();
+      }
+      scene.add(nextBuilt.root);
+    } else if (builtRef.current) {
+      builtRef.current.dispose();
+    }
+
+    builtRef.current = nextBuilt;
+    hotspotsVersionRef.current += 1;
+    lastProjKeyRef.current = '';
+    setHotspots(nextBuilt.hotspots);
+
+    // Project pins once with target camera preset so DOM layout is immediately clean
+    if (camera && container) {
+      const preset = CASE_CAMERA_PRESETS[state.activeZoomZone];
+      const tempCam = camera.clone();
+      tempCam.fov = preset.fov;
+      tempCam.position.set(...preset.position);
+      tempCam.lookAt(...preset.target);
+      tempCam.updateProjectionMatrix();
+      window.requestAnimationFrame(() => {
+        projectPinsNow(
+          tempCam,
+          nextBuilt,
+          container.clientWidth,
+          container.clientHeight,
+          true,
+        );
+      });
+    }
+  }, [
+    state.activeZoomZone,
+    state.motherboardId,
+    state.cpuId,
+    state.coolerId,
+    state.gpuId,
+    state.gpuSeated,
+    state.psuId,
+    state.ramSticks,
+    state.drives,
+    state.cables,
+    state.monitor.inputSource,
+    state.powerState,
+    state.postResult.hasStandbyPower,
+    state.postResult.fansSpinning,
+  ]);
+
+  // 4. Immediately project pin positions after DOM renders new hotspot refs (zero first-frame overlap)
+  useLayoutEffect(() => {
+    const camera = cameraRef.current;
+    const container = containerRef.current;
+    const built = builtRef.current;
+    if (!camera || !container || !built) return;
+    const preset = CASE_CAMERA_PRESETS[state.activeZoomZone];
+    const tempCam = camera.clone();
+    tempCam.fov = preset.fov;
+    tempCam.position.set(...preset.position);
+    tempCam.lookAt(...preset.target);
+    tempCam.updateProjectionMatrix();
+    projectPinsNow(
+      tempCam,
+      built,
+      container.clientWidth,
+      container.clientHeight,
+      true,
+    );
+  }, [hotspots, state.activeZoomZone]);
+
+  // Raycast helper for direct 3D mesh clicks and hover
+  const pickInteractiveAt = (
+    clientX: number,
+    clientY: number,
+  ): {
+    hitId: string;
+    action: RigAction;
+    zoneHover?: InspectableCaseZoneId;
+  } | null => {
+    if (!webglReadyRef.current) return null;
+    const canvas = canvasRef.current;
+    const camera = cameraRef.current;
+    const built = builtRef.current;
+    if (!canvas || !camera || !built || built.interactiveMeshes.length === 0) {
+      return null;
+    }
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(built.interactiveMeshes, true);
+    for (const hit of hits) {
+      const { hitId, action, zoneHover } = hit.object.userData as {
+        hitId?: string;
+        action?: RigAction;
+        zoneHover?: InspectableCaseZoneId;
+      };
+      if (hitId && action) {
+        return { hitId, action, zoneHover };
+      }
+    }
+    return null;
+  };
+
+  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button')) return;
+
+    dragRef.current = {
+      active: true,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startYaw: camStateRef.current.orbitYaw,
+      startPitch: camStateRef.current.orbitPitch,
+      moved: false,
+    };
+    try {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore synthetic capture failures in headless tests
+    }
+  };
+
+  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (drag.active && drag.pointerId === event.pointerId) {
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (Math.hypot(dx, dy) > 4) {
+        drag.moved = true;
+      }
+      if (drag.moved) {
+        const clamped = clampOrbitAngles(
+          drag.startYaw - dx * 0.0055,
+          drag.startPitch + dy * 0.0045,
+          zoneRef.current,
+        );
+        camStateRef.current.orbitYaw = clamped.yaw;
+        camStateRef.current.orbitPitch = clamped.pitch;
+        setOrbitMoved(
+          Math.abs(clamped.yaw) > 0.03 || Math.abs(clamped.pitch) > 0.03,
+        );
+      }
+      return;
+    }
+
+    // Idle hover raycasting over 3D hardware
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button')) return;
+
+    const picked = pickInteractiveAt(event.clientX, event.clientY);
+    if (picked) {
+      setHoveredHitId(picked.hitId);
+      if (picked.zoneHover) {
+        onHoverZoneRef.current(picked.zoneHover);
+      }
+    } else {
+      if (hoveredHitId !== null) setHoveredHitId(null);
+      if (hoveredZone !== null) onHoverZoneRef.current(null);
+    }
+  };
+
+  const finishPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag.active || drag.pointerId !== event.pointerId) return;
+
+    const wasClick = !drag.moved;
+    drag.active = false;
+    drag.pointerId = null;
+    drag.moved = false;
+
+    try {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // Ignore synthetic capture failures
+    }
+
+    if (wasClick) {
+      const picked = pickInteractiveAt(event.clientX, event.clientY);
+      if (picked) {
+        dispatchRef.current(picked.action);
+      }
+    }
+  };
+
+  const resetOrbit = () => {
+    camStateRef.current.orbitYaw = 0;
+    camStateRef.current.orbitPitch = 0;
+    setOrbitMoved(false);
+  };
+
+  const isOverview = state.activeZoomZone === 'overview';
+
+  return (
+    <div
+      ref={containerRef}
+      className={`scene3d-viewport ${isOverview ? 'scene3d-overview' : 'scene3d-closeup'} ${hoveredHitId ? 'cursor-pointer' : ''}`}
+      data-testid={isOverview ? 'case-3d-stage' : `closeup-zone-${state.activeZoomZone}`}
+      data-webgl={webglReady ? 'true' : 'false'}
+      data-camera-zone={state.activeZoomZone}
+      role="region"
+      aria-label={
+        isOverview
+          ? 'Интерактивный 3D-макет системного блока'
+          : 'Крупный 3D-план узла системного блока'
+      }
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishPointer}
+      onPointerCancel={finishPointer}
+    >
+      <canvas
+        ref={canvasRef}
+        className="scene3d-canvas"
+        data-testid="pc-case-3d-canvas"
+      />
+
+      {!webglReady && (
+        <svg
+          className="scene3d-fallback-backdrop"
+          viewBox="0 0 640 440"
+          preserveAspectRatio="xMidYMid meet"
+          aria-hidden="true"
+        >
+          <rect
+            x="92"
+            y="24"
+            width="456"
+            height="392"
+            rx="10"
+            fill="#232830"
+            stroke="#3f4752"
+            strokeWidth="3"
+          />
+          {state.activeZoomZone === 'psu_io' ? (
+            <>
+              <rect x="210" y="48" width="108" height="122" rx="4" fill="#323842" stroke="#64748b" strokeWidth="1.5" />
+              <rect x="210" y="196" width="220" height="58" rx="4" fill="#2c323b" stroke="#64748b" strokeWidth="1.5" />
+              <rect x="210" y="294" width="220" height="96" rx="4" fill="#171a20" stroke="#64748b" strokeWidth="1.5" />
+            </>
+          ) : (
+            <>
+              <rect x="116" y="48" width="266" height="252" rx="5" fill="#1e4332" stroke="#2f5f48" strokeWidth="2" />
+              <rect x="404" y="48" width="120" height="252" rx="4" fill="#1a1e24" stroke="#3b424c" strokeWidth="1.5" />
+              <rect x="116" y="316" width="408" height="80" rx="4" fill="#181c22" stroke="#3b424c" strokeWidth="1.5" />
+            </>
+          )}
+        </svg>
+      )}
+
+      {/* Minimal architectural HUD metadata in upper corners */}
+      <div className="scene3d-hud-top">
+        <span className="scene3d-hud-chip" aria-hidden="true">
+          {isOverview
+            ? '3D-корпус · нажмите на компонент или вращайте мышью'
+            : '3D-осмотр · нажимайте прямо на разъёмы и защёлки'}
+        </span>
+        {orbitMoved && (
+          <button
+            type="button"
+            className="scene3d-reset-orbit-btn"
+            onClick={resetOrbit}
+          >
+            Сброс ракурса
+          </button>
+        )}
+      </div>
+
+      {/* Physical 5VSB Standby LED readout synchronized with motherboard PCB */}
+      {(isOverview || state.activeZoomZone === 'power_panel') && (
+        <div
+          ref={(el) => {
+            ledElementRef.current = el;
+          }}
+          className="scene3d-led-tag"
+          style={{ left: '58%', top: '52%' }}
+        >
+          <span
+            data-testid="mobo-5vsb-led"
+            className={`case-5vsb-led ${summary.hasStandbyPower ? 'is-lit' : 'is-off'}`}
+          />
+          <span className="scene3d-led-label">5VSB</span>
+        </div>
+      )}
+
+      {/* Projected non-overlapping 3D interactive hotspots (synced with Three.js camera) */}
+      <div className="scene3d-pins-layer">
+        {hotspots.map((spot) => {
+          const isHighlighted =
+            hoveredHitId === spot.testId ||
+            (spot.zoneHover && hoveredZone === spot.zoneHover);
+          const extraAttrs = spot.stateAttr
+            ? { [spot.stateAttr.name]: spot.stateAttr.value }
+            : {};
+
+          return (
+            <button
+              key={spot.id}
+              ref={(el) => {
+                if (el) {
+                  pinElementsRef.current.set(spot.id, el);
+                } else {
+                  pinElementsRef.current.delete(spot.id);
+                }
+              }}
+              type="button"
+              data-testid={spot.testId}
+              aria-label={spot.ariaLabel}
+              className={`scene3d-pin scene3d-pin-${spot.kind} ${isHighlighted ? 'is-hovered' : ''}`}
+              style={{ left: '50%', top: '50%' }}
+              {...extraAttrs}
+              onClick={(e) => {
+                e.stopPropagation();
+                dispatch(spot.action);
+              }}
+              onMouseEnter={() => {
+                setHoveredHitId(spot.testId);
+                if (spot.zoneHover) onHoverZone(spot.zoneHover);
+              }}
+              onMouseLeave={() => {
+                setHoveredHitId(null);
+                if (spot.zoneHover) onHoverZone(null);
+              }}
+              onFocus={() => {
+                setHoveredHitId(spot.testId);
+                if (spot.zoneHover) onHoverZone(spot.zoneHover);
+              }}
+              onBlur={() => {
+                setHoveredHitId(null);
+                if (spot.zoneHover) onHoverZone(null);
+              }}
+            >
+              <span className="scene3d-pin-dot" aria-hidden="true" />
+              <span className="scene3d-pin-text">
+                <strong>{spot.label}</strong>
+                {spot.sublabel && <small>{spot.sublabel}</small>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {!webglReady && (
+        <div className="scene3d-fallback-note">
+          Упрощённый режим отображения 3D (WebGL недоступен)
+        </div>
+      )}
+    </div>
+  );
+}

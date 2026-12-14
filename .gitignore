@@ -1,0 +1,27 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+.next/
+.vercel/
+.netlify/
+.gradle/
+__pycache__/
+.venv/
+
+# Test & coverage artifacts
+test-results/
+playwright-report/
+coverage/
+
+# Environment variables & secrets
+.env
+.env.*
+*.pem
+*.key
+secrets.*
+
+# TypeScript & OS metadata
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

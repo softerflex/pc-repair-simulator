@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light;
+  --bg-app: #eeeae1;
+  --bg-surface: #faf8f3;
+  --bg-surface-alt: #f2eee5;
+  --bg-workbench-stage: #e5dfd3;
+  --bg-card: #faf8f3;
+  --bg-card-hover: #efeae0;
+  --border-subtle: #d7d0c3;
+  --border-strong: #b9b09f;
+
+  --text-primary: #1c1f24;
+  --text-secondary: #3c424c;
+  --text-muted: #686e78;
+
+  --accent-graphite: #23272c;
+  --accent-pcb: #1e4332;
+  --accent-blue: #245388;
+  --accent-blue-bg: #edf3fa;
+  --accent-green: #1b6b42;
+  --accent-green-bg: #ebf6ef;
+  --accent-green-border: #a6d8bc;
+  --accent-amber: #9c6114;
+  --accent-amber-bg: #faf2e3;
+  --accent-amber-border: #e0c188;
+  --accent-red: #a93226;
+  --accent-red-bg: #fbeeed;
+  --accent-red-border: #e7b4ae;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-panel: 0 1px 0 rgba(28, 31, 36, 0.06);
+  --shadow-drawer: -10px 0 32px rgba(24, 27, 32, 0.16);
+  --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background-color: var(--bg-app);
+  background-image: radial-gradient(rgba(35, 39, 44, 0.06) 1px, transparent 1px);
+  background-size: 20px 20px;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.42;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+button,
+select,
+input {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
+svg text {
+  user-select: none;
+}

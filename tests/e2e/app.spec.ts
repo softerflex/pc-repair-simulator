@@ -1,0 +1,1182 @@
+import { expect, test, type Page } from '@playwright/test';
+
+function trackRuntimeErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      errors.push(`console.error: ${msg.text()}`);
+    }
+  });
+  page.on('pageerror', (err) => {
+    errors.push(`pageerror: ${err.message}`);
+  });
+  return errors;
+}
+
+async function assertNoQuickJumpTabs(page: Page) {
+  await expect(page.locator('.zoom-tabs')).toHaveCount(0);
+  await expect(page.locator('.zoom-tab-btn')).toHaveCount(0);
+  await expect(page.locator('.mobile-quick-zones')).toHaveCount(0);
+  await expect(page.getByTestId('quick-manage-ram')).toHaveCount(0);
+  await expect(page.getByTestId('quick-manage-storage')).toHaveCount(0);
+  await expect(page.getByTestId('hint-jump-zone-btn')).toHaveCount(0);
+}
+
+async function openZoneFromOverview(
+  page: Page,
+  nodeTestId:
+    | 'case-node-cpu-ram'
+    | 'case-node-power-panel'
+    | 'case-node-gpu-pcie'
+    | 'case-node-storage'
+    | 'case-node-psu-io',
+  expectedZone: 'cpu_ram' | 'power_panel' | 'gpu_pcie' | 'storage' | 'psu_io',
+) {
+  const backBtn = page.getByTestId('system-unit-back-btn');
+  if (await backBtn.isVisible()) {
+    await backBtn.click();
+  }
+  await expect(page.getByTestId('case-3d-stage')).toBeVisible();
+  await page.getByTestId(nodeTestId).click();
+  await expect(page.getByTestId(`closeup-zone-${expectedZone}`)).toBeVisible();
+  await expect(backBtn).toBeVisible();
+}
+
+async function assertResponsiveLayout(
+  page: Page,
+  contextLabel: string,
+  minButtonHeight = 31.5,
+) {
+  await page.evaluate(async () => {
+    const anims = document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    await Promise.all(anims.map((a) => a.finished.catch(() => {})));
+  });
+
+  const report = await page.evaluate((minHeight) => {
+    const scrollWidth = document.documentElement.scrollWidth;
+    const innerWidth = window.innerWidth;
+    const issues: string[] = [];
+
+    if (scrollWidth > innerWidth) {
+      issues.push(
+        `Horizontal overflow: scrollWidth=${scrollWidth} > innerWidth=${innerWidth}`,
+      );
+    }
+
+    const containers = [
+      '.topbar',
+      '.system-unit-panel',
+      '.monitor-3d-stage',
+      '.workbench-drawer',
+      '.mobile-panel-tabs',
+    ];
+
+    for (const selector of containers) {
+      const container = document.querySelector(selector);
+      if (!container) continue;
+      const containerStyle = window.getComputedStyle(container);
+      if (
+        containerStyle.display === 'none' ||
+        containerStyle.visibility === 'hidden'
+      ) {
+        continue;
+      }
+
+      const controls = Array.from(
+        container.querySelectorAll(
+          'button:not(.chip-remove):not(.chip-manage), select',
+        ),
+      );
+      const visibleRects: { label: string; rect: DOMRect }[] = [];
+
+      for (const el of controls) {
+        if (el.closest('.is-inactive')) continue;
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const catalogList = el.closest('.catalog-list');
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0) continue;
+
+        if (catalogList) {
+          const listRect = catalogList.getBoundingClientRect();
+          if (rect.bottom <= listRect.top || rect.top >= listRect.bottom) {
+            continue;
+          }
+        }
+
+        const label =
+          el.getAttribute('data-testid') ||
+          el.getAttribute('aria-label') ||
+          el.textContent?.trim().slice(0, 24) ||
+          el.tagName;
+
+        if (rect.width <= 0 || rect.height <= 0) {
+          issues.push(`${selector} -> ${label} has zero size`);
+        }
+        if (rect.height < minHeight) {
+          issues.push(
+            `${selector} -> ${label} height ${rect.height.toFixed(1)}px < ${minHeight}px`,
+          );
+        }
+        if (rect.left < -1 || rect.right > innerWidth + 1) {
+          issues.push(
+            `${selector} -> ${label} clipped horizontally: left=${rect.left.toFixed(1)}, right=${rect.right.toFixed(1)}, innerWidth=${innerWidth}`,
+          );
+        }
+
+        const parentBound =
+          el.closest('.zone-card') ??
+          el.closest('.workbench-drawer') ??
+          el.closest('.panel');
+        if (parentBound) {
+          const parentRect = parentBound.getBoundingClientRect();
+          if (
+            rect.left < parentRect.left - 1 ||
+            rect.right > parentRect.right + 1
+          ) {
+            issues.push(
+              `${selector} -> ${label} overflows parent container: control=[${rect.left.toFixed(1)}, ${rect.right.toFixed(1)}], parent=[${parentRect.left.toFixed(1)}, ${parentRect.right.toFixed(1)}]`,
+            );
+          }
+        }
+
+        visibleRects.push({ label, rect });
+      }
+
+      for (let i = 0; i < visibleRects.length; i += 1) {
+        for (let j = i + 1; j < visibleRects.length; j += 1) {
+          const a = visibleRects[i];
+          const b = visibleRects[j];
+          const overlapX =
+            Math.min(a.rect.right, b.rect.right) -
+            Math.max(a.rect.left, b.rect.left);
+          const overlapY =
+            Math.min(a.rect.bottom, b.rect.bottom) -
+            Math.max(a.rect.top, b.rect.top);
+          if (overlapX > 2 && overlapY > 2) {
+            issues.push(
+              `${selector} overlap between "${a.label}" and "${b.label}" (${overlapX.toFixed(1)}x${overlapY.toFixed(1)}px)`,
+            );
+          }
+        }
+      }
+    }
+
+    return { scrollWidth, innerWidth, issues };
+  }, minButtonHeight);
+
+  expect(report.issues, `Layout issues at ${contextLabel}`).toEqual([]);
+}
+
+async function assert3DSceneClean(page: Page, zoneLabel: string) {
+  await page.waitForTimeout(180);
+  const issues = await page.evaluate((zone) => {
+    const errs: string[] = [];
+    const viewport = document.querySelector<HTMLElement>('.scene3d-viewport');
+    const canvas = document.querySelector<HTMLCanvasElement>(
+      '[data-testid="pc-case-3d-canvas"]',
+    );
+    if (!viewport || !canvas) {
+      return [`[${zone}] Missing 3D viewport or WebGL canvas`];
+    }
+
+    if (viewport.getAttribute('data-webgl') !== 'true') {
+      errs.push(`[${zone}] WebGL 3D renderer is not active`);
+    }
+
+    const vRect = viewport.getBoundingClientRect();
+    const cRect = canvas.getBoundingClientRect();
+    if (cRect.width < 200 || cRect.height < 200) {
+      errs.push(
+        `[${zone}] 3D canvas too small: ${cRect.width.toFixed(0)}x${cRect.height.toFixed(0)}`,
+      );
+    }
+
+    // Verify the WebGL canvas actually rendered non-blank 3D content
+    try {
+      const dataUrl = canvas.toDataURL('image/png');
+      if (!dataUrl || dataUrl.length < 3000) {
+        errs.push(`[${zone}] 3D WebGL canvas appears blank (dataUrl len=${dataUrl?.length ?? 0})`);
+      }
+    } catch (e) {
+      errs.push(`[${zone}] Failed to sample 3D canvas: ${String(e)}`);
+    }
+
+    // Verify every projected 3D hotspot button stays within viewport bounds with zero overlap
+    const pins = Array.from(
+      viewport.querySelectorAll<HTMLButtonElement>('.scene3d-pin'),
+    );
+    const rects: { label: string; r: DOMRect }[] = [];
+    for (const pin of pins) {
+      const r = pin.getBoundingClientRect();
+      const label = pin.getAttribute('data-testid') || pin.textContent?.trim() || 'pin';
+      if (r.width === 0 || r.height === 0) {
+        errs.push(`[${zone}] 3D pin "${label}" has zero dimensions`);
+        continue;
+      }
+      if (
+        r.left < vRect.left - 2 ||
+        r.right > vRect.right + 2 ||
+        r.top < vRect.top - 2 ||
+        r.bottom > vRect.bottom + 2
+      ) {
+        errs.push(
+          `[${zone}] 3D pin "${label}" escapes viewport: [${r.left.toFixed(1)},${r.top.toFixed(1)},${r.right.toFixed(1)},${r.bottom.toFixed(1)}] vs [${vRect.left.toFixed(1)},${vRect.top.toFixed(1)},${vRect.right.toFixed(1)},${vRect.bottom.toFixed(1)}]`,
+        );
+      }
+      rects.push({ label, r });
+    }
+
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i];
+        const b = rects[j];
+        const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        if (ox > 2 && oy > 2) {
+          errs.push(
+            `[${zone}] 3D pin overlap: "${a.label}" vs "${b.label}" (${ox.toFixed(1)}x${oy.toFixed(1)}px)`,
+          );
+        }
+      }
+    }
+
+    return errs;
+  }, zoneLabel);
+
+  expect(issues, `3D scene issues in ${zoneLabel}`).toEqual([]);
+}
+
+test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbench, BIOS, 5-Step OOBE OS Install & Responsive Layout', () => {
+  test('renders collapsible Workbench Drawer, removes all quick-jump tabs, navigates all 5 3D case zones, and keeps banners non-occluding inside drawer', async ({
+    page,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+
+    await expect(page.getByTestId('topbar')).toBeVisible();
+    await expect(page.getByTestId('case-3d-stage')).toBeVisible();
+    await expect(page.getByTestId('pc-case-3d-canvas')).toBeVisible();
+    await expect(page.getByTestId('monitor-3d-stage')).toBeVisible();
+    await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
+
+    // Desktop 1440x900: single-row sleek TopBar, zero vertical clipping, attached 3D monitor stand, zero duplicate flip button
+    const desktopMetrics = await page.evaluate(() => ({
+      topbarH: document.querySelector('.topbar')?.getBoundingClientRect().height ?? 999,
+      scrollH: document.documentElement.scrollHeight,
+      innerH: window.innerHeight,
+      bezelBottom: document.querySelector('.monitor-bezel')?.getBoundingClientRect().bottom ?? 0,
+      standTop: document.querySelector('.monitor-3d-stand')?.getBoundingClientRect().top ?? 999,
+    }));
+    expect(desktopMetrics.topbarH).toBeLessThanOrEqual(66);
+    expect(desktopMetrics.scrollH).toBeLessThanOrEqual(desktopMetrics.innerH + 2);
+    expect(Math.abs(desktopMetrics.standTop - desktopMetrics.bezelBottom)).toBeLessThanOrEqual(5);
+    await expect(page.getByTestId('monitor-open-rear-btn')).toHaveCount(0);
+    await assert3DSceneClean(page, 'overview (1440x900)');
+
+    // Workbench drawer is closed/unmounted by default; zero quick-jump zone tabs exist
+    await expect(page.getByTestId('workbench-drawer')).toHaveCount(0);
+    await expect(page.getByTestId('workbench-toggle-btn')).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    await assertNoQuickJumpTabs(page);
+
+    // Direct-click all 5 inspectable 3D case nodes and return via system-unit-back-btn
+    const zones: Array<{
+      nodeTestId:
+        | 'case-node-cpu-ram'
+        | 'case-node-power-panel'
+        | 'case-node-gpu-pcie'
+        | 'case-node-storage'
+        | 'case-node-psu-io';
+      zone: 'cpu_ram' | 'power_panel' | 'gpu_pcie' | 'storage' | 'psu_io';
+    }> = [
+      { nodeTestId: 'case-node-cpu-ram', zone: 'cpu_ram' },
+      { nodeTestId: 'case-node-power-panel', zone: 'power_panel' },
+      { nodeTestId: 'case-node-gpu-pcie', zone: 'gpu_pcie' },
+      { nodeTestId: 'case-node-storage', zone: 'storage' },
+      { nodeTestId: 'case-node-psu-io', zone: 'psu_io' },
+    ];
+
+    for (const item of zones) {
+      await openZoneFromOverview(page, item.nodeTestId, item.zone);
+      if (item.zone === 'power_panel') {
+        await expect(page.getByTestId('toggle-eps-cpu')).toBeVisible();
+      }
+      await page.getByTestId('system-unit-back-btn').click();
+      await expect(page.getByTestId('case-3d-stage')).toBeVisible();
+    }
+
+    // Workbench Drawer open & close via close button and Escape
+    await page.getByTestId('workbench-toggle-btn').click();
+    const drawer = page.getByTestId('workbench-drawer');
+    await expect(drawer).toBeVisible();
+    await expect(page.getByTestId('workbench-toggle-btn')).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await assertNoQuickJumpTabs(page);
+
+    await page.getByTestId('workbench-close-btn').click();
+    await expect(drawer).toHaveCount(0);
+
+    await page.getByTestId('workbench-toggle-btn').click();
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+
+    // Random Free Build preset generates a valid compatible rig that boots cleanly
+    await page.getByTestId('preset-random-btn').click();
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
+    await page.getByTestId('power-btn').click();
+
+    // Compatibility blocking inside Workbench Drawer without occluding workbench-close-btn
+    await page.getByTestId('preset-empty-btn').click();
+    await page.getByTestId('workbench-toggle-btn').click();
+    await expect(drawer).toBeVisible();
+    await page.getByTestId('catalog-category-motherboard').click();
+    await page.getByTestId('catalog-item-mb-msi-pro-b660m-a-d4').click();
+
+    await page.getByTestId('catalog-category-ram').click();
+    await page.getByTestId('catalog-item-ram-ddr3-8g-1600').click();
+    const compatBanner = drawer.getByTestId('compatibility-error-banner');
+    await expect(compatBanner).toBeVisible();
+    await expect(compatBanner).toContainText('DDR3-KEY');
+    await expect(compatBanner).toContainText('DDR4-KEY');
+
+    // Outer .banners-stack is suppressed while drawer is open and close button stays clear
+    await expect(page.locator('.banners-stack')).toHaveCount(0);
+    const closeBox = await page
+      .getByTestId('workbench-close-btn')
+      .boundingBox();
+    const compatBox = await compatBanner.boundingBox();
+    expect(closeBox).not.toBeNull();
+    expect(compatBox).not.toBeNull();
+    expect(closeBox!.y + closeBox!.height).toBeLessThanOrEqual(
+      compatBox!.y + 1,
+    );
+
+    await page.getByTestId('catalog-category-cpu').click();
+    await page.getByTestId('catalog-item-cpu-r5-5600x').click();
+    await expect(compatBanner).toContainText('AM4');
+
+    await page.getByTestId('workbench-close-btn').click();
+    await expect(drawer).toHaveCount(0);
+
+    // Power-On Safety Guard banner inside drawer & sticky outside drawer once closed
+    await page.getByTestId('preset-working-btn').click();
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+
+    await page.getByTestId('workbench-toggle-btn').click();
+    await expect(drawer).toBeVisible();
+    await page.getByTestId('catalog-category-cpu').click();
+    await page.getByTestId('catalog-item-cpu-i5-13400').click();
+    const safetyBannerInDrawer = drawer.getByTestId('power-safety-banner');
+    await drawer
+      .locator('.workbench-drawer-body')
+      .evaluate((el) => {
+        el.scrollTop = 0;
+      });
+    await expect(safetyBannerInDrawer).toBeVisible();
+    await expect(safetyBannerInDrawer).toContainText('Сначала выключите ПК');
+    await expect(page.locator('.banners-stack')).toHaveCount(0);
+
+    const safetyBox = await safetyBannerInDrawer.boundingBox();
+    const closeBox2 = await page
+      .getByTestId('workbench-close-btn')
+      .boundingBox();
+    expect(safetyBox).not.toBeNull();
+    expect(closeBox2).not.toBeNull();
+    expect(closeBox2!.y + closeBox2!.height).toBeLessThanOrEqual(
+      safetyBox!.y + 1,
+    );
+
+    await page.getByTestId('workbench-close-btn').click();
+    await expect(drawer).toHaveCount(0);
+    await expect(
+      page.locator('.banners-stack').getByTestId('power-safety-banner'),
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await page.evaluate(() => window.scrollTo(0, 380));
+    const stickyMetrics = await page.locator('.banners-stack').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        position: window.getComputedStyle(el).position,
+        scrollY: window.scrollY,
+        top: r.top,
+      };
+    });
+    expect(stickyMetrics.position).toBe('sticky');
+    expect(stickyMetrics.scrollY).toBeGreaterThan(100);
+    expect(stickyMetrics.top).toBeGreaterThanOrEqual(0);
+    expect(stickyMetrics.top).toBeLessThanOrEqual(24);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('operates 3D Monitor rotation, rear ports/power/cable controls, BIOS 4 tabs, and full 5-step OOBE OS installation', async ({
+    page,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+
+    // Power on working preset -> verify POST-card code A2, splash -> 3D monitor rotation & rear panel
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute(
+      'data-final-code',
+      '--',
+    );
+    await page.getByTestId('power-btn').click();
+    const postLogo = page.getByTestId('monitor-phase-post_logo');
+    await expect(postLogo).toBeVisible();
+    await expect(postLogo).toContainText('Intel Core i5-12400F');
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute(
+      'data-final-code',
+      'A2',
+    );
+
+    // 1. Rotate via monitor-rotate-toggle-btn
+    const monitorBody = page.getByTestId('monitor-3d-body');
+    await expect(monitorBody).toHaveAttribute('data-face', 'front');
+    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await expect(monitorBody).toHaveAttribute('data-face', 'rear');
+    await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
+    await expect(page.getByTestId('monitor-front-face')).toHaveCSS(
+      'visibility',
+      'hidden',
+    );
+
+    // Interact with rear inputs (HDMI, DisplayPort, VGA), rear power, and cable controls
+    await page.getByTestId('monitor-rear-input-DisplayPort').click();
+    await expect(
+      page.getByTestId('monitor-rear-input-DisplayPort'),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('monitor-rear-panel')).toContainText(
+      'OSD вход: DisplayPort',
+    );
+
+    await page.getByTestId('monitor-rear-input-VGA').click();
+    await expect(page.getByTestId('monitor-rear-input-VGA')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await page.getByTestId('monitor-rear-input-HDMI').click();
+    await expect(page.getByTestId('monitor-rear-input-HDMI')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await page.getByTestId('monitor-rear-power-btn').click();
+    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await page.getByTestId('monitor-rear-power-btn').click();
+    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await page.getByTestId('monitor-rear-cable-target').selectOption('none');
+    await expect(page.getByTestId('monitor-rear-cable-port')).toBeDisabled();
+    await page.getByTestId('monitor-rear-cable-target').selectOption('mobo');
+    await expect(page.getByTestId('monitor-rear-cable-port')).toBeEnabled();
+    await page.getByTestId('monitor-rear-cable-target').selectOption('gpu');
+    await page
+      .getByTestId('monitor-rear-cable-port')
+      .selectOption('DisplayPort');
+    await page.getByTestId('monitor-rear-input-DisplayPort').click();
+
+    // Rotate back to front via monitor-rotate-toggle-btn
+    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await expect(monitorBody).toHaveAttribute('data-face', 'front');
+    await expect(postLogo).toBeVisible();
+
+    // 2. Rotate via monitor-rotate-slider and back
+    await page.getByTestId('monitor-rotate-slider').fill('180');
+    await expect(monitorBody).toHaveAttribute('data-face', 'rear');
+    await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
+    await page.getByTestId('monitor-rotate-slider').fill('0');
+    await expect(monitorBody).toHaveAttribute('data-face', 'front');
+    await expect(postLogo).toBeVisible();
+
+    // 3. No duplicate monitor-open-rear-btn exists; stand remains attached to bezel on front view
+    await expect(page.getByTestId('monitor-open-rear-btn')).toHaveCount(0);
+    const standGap = await page.evaluate(() => {
+      const bezel = document.querySelector('.monitor-bezel')?.getBoundingClientRect();
+      const stand = document.querySelector('.monitor-3d-stand')?.getBoundingClientRect();
+      if (!bezel || !stand) return 999;
+      return Math.abs(stand.top - bezel.bottom);
+    });
+    expect(standGap).toBeLessThanOrEqual(5);
+
+    // 4. Regression: horizontal pointer drag on .monitor-3d-drag-hint / .monitor-3d-viewport rotates without text selection or pointercancel
+    const dragHintBox = await page
+      .locator('.monitor-3d-drag-hint')
+      .boundingBox();
+    expect(dragHintBox).not.toBeNull();
+    const dragY = dragHintBox!.y + dragHintBox!.height / 2;
+    const dragStartX = dragHintBox!.x + 20;
+    const dragEndX = dragHintBox!.x + Math.min(dragHintBox!.width - 20, 260);
+
+    await page.mouse.move(dragStartX, dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragEndX, dragY, { steps: 10 });
+    await expect(monitorBody).toHaveAttribute('data-dragging', 'true');
+    const midDragYaw = Number(await monitorBody.getAttribute('data-yaw'));
+    expect(midDragYaw).toBeGreaterThan(0);
+    await page.mouse.up();
+    await expect(monitorBody).toHaveAttribute('data-dragging', 'false');
+    const rotatedYaw = Number(await monitorBody.getAttribute('data-yaw'));
+    expect(rotatedYaw).toBeGreaterThan(0);
+    const selectionAfterForward = await page.evaluate(
+      () => window.getSelection()?.toString() ?? '',
+    );
+    expect(selectionAfterForward).toBe('');
+
+    // Drag back to the left -> returns to front (0°) without text selection
+    await page.mouse.move(dragEndX, dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragStartX, dragY, { steps: 10 });
+    await expect(monitorBody).toHaveAttribute('data-dragging', 'true');
+    await page.mouse.up();
+    await expect(monitorBody).toHaveAttribute('data-yaw', '0');
+    await expect(monitorBody).toHaveAttribute('data-face', 'front');
+    const selectionAfterBack = await page.evaluate(
+      () => window.getSelection()?.toString() ?? '',
+    );
+    expect(selectionAfterBack).toBe('');
+
+    // Dragging inside .monitor-screen must NOT rotate the monitor
+    const screenBox = await page.getByTestId('monitor-screen').boundingBox();
+    expect(screenBox).not.toBeNull();
+    await page.mouse.move(screenBox!.x + 20, screenBox!.y + 18);
+    await page.mouse.down();
+    await page.mouse.move(screenBox!.x + 180, screenBox!.y + 18, {
+      steps: 8,
+    });
+    await expect(monitorBody).toHaveAttribute('data-dragging', 'false');
+    await expect(monitorBody).toHaveAttribute('data-yaw', '0');
+    await page.mouse.up();
+    await expect(monitorBody).toHaveAttribute('data-yaw', '0');
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+
+    // Enter BIOS -> check 4 tabs, POST codes ref modal, Hint modal (without jump button), Progress modal
+    await page.getByTestId('post-bios-btn').click();
+    const biosScreen = page.getByTestId('monitor-phase-bios');
+    await expect(biosScreen).toBeVisible();
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute(
+      'data-final-code',
+      'A9',
+    );
+    await expect(biosScreen).toContainText('Crucial MX500');
+
+    await page.getByTestId('post-codes-ref-btn').click();
+    await expect(page.getByTestId('post-codes-modal')).toBeVisible();
+    await expect(page.getByTestId('post-codes-modal')).toContainText('d6');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('post-codes-modal')).toBeHidden();
+    await expect(biosScreen).toBeVisible();
+
+    await page.getByTestId('bios-tab-monitor').click();
+    await expect(biosScreen).toContainText('1250 RPM');
+
+    await page.getByTestId('hint-btn').click();
+    await expect(page.getByTestId('hint-modal')).toBeVisible();
+    await expect(page.getByTestId('hint-jump-zone-btn')).toHaveCount(0);
+    await expect(page.getByTestId('hint-target-zone')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('hint-modal')).toBeHidden();
+    await expect(biosScreen).toBeVisible();
+
+    await page.getByTestId('progress-btn').click();
+    await expect(page.getByTestId('progress-modal')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('progress-modal')).toBeHidden();
+    await expect(biosScreen).toBeVisible();
+
+    await page.getByTestId('bios-tab-boot').click();
+    await expect(biosScreen).toContainText('Boot Option #1');
+    await page.getByTestId('bios-tab-exit').click();
+    await page.getByTestId('bios-discard-exit-btn').click();
+
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
+    await expect(page.getByTestId('monitor-phase-os_desktop')).toContainText(
+      'Учебная ОС Pro',
+    );
+
+    // Power off, remove SATA drive via direct 3D case click, install NVMe via Workbench Drawer, attach USB, complete 5-step OOBE
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
+
+    await openZoneFromOverview(page, 'case-node-storage', 'storage');
+    await page.getByRole('button', { name: 'Удалить накопитель' }).click();
+
+    await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('catalog-category-storage').click();
+    await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
+    await page.getByTestId('workbench-close-btn').click();
+
+    await openZoneFromOverview(page, 'case-node-psu-io', 'psu_io');
+    await page.getByTestId('toggle-bootable-usb').click();
+
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-bootmenu-btn').click();
+    await expect(page.getByTestId('monitor-phase-boot_menu')).toBeVisible();
+    await page.getByTestId('boot-menu-item-bootable_usb').click();
+
+    await expect(page.getByTestId('monitor-phase-os_installer')).toBeVisible();
+    await page
+      .getByTestId('os-edition-select')
+      .selectOption('alt_linux_workstation');
+    await page.getByTestId('os-next-btn').click();
+    await page.getByTestId('os-license-checkbox').check();
+    await page.getByTestId('os-next-btn').click();
+
+    await page.getByTestId('os-drive-drive-1').click();
+    await page.getByTestId('os-format-btn').click();
+    const gptTable = page.getByTestId('os-gpt-partition-table');
+    await expect(gptTable).toBeVisible();
+    await expect(gptTable).toContainText('EFI');
+    await expect(gptTable).toContainText('ext4');
+    await page.getByTestId('os-install-btn').click();
+
+    await page.getByTestId('os-to-oobe-btn').click();
+    await expect(page.getByTestId('os-oobe-form')).toBeVisible();
+    await page.getByTestId('os-oobe-hostname').fill('COLLEGE-WS-12');
+    await page.getByTestId('os-oobe-username').fill('petrov');
+    await page.getByTestId('os-oobe-network-mode').selectOption('static');
+    await page.getByTestId('os-oobe-ip').fill('192.168.42.10');
+    await page.getByTestId('os-oobe-mask').fill('255.255.255.0');
+    await page.getByTestId('os-oobe-gateway').fill('192.168.42.1');
+    await page.getByTestId('os-finish-reboot-btn').click();
+
+    const desktop = page.getByTestId('monitor-phase-os_desktop');
+    await expect(desktop).toBeVisible();
+    await expect(desktop).toContainText('Альт Линукс Рабочая станция');
+    await expect(desktop).toContainText('COLLEGE-WS-12');
+    await expect(desktop).toContainText('petrov');
+    await expect(desktop).toContainText('192.168.42.10');
+    await expect(desktop).toContainText('Samsung 970 EVO Plus');
+
+    await page.getByTestId('restart-btn').click();
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
+
+    expect(errors).toEqual([]);
+  });
+
+  test('verifies real WebGL 3D rendering, camera transitions, and zero pin clipping/overlap across overview & all 5 close-up zones on default and longest-name builds', async ({
+    page,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+
+    await assertNoQuickJumpTabs(page);
+    await assert3DSceneClean(page, 'overview (default)');
+
+    // Orbit-drag directly on the 3D WebGL canvas -> reveals reset button, resets cleanly without text selection
+    const canvasBox = await page.getByTestId('pc-case-3d-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    await page.mouse.move(canvasBox!.x + 40, canvasBox!.y + canvasBox!.height - 40);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox!.x + 170, canvasBox!.y + canvasBox!.height - 65, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    const resetOrbitBtn = page.getByRole('button', { name: 'Сброс ракурса' });
+    await expect(resetOrbitBtn).toBeVisible();
+    await resetOrbitBtn.click();
+    await expect(resetOrbitBtn).toHaveCount(0);
+    const canvasSelection = await page.evaluate(
+      () => window.getSelection()?.toString() ?? '',
+    );
+    expect(canvasSelection).toBe('');
+
+    const closeUpZones: Array<{
+      nodeTestId:
+        | 'case-node-cpu-ram'
+        | 'case-node-power-panel'
+        | 'case-node-gpu-pcie'
+        | 'case-node-storage'
+        | 'case-node-psu-io';
+      zone: 'cpu_ram' | 'power_panel' | 'gpu_pcie' | 'storage' | 'psu_io';
+    }> = [
+      { nodeTestId: 'case-node-cpu-ram', zone: 'cpu_ram' },
+      { nodeTestId: 'case-node-power-panel', zone: 'power_panel' },
+      { nodeTestId: 'case-node-gpu-pcie', zone: 'gpu_pcie' },
+      { nodeTestId: 'case-node-storage', zone: 'storage' },
+      { nodeTestId: 'case-node-psu-io', zone: 'psu_io' },
+    ];
+
+    for (const item of closeUpZones) {
+      await openZoneFromOverview(page, item.nodeTestId, item.zone);
+      await assert3DSceneClean(page, item.zone);
+    }
+    await page.getByTestId('system-unit-back-btn').click();
+
+    // Stress-test 3D scene & projected pins with the longest component names in the catalog
+    await page.getByTestId('preset-empty-btn').click();
+    await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('catalog-category-motherboard').click();
+    await page.getByTestId('catalog-item-mb-asus-tuf-b760-plus-wifi').click();
+    await page.getByTestId('catalog-category-cpu').click();
+    await page.getByTestId('catalog-item-cpu-i7-14700k').click();
+    await page.getByTestId('catalog-category-cooler').click();
+    await page.getByTestId('catalog-item-cooler-cm-hyper212').click();
+    await page.getByTestId('catalog-category-ram').click();
+    await page.getByTestId('catalog-item-ram-ddr5-32g-6000').click();
+    await page.getByTestId('catalog-item-ram-ddr5-32g-6000').click();
+    await page.getByTestId('catalog-category-psu').click();
+    await page.getByTestId('catalog-item-psu-bequiet-600w').click();
+    await page.getByTestId('catalog-category-gpu').click();
+    await page.getByTestId('catalog-item-gpu-gtx-1660s').click();
+    await page.getByTestId('catalog-category-storage').click();
+    await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
+    await page.getByTestId('catalog-item-hdd-sata-barracuda-2000').click();
+    await page.getByTestId('workbench-close-btn').click();
+
+    await assert3DSceneClean(page, 'overview (longest names)');
+    for (const item of closeUpZones) {
+      await openZoneFromOverview(page, item.nodeTestId, item.zone);
+      await assert3DSceneClean(page, `${item.zone} (longest names)`);
+    }
+
+    expect(errors).toEqual([]);
+  });
+
+  test('passes zero-overflow, compact-mobile-topbar, 2-tab mobile switcher, and responsive checks across 1440x900, 1024x768, 768x1024, and 390x844', async ({
+    page,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.goto('/');
+
+    // Desktop 1440x900
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByTestId('power-btn').click();
+    await assertResponsiveLayout(page, '1440x900 overview + post_logo');
+    await openZoneFromOverview(page, 'case-node-psu-io', 'psu_io');
+    await page.getByTestId('post-bios-btn').click();
+    await assertResponsiveLayout(page, '1440x900 psu_io + bios');
+
+    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await assertResponsiveLayout(page, '1440x900 psu_io + monitor rear');
+    await page.getByTestId('monitor-rotate-toggle-btn').click();
+
+    await page.getByTestId('workbench-toggle-btn').click();
+    await assertResponsiveLayout(page, '1440x900 workbench drawer open');
+    await page.getByTestId('workbench-close-btn').click();
+
+    // Laptop 1024x768 across 3D overview and all 5 close-up zones
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.getByTestId('system-unit-back-btn').click();
+    await assertResponsiveLayout(page, '1024x768 overview + bios');
+    for (const item of [
+      { node: 'case-node-cpu-ram', zone: 'cpu_ram' },
+      { node: 'case-node-power-panel', zone: 'power_panel' },
+      { node: 'case-node-gpu-pcie', zone: 'gpu_pcie' },
+      { node: 'case-node-storage', zone: 'storage' },
+      { node: 'case-node-psu-io', zone: 'psu_io' },
+    ] as const) {
+      await openZoneFromOverview(page, item.node, item.zone);
+      await assertResponsiveLayout(page, `1024x768 ${item.zone} + bios`);
+    }
+
+    // Tablet 768x1024: 2-tab mobile switcher + Workbench Drawer via TopBar
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(page.getByTestId('mobile-panel-schematic')).toBeVisible();
+    await expect(page.getByTestId('mobile-panel-monitor')).toBeVisible();
+    await expect(page.getByTestId('mobile-panel-workbench')).toHaveCount(0);
+    await expect(page.getByTestId('mobile-monitor-badge')).toContainText('BIOS');
+
+    await page.getByTestId('mobile-panel-schematic').click();
+    await page.getByTestId('system-unit-back-btn').click();
+    await assertResponsiveLayout(page, '768x1024 3D overview', 35.5);
+    await openZoneFromOverview(page, 'case-node-cpu-ram', 'cpu_ram');
+    await assertResponsiveLayout(page, '768x1024 closeup cpu_ram', 35.5);
+    await openZoneFromOverview(page, 'case-node-psu-io', 'psu_io');
+    await assertResponsiveLayout(page, '768x1024 closeup psu_io', 35.5);
+
+    await page.getByTestId('workbench-toggle-btn').click();
+    await assertResponsiveLayout(page, '768x1024 workbench drawer', 35.5);
+    await page.getByTestId('workbench-close-btn').click();
+
+    await page.getByTestId('mobile-panel-monitor').click();
+    await assertResponsiveLayout(page, '768x1024 monitor bios', 35.5);
+
+    // Mobile 390x844: compact TopBar <= 210px, zero quick-jump zones, direct 3D case click & 3D monitor
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('mobile-panel-schematic').click();
+    await page.getByTestId('system-unit-back-btn').click();
+    await assertNoQuickJumpTabs(page);
+
+    const topbarHeight = await page
+      .getByTestId('topbar')
+      .evaluate((el) => el.getBoundingClientRect().height);
+    expect(
+      topbarHeight,
+      `Mobile TopBar height (${topbarHeight.toFixed(1)}px) must stay compact (<= 210px)`,
+    ).toBeLessThanOrEqual(210);
+
+    await assertResponsiveLayout(
+      page,
+      '390x844 3D overview collapsed',
+      35.5,
+    );
+
+    await page.getByTestId('topbar-tools-toggle').click();
+    await assertResponsiveLayout(page, '390x844 topbar expanded', 35.5);
+    await page.getByTestId('topbar-tools-toggle').click();
+
+    await openZoneFromOverview(page, 'case-node-storage', 'storage');
+    await assertResponsiveLayout(page, '390x844 closeup storage', 35.5);
+
+    await page.getByTestId('workbench-toggle-btn').click();
+    await assertResponsiveLayout(page, '390x844 workbench drawer', 35.5);
+    await page.getByTestId('workbench-close-btn').click();
+
+    await page.getByTestId('mobile-panel-monitor').click();
+    await assertResponsiveLayout(page, '390x844 monitor front', 35.5);
+    await page.getByTestId('monitor-rotate-toggle-btn').click();
+    await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
+    await assertResponsiveLayout(page, '390x844 monitor rear', 35.5);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('renders all 4 drives cleanly in 3D storage close-up, tracks F12 Boot Menu OS drive on os_desktop, and passes 390x844 mobile bounds on BIOS Boot, OS Installer GPT/OOBE, and OS Desktop', async ({
+    page,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+
+    async function assertMonitorInnerBounds(
+      selector: string,
+      contextLabel: string,
+    ) {
+      const result = await page.evaluate((sel) => {
+        const scrollWidth = document.documentElement.scrollWidth;
+        const innerWidth = window.innerWidth;
+        const screenEl = document.querySelector('.monitor-screen');
+        const screenRect = screenEl?.getBoundingClientRect();
+        const nodes = Array.from(document.querySelectorAll(sel));
+        const issues: string[] = [];
+
+        if (scrollWidth > innerWidth) {
+          issues.push(
+            `Document horizontal overflow: scrollWidth=${scrollWidth} > innerWidth=${innerWidth}`,
+          );
+        }
+        if (!screenRect) {
+          issues.push('Missing .monitor-screen');
+        }
+        if (nodes.length === 0) {
+          issues.push(`No elements matched "${sel}"`);
+        }
+
+        if (screenRect) {
+          for (const node of nodes) {
+            const elements = [node, ...Array.from(node.querySelectorAll('*'))];
+            for (const el of elements) {
+              const style = window.getComputedStyle(el);
+              if (style.display === 'none' || style.visibility === 'hidden') {
+                continue;
+              }
+              const r = el.getBoundingClientRect();
+              if (r.width === 0 && r.height === 0) continue;
+              if (
+                r.left < screenRect.left - 1 ||
+                r.right > screenRect.right + 1 ||
+                r.left < -1 ||
+                r.right > innerWidth + 1
+              ) {
+                issues.push(
+                  `${el.tagName}.${el.className} overflows bounds: [${r.left.toFixed(1)}, ${r.right.toFixed(1)}] vs screen=[${screenRect.left.toFixed(1)}, ${screenRect.right.toFixed(1)}], vw=${innerWidth}`,
+                );
+              }
+            }
+          }
+        }
+        return issues;
+      }, selector);
+
+      expect(result, `Bounds issues at ${contextLabel}`).toEqual([]);
+    }
+
+    // 1. 4-drive ZoneStorage geometry check on desktop
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('catalog-category-storage').click();
+    await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
+    await page.getByTestId('catalog-item-ssd-m2-980pro-1000').click();
+    await page.getByTestId('catalog-item-hdd-sata-barracuda-2000').click();
+    await page.getByTestId('workbench-close-btn').click();
+
+    await openZoneFromOverview(page, 'case-node-storage', 'storage');
+    await expect(page.locator('.storage-drive-card')).toHaveCount(4);
+    const storageStrip = page.getByTestId('closeup-strip-storage');
+    await expect(storageStrip).toContainText('[SATA1]');
+    await expect(storageStrip).toContainText('[M2_1]');
+    await expect(storageStrip).toContainText('[M2_2]');
+    await expect(storageStrip).toContainText('[SATA2]');
+    await assert3DSceneClean(page, 'storage (4 drives)');
+
+    // 2. Two OS drives + F12 Boot Menu override -> os_desktop displays exact booted drive
+    await page.getByTestId('preset-working-btn').click();
+    await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('catalog-category-storage').click();
+    await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
+    await page.getByTestId('workbench-close-btn').click();
+
+    await openZoneFromOverview(page, 'case-node-psu-io', 'psu_io');
+    await page.getByTestId('toggle-bootable-usb').click();
+
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-bootmenu-btn').click();
+    await page.getByTestId('boot-menu-item-bootable_usb').click();
+    await page.getByTestId('os-next-btn').click();
+    await page.getByTestId('os-license-checkbox').check();
+    await page.getByTestId('os-next-btn').click();
+    await page.getByTestId('os-drive-drive-2').click();
+    await page.getByTestId('os-format-btn').click();
+    await page.getByTestId('os-install-btn').click();
+    await page.getByTestId('os-to-oobe-btn').click();
+    await page.getByTestId('os-finish-reboot-btn').click();
+
+    const desktop = page.getByTestId('monitor-phase-os_desktop');
+    await expect(desktop).toBeVisible();
+    await expect(desktop).toContainText('[M2_1] Samsung 970 EVO Plus');
+
+    await page.getByTestId('restart-btn').click();
+    await page.getByTestId('post-bootmenu-btn').click();
+    await page.getByTestId('boot-menu-item-drive-1').click();
+    await expect(desktop).toBeVisible();
+    await expect(desktop).toContainText('[SATA1] Crucial MX500');
+
+    await page.getByTestId('restart-btn').click();
+    await page.getByTestId('post-bootmenu-btn').click();
+    await page.getByTestId('boot-menu-item-drive-2').click();
+    await expect(desktop).toBeVisible();
+    await expect(desktop).toContainText('[M2_1] Samsung 970 EVO Plus');
+
+    // 3. Mobile (390x844) zero-overflow checks inside BiosScreen (boot), OsInstallerScreen (GPT + OOBE), and os_desktop
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('mobile-panel-monitor').click();
+    await assertMonitorInnerBounds('.os-window-bar', '390x844 os_desktop');
+    await assertResponsiveLayout(page, '390x844 os_desktop', 35.5);
+
+    await page.getByTestId('restart-btn').click();
+    await page.getByTestId('post-bios-btn').click();
+    await page.getByTestId('bios-tab-boot').click();
+    await assertMonitorInnerBounds('.bios-boot-row', '390x844 bios boot');
+    await assertResponsiveLayout(page, '390x844 bios boot', 35.5);
+
+    await page.getByTestId('bios-tab-exit').click();
+    await page.getByTestId('bios-discard-exit-btn').click();
+    await page.getByTestId('post-bootmenu-btn').click();
+    await page.getByTestId('boot-menu-item-bootable_usb').click();
+    await page.getByTestId('os-next-btn').click();
+    await page.getByTestId('os-license-checkbox').check();
+    await page.getByTestId('os-next-btn').click();
+    await page.getByTestId('os-drive-drive-2').click();
+    await page.getByTestId('os-format-btn').click();
+    await expect(page.getByTestId('os-gpt-partition-table')).toBeVisible();
+    await assertMonitorInnerBounds(
+      '.installer-gpt-row',
+      '390x844 installer step 3 GPT',
+    );
+    await assertResponsiveLayout(page, '390x844 installer step 3 GPT', 35.5);
+
+    await page.getByTestId('os-install-btn').click();
+    await page.getByTestId('os-to-oobe-btn').click();
+    await expect(page.getByTestId('os-oobe-form')).toBeVisible();
+    await page.getByTestId('os-oobe-network-mode').selectOption('static');
+    await assertMonitorInnerBounds(
+      '[data-testid="os-oobe-form"]',
+      '390x844 installer step 5 OOBE',
+    );
+    await assertResponsiveLayout(page, '390x844 installer step 5 OOBE', 35.5);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('supports bare-mesh 3D raycast clicking (away from pins), 4 simultaneous SATA drives, zero vertical clipping across all 5 close-ups at 1440x900, and non-overlapping WebGL-disabled & context-lost fallbacks', async ({
+    page,
+    browser,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.waitForTimeout(400);
+
+    // 1. Zero vertical clipping across all 5 close-up zones at 1440x900
+    for (const [nodeTestId, zone] of [
+      ['case-node-cpu-ram', 'cpu_ram'],
+      ['case-node-power-panel', 'power_panel'],
+      ['case-node-gpu-pcie', 'gpu_pcie'],
+      ['case-node-storage', 'storage'],
+      ['case-node-psu-io', 'psu_io'],
+    ] as const) {
+      await openZoneFromOverview(page, nodeTestId, zone);
+      await assert3DSceneClean(page, `1440x900 ${zone}`);
+      const clip = await page.evaluate(() => ({
+        scrollH: document.documentElement.scrollHeight,
+        innerH: window.innerHeight,
+      }));
+      expect(
+        clip.scrollH,
+        `Vertical clipping in ${zone} at 1440x900`,
+      ).toBeLessThanOrEqual(clip.innerH + 2);
+    }
+    await page.getByTestId('system-unit-back-btn').click();
+    await page.waitForTimeout(450);
+
+    // 2. Direct bare-mesh 3D raycast clicks directly on <canvas> pixels (away from .scene3d-pin buttons)
+    const canvasBox = await page.getByTestId('pc-case-3d-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    for (const [fx, fy, expectedZone] of [
+      [0.35, 0.34, 'cpu_ram'],
+      [0.38, 0.56, 'gpu_pcie'],
+      [0.3, 0.8, 'psu_io'],
+      [0.72, 0.45, 'storage'],
+    ] as const) {
+      const back = page.getByTestId('system-unit-back-btn');
+      if (await back.isVisible()) {
+        await back.click();
+        await page.waitForTimeout(450);
+      }
+      const cx = canvasBox!.x + canvasBox!.width * fx;
+      const cy = canvasBox!.y + canvasBox!.height * fy;
+      const hitTag = await page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? '',
+        { x: cx, y: cy },
+      );
+      expect(hitTag, `Expected bare <canvas> click for ${expectedZone}`).toBe(
+        'CANVAS',
+      );
+      await page.mouse.click(cx, cy);
+      await expect(page.getByTestId(`closeup-zone-${expectedZone}`)).toBeVisible();
+    }
+    await page.getByTestId('system-unit-back-btn').click();
+
+    // 3. 4 simultaneous SATA drives fit cleanly with zero overlapping pins
+    await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('catalog-category-storage').click();
+    await page.getByTestId('catalog-item-ssd-sata-mx500-500').click();
+    await page.getByTestId('catalog-item-hdd-sata-wdblue-1000').click();
+    await page.getByTestId('catalog-item-hdd-sata-barracuda-2000').click();
+    await page.getByTestId('workbench-close-btn').click();
+    await openZoneFromOverview(page, 'case-node-storage', 'storage');
+    await expect(page.locator('.scene3d-pin')).toHaveCount(8);
+    await assert3DSceneClean(page, 'storage (4 simultaneous SATA drives)');
+    await page.getByTestId('system-unit-back-btn').click();
+
+    // 4. WebGL context loss transitions cleanly to non-WebGL fallback without overlapping pins
+    const ctxLossPrevented = await page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="pc-case-3d-canvas"]');
+      if (!canvas) return false;
+      const ev = new Event('webglcontextlost', { cancelable: true });
+      canvas.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    });
+    expect(ctxLossPrevented).toBe(true);
+    await expect(page.locator('.scene3d-viewport')).toHaveAttribute(
+      'data-webgl',
+      'false',
+    );
+    await expect(page.locator('.scene3d-fallback-backdrop')).toBeVisible();
+
+    expect(errors).toEqual([]);
+
+    // 5. WebGL completely disabled browser still projects & separates all pins cleanly
+    const noGlPage = await browser.newPage({
+      viewport: { width: 1440, height: 900 },
+    });
+    const noGlPageErrors: string[] = [];
+    noGlPage.on('pageerror', (err) => noGlPageErrors.push(err.message));
+    await noGlPage.addInitScript(() => {
+      const orig = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        type: string,
+        ...args: unknown[]
+      ) {
+        if (
+          type === 'webgl' ||
+          type === 'webgl2' ||
+          type === 'experimental-webgl'
+        ) {
+          return null;
+        }
+        return orig.apply(this, [type, ...args] as Parameters<typeof orig>);
+      } as typeof HTMLCanvasElement.prototype.getContext;
+    });
+    await noGlPage.goto('/');
+    await noGlPage.waitForTimeout(300);
+
+    await expect(noGlPage.locator('.scene3d-viewport')).toHaveAttribute(
+      'data-webgl',
+      'false',
+    );
+    await expect(noGlPage.locator('.scene3d-fallback-backdrop')).toBeVisible();
+    const fallbackPinCheck = await noGlPage.evaluate(() => {
+      const vp = document
+        .querySelector('.scene3d-viewport')!
+        .getBoundingClientRect();
+      const pins = Array.from(
+        document.querySelectorAll<HTMLElement>('.scene3d-pin'),
+      ).map((el) => ({
+        id: el.getAttribute('data-testid') ?? 'pin',
+        r: el.getBoundingClientRect(),
+      }));
+      const errs: string[] = [];
+      for (const p of pins) {
+        if (
+          p.r.left < vp.left - 2 ||
+          p.r.right > vp.right + 2 ||
+          p.r.top < vp.top - 2 ||
+          p.r.bottom > vp.bottom + 2
+        ) {
+          errs.push(`Out of bounds: ${p.id}`);
+        }
+      }
+      for (let i = 0; i < pins.length; i += 1) {
+        for (let j = i + 1; j < pins.length; j += 1) {
+          const ox =
+            Math.min(pins[i].r.right, pins[j].r.right) -
+            Math.max(pins[i].r.left, pins[j].r.left);
+          const oy =
+            Math.min(pins[i].r.bottom, pins[j].r.bottom) -
+            Math.max(pins[i].r.top, pins[j].r.top);
+          if (ox > 2 && oy > 2) {
+            errs.push(`Overlap: ${pins[i].id} vs ${pins[j].id}`);
+          }
+        }
+      }
+      return { count: pins.length, errs };
+    });
+    expect(fallbackPinCheck.count).toBe(5);
+    expect(fallbackPinCheck.errs).toEqual([]);
+
+    // Clicking a fallback pin opens the close-up view cleanly
+    await noGlPage.getByTestId('case-node-cpu-ram').click();
+    await expect(noGlPage.getByTestId('closeup-zone-cpu_ram')).toBeVisible();
+    expect(noGlPageErrors).toEqual([]);
+    await noGlPage.close();
+  });
+});
