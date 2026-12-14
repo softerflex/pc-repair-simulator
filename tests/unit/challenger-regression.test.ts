@@ -774,9 +774,9 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
       }
     });
 
-    it('separates all 4 rear Monitor3D pins/tags across desktop, laptop, and mobile at yaw 91°/135°/180°', () => {
+    it('separates all 3 rear Monitor3D anchors across desktop, laptop, and mobile at yaw 91°/135°/180°', () => {
       const built = buildMonitorScene(createWorkingRigState());
-      expect(built.rearAnchors).toHaveLength(4);
+      expect(built.rearAnchors).toHaveLength(3);
       try {
         const viewports = [
           { w: 720, h: 320 },

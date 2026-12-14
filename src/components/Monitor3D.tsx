@@ -8,7 +8,6 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import * as THREE from 'three';
-import { getGpuById, getMotherboardById } from '../data';
 import type { RigAction } from '../engine';
 import type { MonitorInput } from '../types/hardware';
 import type { RigState } from '../types/rig';
@@ -20,7 +19,6 @@ import {
   computeMonitorOverlayRect,
   isMonitorRearVisible,
   normalizeMonitorYaw,
-  resolveMonitorCableSelection,
   snapMonitorYaw,
 } from '../utils/monitor3d';
 import { MonitorScreen } from './MonitorScreen';
@@ -43,12 +41,29 @@ const PORT_META: Record<
   DisplayPort: { shortLabel: 'DP', specLabel: 'DisplayPort' },
 };
 
-const HOVER_LABELS: Record<string, string> = {
-  'monitor-3d-port-HDMI': 'HDMI (цифровой) — нажмите для выбора входа',
-  'monitor-3d-port-DisplayPort':
-    'DisplayPort (DP) — нажмите для выбора входа',
-  'monitor-3d-rocker-switch': 'Тумблер питания (I / O) — нажмите для переключения',
-};
+function getMonitorHoverLabel(hitId: string, powerOn: boolean): string | null {
+  if (hitId === 'monitor-3d-port-HDMI') {
+    return 'HDMI (цифровой) — нажмите для выбора входа';
+  }
+  if (hitId === 'monitor-3d-port-DisplayPort') {
+    return 'DisplayPort (DP) — нажмите для выбора входа';
+  }
+  if (hitId === 'monitor-3d-ac-cord') {
+    return powerOn
+      ? 'Кабель питания 220V IEC C14 (подключён) — нажмите, чтобы отключить'
+      : '220V IEC C14 (кабель отключён) — нажмите, чтобы вставить провод питания';
+  }
+  return null;
+}
+
+function isObjectVisible(obj: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent;
+  }
+  return true;
+}
 
 const NON_DRAG_INTERACTIVE_SELECTOR =
   'button, input, select, option, textarea, label, a, .monitor-3d-face-rear';
@@ -96,12 +111,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
 
   const rearVisible = isMonitorRearVisible(yawDeg);
   const displayYaw = Math.abs(Math.round(normalizeMonitorYaw(yawDeg)));
-
-  const mb = getMotherboardById(state.motherboardId) ?? null;
-  const gpu = getGpuById(state.gpuId) ?? null;
-  const { monitor, cables } = state;
-  const cableTarget = cables.monitorCable.target;
-  const cablePort = cables.monitorCable.port;
+  const { monitor } = state;
 
   // Synchronous camera zoom-in/out, overlay quad alignment & WebGL projection
   const syncProjectionNow = useCallback(
@@ -356,7 +366,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Update reusable screen CanvasTexture, LEDs, rocker switch & video cable in-place
+  // 2. Update reusable screen CanvasTexture, LEDs, 220V AC cord & video cable in-place
   useEffect(() => {
     const built = builtRef.current;
     if (!built) return;
@@ -381,7 +391,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     state.activeFaultId,
   ]);
 
-  // 3. Synchronize hover emissive highlight on 3D rear ports & rocker switch
+  // 3. Synchronize hover emissive highlight on 3D rear ports & AC power cord
   useEffect(() => {
     const built = builtRef.current;
     if (!built) return;
@@ -394,43 +404,19 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     ) {
       rendererRef.current.render(sceneRef.current, cameraRef.current);
     }
-  }, [hoveredHitId, rearVisible]);
+  }, [hoveredHitId, rearVisible, state.monitor.powerOn, state.monitor.inputSource]);
 
   // 4. Synchronously project camera zoom & front overlay whenever yaw or rear visibility changes
   useLayoutEffect(() => {
     syncProjectionNow(yawDeg, true);
   }, [yawDeg, rearVisible, syncProjectionNow]);
 
-  const handleTargetChange = (nextTarget: 'none' | 'mobo' | 'gpu') => {
-    const resolved = resolveMonitorCableSelection(
-      nextTarget,
-      cables.monitorCable.port,
-      monitor.inputSource,
-      mb,
-      gpu,
-    );
-    dispatch({
-      type: 'SET_MONITOR_CABLE',
-      target: resolved.target,
-      port: resolved.port,
-    });
-  };
-
-  const handlePortChange = (nextPort: MonitorInput) => {
-    const target =
-      cableTarget === 'none' ? (gpu ? 'gpu' : 'mobo') : cableTarget;
-    dispatch({
-      type: 'SET_MONITOR_CABLE',
-      target,
-      port: nextPort,
-    });
-  };
-
   const pickInteractiveAt = (
     clientX: number,
     clientY: number,
   ): { hitId: string; action: RigAction } | null => {
     if (!webglReadyRef.current) return null;
+    if (!isMonitorRearVisible(yawRef.current)) return null;
     const canvas = canvasRef.current;
     const camera = cameraRef.current;
     const built = builtRef.current;
@@ -447,16 +433,14 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(built.interactiveMeshes, true);
-    const isRear = isMonitorRearVisible(yawRef.current);
 
     for (const hit of hits) {
+      if (!isObjectVisible(hit.object)) continue;
       const { hitId, action } = hit.object.userData as {
         hitId?: string;
         action?: RigAction;
       };
       if (!hitId || !action) continue;
-      if (isRear && hitId === 'monitor-bezel-power') continue;
-      if (!isRear && hitId !== 'monitor-bezel-power') continue;
       return { hitId, action };
     }
     return null;
@@ -562,7 +546,9 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
   };
 
   const hoverLabel =
-    rearVisible && hoveredHitId ? HOVER_LABELS[hoveredHitId] ?? null : null;
+    rearVisible && hoveredHitId
+      ? getMonitorHoverLabel(hoveredHitId, monitor.powerOn)
+      : null;
 
   return (
     <section
@@ -571,13 +557,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
       aria-label="Интерактивный 3D-монитор"
     >
       <div className="monitor-3d-toolbar">
-        <div className="monitor-3d-toolbar-info">
-          <h2 className="panel-title">Монитор 24&quot;</h2>
-          <span className="monitor-yaw-badge" data-testid="monitor-yaw-badge">
-            {displayYaw}° · {rearVisible ? 'Задняя панель' : 'Экран'}
-          </span>
-        </div>
-
+        <h2 className="panel-title">Монитор 24&quot;</h2>
         <span className="monitor-3d-rotate-cue" aria-hidden="true">
           Вращайте курсором ↔
         </span>
@@ -712,17 +692,34 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
                   </text>
                   <rect
                     x="392"
-                    y="98"
+                    y="124"
                     width="64"
-                    height="146"
-                    rx="3"
-                    fill="#475569"
+                    height="94"
+                    rx="4"
+                    fill="#1e242d"
                     stroke="#94a3b8"
                     strokeWidth="1.5"
                   />
+                  <rect
+                    x="408"
+                    y="152"
+                    width="32"
+                    height="24"
+                    rx="3"
+                    fill="#0f1318"
+                    stroke="#64748b"
+                    strokeWidth="1.5"
+                  />
+                  {!monitor.powerOn && (
+                    <>
+                      <rect x="414" y="159" width="4" height="10" fill="#eab308" />
+                      <rect x="422" y="156" width="4" height="10" fill="#eab308" />
+                      <rect x="430" y="159" width="4" height="10" fill="#eab308" />
+                    </>
+                  )}
                   <text
                     x="464"
-                    y="144"
+                    y="164"
                     fill="#fef3c7"
                     fontSize="12"
                     fontFamily="monospace"
@@ -732,17 +729,31 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
                   </text>
                   <text
                     x="464"
-                    y="212"
-                    fill="#86efac"
-                    fontSize="12"
+                    y="182"
+                    fill="#cbd5e1"
+                    fontSize="11"
                     fontFamily="monospace"
                     fontWeight="700"
                   >
-                    I / O
+                    IEC C14
                   </text>
                 </g>
               )}
             </svg>
+          )}
+
+          {/* Non-WebGL fallback button for 220V IEC C14 monitor power cord */}
+          {!webglReady && rearVisible && (
+            <button
+              type="button"
+              data-testid="monitor-3d-ac-cord"
+              className={`monitor-fallback-ac-btn ${monitor.powerOn ? 'is-plugged' : 'is-unplugged'}`}
+              onClick={() => dispatch({ type: 'TOGGLE_MONITOR_POWER' })}
+            >
+              {monitor.powerOn
+                ? '220V IEC C14 · кабель вставлен'
+                : '220V IEC C14 · вставить кабель'}
+            </button>
           )}
 
           {/* Logical orientation & drag state host + Projected Interactive Front Overlay */}
@@ -781,152 +792,54 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
           )}
         </div>
 
-        {/* Accessible compact rear I/O & cable routing strip below unobstructed 3D rear view */}
+        {/* Minimal monitor video input selector below 3D rear view */}
         <div
           className={`monitor-3d-face-rear ${rearVisible ? 'is-active' : 'is-inactive'}`}
           data-testid="monitor-rear-panel"
           aria-hidden={!rearVisible ? 'true' : undefined}
         >
-          <div className="monitor-rear-header">
-            <span className="monitor-rear-heading">
-              Задняя панель · VESA 100×100 · 220V IEC C14
-            </span>
-            <span className="monitor-input-pill">
-              OSD вход: {monitor.inputSource} ·{' '}
-              {monitor.powerOn ? 'ВКЛ' : 'ВЫКЛ'}
-            </span>
-          </div>
+          <span className="monitor-rear-label">Видеовход монитора</span>
+          <div
+            className="monitor-rear-inputs-row"
+            role="group"
+            aria-label="Выбор видеовхода монитора"
+          >
+            {MONITOR_VIDEO_INPUTS.map((port) => {
+              const isActiveInput = monitor.inputSource === port;
 
-          <div className="monitor-rear-compact-grid">
-            <div className="monitor-rear-inputs-row">
-              {MONITOR_VIDEO_INPUTS.map((port) => {
-                const isActiveInput = monitor.inputSource === port;
-                const isPluggedHere =
-                  cableTarget !== 'none' && cablePort === port;
-
-                return (
-                  <button
-                    key={port}
-                    type="button"
-                    data-testid={`monitor-rear-input-${port}`}
-                    aria-pressed={isActiveInput}
-                    className={`monitor-rear-port-btn ${isActiveInput ? 'is-selected' : ''} ${isPluggedHere ? 'is-plugged' : ''}`}
-                    onClick={() =>
-                      dispatch({
-                        type: 'SET_MONITOR_INPUT',
-                        inputSource: port,
-                      })
-                    }
-                  >
-                    <span className="monitor-rear-port-info">
-                      <strong>{port}</strong>
-                      <small>{PORT_META[port].specLabel}</small>
+              return (
+                <button
+                  key={port}
+                  type="button"
+                  data-testid={`monitor-rear-input-${port}`}
+                  aria-pressed={isActiveInput}
+                  className={`monitor-rear-port-btn ${isActiveInput ? 'is-selected' : ''}`}
+                  onClick={() =>
+                    dispatch({
+                      type: 'SET_MONITOR_INPUT',
+                      inputSource: port,
+                    })
+                  }
+                >
+                  <span className="monitor-rear-port-info">
+                    <strong>{port}</strong>
+                    <small>{PORT_META[port].specLabel}</small>
+                  </span>
+                  {isActiveInput && (
+                    <span className="monitor-port-tag monitor-port-tag-active">
+                      {PORT_META[port].shortLabel}
                     </span>
-                    {(isActiveInput || isPluggedHere) && (
-                      <span className="monitor-rear-port-badges">
-                        {isActiveInput && (
-                          <span className="monitor-port-tag monitor-port-tag-active">
-                            {PORT_META[port].shortLabel}
-                          </span>
-                        )}
-                        {isPluggedHere && (
-                          <span className="monitor-port-tag monitor-port-tag-plugged">
-                            {cableTarget === 'gpu' ? 'GPU' : 'Плата'}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-
-              <button
-                type="button"
-                data-testid="monitor-rear-power-btn"
-                aria-pressed={monitor.powerOn}
-                className={`monitor-rear-power-btn ${monitor.powerOn ? 'is-on' : 'is-off'}`}
-                onClick={() => dispatch({ type: 'TOGGLE_MONITOR_POWER' })}
-              >
-                <span className="monitor-rocker-switch" aria-hidden="true">
-                  <span
-                    className={`monitor-rocker-half ${monitor.powerOn ? 'active-on' : ''}`}
-                  >
-                    I
-                  </span>
-                  <span
-                    className={`monitor-rocker-half ${!monitor.powerOn ? 'active-off' : ''}`}
-                  >
-                    O
-                  </span>
-                </span>
-                <span className="monitor-power-btn-text">
-                  <strong>
-                    Питание: {monitor.powerOn ? 'ВКЛ (I)' : 'ВЫКЛ (O)'}
-                  </strong>
-                  <small>220V IEC C14</small>
-                </span>
-              </button>
-            </div>
-
-            <div className="monitor-rear-cable-strip">
-              <label className="monitor-rear-select-field">
-                <span>Видеовыход на ПК:</span>
-                <select
-                  data-testid="monitor-rear-cable-target"
-                  className="select-control select-xs"
-                  value={cableTarget}
-                  onChange={(e) =>
-                    handleTargetChange(
-                      e.target.value as 'none' | 'mobo' | 'gpu',
-                    )
-                  }
-                >
-                  <option value="none">Не подключён</option>
-                  <option value="mobo">
-                    Плата (
-                    {mb && mb.onboardVideoOutputs.length > 0
-                      ? mb.onboardVideoOutputs.join('/')
-                      : 'нет'}
-                    )
-                  </option>
-                  <option value="gpu" disabled={!gpu}>
-                    Видеокарта ({gpu ? gpu.videoOutputs.join('/') : 'нет'})
-                  </option>
-                </select>
-              </label>
-
-              <label className="monitor-rear-select-field">
-                <span>Разъём кабеля:</span>
-                <select
-                  data-testid="monitor-rear-cable-port"
-                  className="select-control select-xs"
-                  value={cablePort ?? monitor.inputSource}
-                  disabled={cableTarget === 'none'}
-                  onChange={(e) =>
-                    handlePortChange(e.target.value as MonitorInput)
-                  }
-                >
-                  {MONITOR_VIDEO_INPUTS.map((port) => (
-                    <option key={port} value={port}>
-                      {port}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <p className="monitor-rear-cable-summary">
-                {cableTarget === 'none'
-                  ? 'Видеокабель отключён от системного блока.'
-                  : `Кабель: ${cableTarget === 'gpu' ? 'видеокарта' : 'мат. плата'} (${cablePort ?? monitor.inputSource}) → монитор (${cablePort ?? monitor.inputSource}).`}
-              </p>
-            </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <p className="monitor-3d-drag-hint">
           {rearVisible
-            ? 'Потяните монитор курсором в сторону, чтобы вернуться к экрану · Нажимайте прямо на 3D-порты'
-            : 'Зажмите и потяните монитор курсором влево или вправо, чтобы развернуть его к портам'}
+            ? 'Потяните монитор курсором в сторону · Нажимайте прямо на 3D-разъёмы'
+            : 'Зажмите и потяните монитор курсором влево или вправо, чтобы развернуть к портам'}
         </p>
       </div>
     </section>

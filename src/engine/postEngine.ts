@@ -59,7 +59,7 @@ export function evaluateVideoSignal(
   if (!state.monitor.powerOn) {
     return {
       hasSignal: false,
-      reasonRu: 'Монитор выключен',
+      reasonRu: 'Нет питания монитора (220V IEC C14)',
     };
   }
 

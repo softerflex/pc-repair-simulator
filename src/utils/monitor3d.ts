@@ -61,15 +61,14 @@ export const MONITOR_CAMERA_TARGET_Y =
 export const MONITOR_REAR_CAMERA_TARGET_Y = -0.16;
 
 export interface MonitorPortDescriptor {
-  id: MonitorInput | 'iec_c14' | 'power_switch';
-  kind: 'video' | 'power_inlet' | 'power_switch';
+  id: MonitorInput | 'iec_c14';
+  kind: 'video' | 'power_inlet';
   label: string;
   shortLabel: string;
   specLabel: string;
   silkscreen: string;
   pinTestId: string;
   rearButtonTestId?: string;
-  frontButtonTestId?: string;
 }
 
 export const MONITOR_PORT_DESCRIPTORS: readonly MonitorPortDescriptor[] = [
@@ -98,20 +97,9 @@ export const MONITOR_PORT_DESCRIPTORS: readonly MonitorPortDescriptor[] = [
     kind: 'power_inlet',
     label: '220V IEC C14',
     shortLabel: '220V IEC C14',
-    specLabel: 'AC 220V Inlet',
+    specLabel: 'Кабель питания 220В',
     silkscreen: '220V IEC C14',
-    pinTestId: 'monitor-3d-tag-iec-c14',
-  },
-  {
-    id: 'power_switch',
-    kind: 'power_switch',
-    label: 'Тумблер питания (I / O)',
-    shortLabel: 'I / O',
-    specLabel: 'Выключатель питания (I / O)',
-    silkscreen: 'I / O',
-    pinTestId: 'monitor-3d-pin-power',
-    rearButtonTestId: 'monitor-rear-power-btn',
-    frontButtonTestId: 'monitor-bezel-power-btn',
+    pinTestId: 'monitor-3d-ac-cord',
   },
 ];
 

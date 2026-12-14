@@ -1105,24 +1105,6 @@
   gap: 8px;
 }
 
-.monitor-3d-toolbar-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.monitor-yaw-badge {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-alt);
-  color: var(--text-secondary);
-}
-
 .monitor-3d-rotate-cue {
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1173,7 +1155,7 @@
 }
 
 .monitor-3d-viewport.is-rear {
-  height: 368px;
+  height: 448px;
 }
 
 .monitor-3d-viewport:active,
@@ -1198,6 +1180,26 @@
   height: 100%;
   pointer-events: none;
   z-index: 1;
+}
+
+.monitor-fallback-ac-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #d99626;
+  background: rgba(24, 28, 34, 0.92);
+  color: #faf8f3;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.monitor-fallback-ac-btn.is-plugged {
+  border-color: #2f965d;
 }
 
 .monitor-3d-body {
@@ -1291,7 +1293,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 3px 4px 4px;
+  padding: 5px 6px;
   color: #a8b0bc;
   flex-shrink: 0;
 }
@@ -1341,31 +1343,6 @@
   background: #d99626;
 }
 
-.monitor-chin-power-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 32px;
-  padding: 3px 9px;
-  border-radius: 3px;
-  border: 1px solid #474f5c;
-  background: #2a3038;
-  color: #e2e8f0;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-}
-
-.monitor-chin-power-btn:hover {
-  background: #363d47;
-  border-color: #6b7485;
-}
-
-.monitor-chin-power-btn.is-off {
-  border-color: #c79a4e;
-  color: #f3d08b;
-}
-
 .monitor-3d-drag-hint {
   margin: 0;
   padding: 2px 6px;
@@ -1377,7 +1354,7 @@
   -webkit-user-select: none;
 }
 
-/* Compact Accessible Rear I/O & Cable Strip (<= 185px tall on desktop) */
+/* Minimal Monitor Video Input Strip (<= 82px tall on desktop) */
 .monitor-3d-face-rear {
   background: #1e2228;
   border: 1px solid #353b45;
@@ -1394,15 +1371,7 @@
   display: none;
 }
 
-.monitor-rear-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.monitor-rear-heading {
+.monitor-rear-label {
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
@@ -1410,26 +1379,9 @@
   color: #e6ecf4;
 }
 
-.monitor-input-pill {
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  border: 1px solid #546072;
-  background: #14181e;
-  font-size: 10.5px;
-  font-family: var(--font-mono);
-  color: #e6ecf4;
-}
-
-.monitor-rear-compact-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-
 .monitor-rear-inputs-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   min-width: 0;
 }
@@ -1441,7 +1393,7 @@
   gap: 6px;
   width: 100%;
   min-height: 40px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   border-radius: 4px;
   border: 1px solid #414a57;
   background: #161a20;
@@ -1459,10 +1411,6 @@
 .monitor-rear-port-btn.is-selected {
   border-color: #d99626;
   background: #2b2416;
-}
-
-.monitor-rear-port-btn.is-plugged {
-  box-shadow: inset 3px 0 0 #22c55e;
 }
 
 .monitor-rear-port-info {
@@ -1488,142 +1436,20 @@
   text-overflow: ellipsis;
 }
 
-.monitor-rear-port-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  justify-content: flex-end;
-  flex-shrink: 0;
-}
-
 .monitor-port-tag {
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
-  padding: 1px 4px;
+  padding: 1px 5px;
   border-radius: 3px;
   border: 1px solid;
+  flex-shrink: 0;
 }
 
 .monitor-port-tag-active {
   background: #8c5a13;
   border-color: #d99626;
   color: #fffbeb;
-}
-
-.monitor-port-tag-plugged {
-  background: #16442c;
-  border-color: #34a86c;
-  color: #c8f5dc;
-}
-
-.monitor-rear-power-btn {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 40px;
-  padding: 4px 8px;
-  border-radius: 4px;
-  border: 1px solid #414a57;
-  background: #161a20;
-  color: #f1f5f9;
-  text-align: left;
-  min-width: 0;
-}
-
-.monitor-rear-power-btn:hover {
-  border-color: #9ca3af;
-  background: #1e242d;
-}
-
-.monitor-rear-power-btn.is-on {
-  border-color: #2f965d;
-}
-
-.monitor-rocker-switch {
-  display: inline-flex;
-  flex-direction: column;
-  border: 1px solid #64748b;
-  border-radius: 3px;
-  overflow: hidden;
-  width: 22px;
-  flex-shrink: 0;
-  background: #0d1014;
-}
-
-.monitor-rocker-half {
-  padding: 1px 0;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 1.15;
-  color: #94a3b8;
-  background: #1b2028;
-}
-
-.monitor-rocker-half.active-on {
-  background: #1f7a4c;
-  color: #ffffff;
-}
-
-.monitor-rocker-half.active-off {
-  background: #8f2d26;
-  color: #ffffff;
-}
-
-.monitor-power-btn-text {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.monitor-power-btn-text strong {
-  font-size: 11.5px;
-  color: #ffffff;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.monitor-power-btn-text small {
-  font-size: 10px;
-  color: #c4ccd8;
-  white-space: nowrap;
-}
-
-.monitor-rear-cable-strip {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 8px;
-  align-items: end;
-  background: #171b21;
-  border: 1px solid #323944;
-  border-radius: 4px;
-  padding: 6px 8px;
-}
-
-.monitor-rear-select-field {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  font-weight: 600;
-  color: #e2e8f0;
-  min-width: 0;
-}
-
-.monitor-rear-select-field span {
-  white-space: nowrap;
-}
-
-.monitor-rear-select-field .select-control {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--text-primary);
-  background: #faf8f3;
 }
 
 .form-field {
@@ -1633,13 +1459,6 @@
   font-size: 11.5px;
   font-weight: 600;
   color: var(--text-secondary);
-}
-
-.monitor-rear-cable-summary {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 11px;
-  color: #dce4ef;
 }
 
 /* ==================== MONITOR LIVE SCREEN PHASES ==================== */
@@ -2983,7 +2802,7 @@
   }
 
   .monitor-3d-viewport.is-rear {
-    height: 324px;
+    height: 386px;
   }
 }
 
@@ -3081,7 +2900,6 @@
   .catalog-tab-btn,
   .bios-tab-btn,
   .scene3d-back-btn,
-  .monitor-chin-power-btn,
   .scene3d-pin,
   .select-control,
   .select-sm,
@@ -3164,11 +2982,6 @@
     padding: 1px 4px;
   }
 
-  .monitor-chin-power-btn {
-    padding: 2px 7px;
-    font-size: 10px;
-  }
-
   .monitor-post-screen {
     padding: 8px 9px;
     gap: 6px;
@@ -3230,8 +3043,6 @@
     padding: 4px 8px;
   }
 
-  .monitor-rear-inputs-row,
-  .monitor-rear-cable-strip,
   .post-summary-grid,
   .os-sys-grid,
   .installer-oobe-grid {

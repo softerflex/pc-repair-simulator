@@ -10,8 +10,8 @@ import {
 import { MONITOR_PORT_LABELS } from '../utils/portLabels';
 
 export interface MonitorRearAnchor {
-  id: MonitorInput | 'iec_c14' | 'power_switch';
-  kind: 'video' | 'power_inlet' | 'power_switch';
+  id: MonitorInput | 'iec_c14';
+  kind: 'video' | 'power_inlet';
   testId: string;
   label: string;
   sublabel?: string;
@@ -28,11 +28,9 @@ export interface BuiltMonitorScene {
   screenCtx: CanvasRenderingContext2D | null;
   screenTexture: THREE.CanvasTexture | null;
   bezelLedMat: THREE.MeshStandardMaterial;
-  bezelPowerMesh: THREE.Mesh;
-  rockerPivot: THREE.Group;
-  rockerMatI: THREE.MeshStandardMaterial;
-  rockerMatO: THREE.MeshStandardMaterial;
-  rockerRimMat: THREE.MeshStandardMaterial;
+  iecRimMat: THREE.MeshStandardMaterial;
+  iecLedMat: THREE.MeshStandardMaterial;
+  acCordGroup: THREE.Group;
   cableGroup: THREE.Group;
   portSocketPositions: Record<MonitorInput, THREE.Vector3>;
   portRingMats: Record<MonitorInput, THREE.MeshStandardMaterial>;
@@ -68,18 +66,69 @@ function createCanvasTexture(
   return tex;
 }
 
-function createRockerLabelTexture(symbol: 'I' | 'O'): THREE.CanvasTexture | null {
-  return createCanvasTexture(256, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#181e26';
+/** High-DPI authentic 3-slot female IEC C13 connector face for the unplugged monitor power plug */
+function createIecC13FaceTexture(): THREE.CanvasTexture | null {
+  return createCanvasTexture(512, 384, (ctx, w, h) => {
+    ctx.fillStyle = '#181d25';
     ctx.fillRect(0, 0, w, h);
+
+    // Outer beveled trapezoidal IEC C13 female housing rim
+    ctx.fillStyle = '#090c10';
+    ctx.beginPath();
+    ctx.moveTo(82, 26);
+    ctx.lineTo(w - 82, 26);
+    ctx.lineTo(w - 28, 96);
+    ctx.lineTo(w - 28, h - 26);
+    ctx.lineTo(28, h - 26);
+    ctx.lineTo(28, 96);
+    ctx.closePath();
+    ctx.fill();
     ctx.strokeStyle = '#94a3b8';
     ctx.lineWidth = 10;
+    ctx.stroke();
+
+    // Three unmistakable recessed IEC C13 female pin slots with inner gleaming brass contact clips
+    const slots: Array<[number, number]> = [
+      [w * 0.28, h * 0.62], // Neutral (left)
+      [w * 0.5, h * 0.34], // Earth (top center)
+      [w * 0.72, h * 0.62], // Live (right)
+    ];
+    for (const [sx, sy] of slots) {
+      ctx.fillStyle = '#020408';
+      ctx.fillRect(sx - 24, sy - 58, 48, 116);
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(sx - 24, sy - 58, 48, 116);
+      // Inner gleaming brass contact edges inside each slot
+      ctx.fillStyle = '#f5be36';
+      ctx.fillRect(sx - 12, sy - 38, 7, 76);
+      ctx.fillRect(sx + 5, sy - 38, 7, 76);
+    }
+  });
+}
+
+/** High-DPI matte badge label printed on the unplugged 220V IEC C13 monitor power plug */
+function createPowerPlugBadgeTexture(): THREE.CanvasTexture | null {
+  return createCanvasTexture(512, 320, (ctx, w, h) => {
+    ctx.fillStyle = '#1d222b';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
+    ctx.lineWidth = 8;
     ctx.strokeRect(10, 10, w - 20, h - 20);
+
+    // Top amber accent strip
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(18, 18, w - 36, 30);
+
     ctx.fillStyle = '#ffffff';
-    ctx.font = '800 156px Consolas, monospace';
+    ctx.font = '800 116px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(symbol, w / 2, h / 2 + 8);
+    ctx.fillText('220V', w / 2, h * 0.5);
+
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '700 48px Consolas, monospace';
+    ctx.fillText('IEC C13', w / 2, h * 0.8);
   });
 }
 
@@ -120,7 +169,6 @@ function createRearSilkscreenTexture(
   housingCenterY: number,
   portCoords: Record<MonitorInput, { x: number; y: number }>,
   iecCoord: { x: number; y: number },
-  rockerCoord: { x: number; y: number },
 ): THREE.CanvasTexture | null {
   return createCanvasTexture(2048, 1344, (ctx, w, h) => {
     // Deep matte graphite-slate enclosure for maximum contrast with razor-sharp white typography
@@ -274,33 +322,22 @@ function createRearSilkscreenTexture(
       );
     }
 
-    // ==================== RIGHT BAY: AC POWER & ROCKER SWITCH ====================
+    // ==================== RIGHT BAY: PLUGGABLE 220V IEC C14 AC POWER ONLY ====================
     ctx.textAlign = 'right';
     ctx.fillStyle = '#fde68a';
     ctx.font = '800 34px Consolas, monospace';
     ctx.fillText('ПИТАНИЕ (AC 220V)', w - 44, 412);
 
-    const powerPlateRightEdgePx = toPx(-1.02, 0).cx;
+    const powerPlateRightEdgePx = toPx(-1.04, 0).cx;
     const iecPx = toPx(iecCoord.x, iecCoord.y);
-    const swPx = toPx(rockerCoord.x, rockerCoord.y);
 
     drawCallout(
       '220V IEC C14',
-      'Сетевой шнур',
+      'Питание ~220В',
       w - 42,
       iecPx.cy,
       'right',
       '#f59e0b',
-      powerPlateRightEdgePx,
-    );
-
-    drawCallout(
-      'Тумблер I / O',
-      'ВКЛ / ВЫКЛ',
-      w - 42,
-      swPx.cy,
-      'right',
-      '#22c55e',
       powerPlateRightEdgePx,
     );
   });
@@ -577,6 +614,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
   const dynamicGeometries: THREE.BufferGeometry[] = [];
+  const dynamicAcGeometries: THREE.BufferGeometry[] = [];
   const interactiveMeshes: THREE.Object3D[] = [];
 
   const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -837,7 +875,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     0,
   );
 
-  // Integrated lower bezel chin + physical 3D power LED dome & power button
+  // Integrated lower bezel chin + physical 3D power status LED dome (no bezel power button)
   addBox(
     turntable,
     H.screenWidth,
@@ -871,24 +909,8 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     trackGeom(new THREE.SphereGeometry(0.034, 14, 10)),
     bezelLedMat,
   );
-  bezelLed.position.set(1.74, H.chinCenterY, halfD + 0.004);
+  bezelLed.position.set(1.92, H.chinCenterY, halfD + 0.004);
   turntable.add(bezelLed);
-
-  const bezelPowerMesh = addBox(
-    turntable,
-    0.16,
-    0.09,
-    0.036,
-    matCaseTrim,
-    1.98,
-    H.chinCenterY,
-    halfD + 0.008,
-  );
-  bezelPowerMesh.name = 'monitor-bezel-power';
-  tagInteractive(bezelPowerMesh, 'monitor-bezel-power', {
-    type: 'TOGGLE_MONITOR_POWER',
-  });
-  interactiveMeshes.push(bezelPowerMesh);
 
   // Reusable in-place 1024x640 screen CanvasTexture mirror inside recessed screen cavity
   let screenCanvas: HTMLCanvasElement | null = null;
@@ -1063,17 +1085,17 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     baseZ,
   );
 
-  // ==================== 5. REAR SILKSCREEN, REALISTIC 3D PORTS, ROCKER SWITCH & CABLES ====================
+  // ==================== 5. REAR SILKSCREEN, REALISTIC 3D PORTS & PLUGGABLE 220V IEC C14 ====================
   const rearFaceZ = rearHousingCenterZ - H.rearHousingDepth / 2;
 
   // Well-spaced coordinates on rear housing (remember: local +X is viewer LEFT when rotated 180°!)
-  // Two centered large video ports (HDMI + DisplayPort ONLY) with wide outer silkscreen margins
+  // Left bay: 2 centered large digital video ports (HDMI + DisplayPort ONLY)
+  // Right bay: centered pluggable 220V IEC C14 inlet (NO rocker switch; cord plugged = monitor ON)
   const portCoords: Record<MonitorInput, { x: number; y: number }> = {
     HDMI: { x: 0.7, y: 0.02 },
     DisplayPort: { x: 0.7, y: -0.44 },
   };
-  const iecCoord = { x: -0.7, y: -0.02 };
-  const rockerCoord = { x: -0.7, y: -0.56 };
+  const iecCoord = { x: -0.72, y: -0.1 };
 
   const rearSilkTex = trackTex(
     createRearSilkscreenTexture(
@@ -1082,7 +1104,6 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       H.rearHousingCenterY,
       portCoords,
       iecCoord,
-      rockerCoord,
     ),
   );
   // Matte low-metalness surface prevents specular glare from washing out crisp silkscreen typography
@@ -1129,25 +1150,25 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     rearFaceZ - 0.018,
   );
 
-  // Right AC Power Bay: recessed framed plate for IEC C14 + Rocker Switch
+  // Right AC Power Bay: matching recessed metallic plate framing the pluggable 220V IEC C14 inlet
   addBox(
     turntable,
     0.6,
-    1.18,
+    1.08,
     0.024,
     matPlasticBlack,
-    -0.7,
-    -0.24,
+    -0.72,
+    -0.21,
     rearFaceZ - 0.014,
   );
   addBox(
     turntable,
     0.54,
-    1.12,
+    1.02,
     0.028,
-    matCaseTrim,
-    -0.7,
-    -0.24,
+    matIoPlate,
+    -0.72,
+    -0.21,
     rearFaceZ - 0.018,
   );
 
@@ -1295,173 +1316,291 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     interactiveMeshes.push(pGroup);
   });
 
-  // Right Rear Bay: Realistic Octagonal 220V IEC C14 Inlet + Molded C13 AC Plug & Cord
+  // Right Rear Bay: Pluggable Octagonal 220V IEC C14 Inlet + Dynamic C13 Power Cord (NO rocker switch!)
   const acBayGroup = new THREE.Group();
   turntable.add(acBayGroup);
 
-  // Bright metallic trim collar around IEC C14 bay
+  const iecRimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xcbd2db,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      roughness: 0.3,
+      metalness: 0.68,
+    }),
+  );
+
+  // Subtle emerald SMD power indicator dot above the IEC C14 socket (lit when 220V cord is connected)
+  const iecLedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x374151,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      roughness: 0.28,
+      metalness: 0.15,
+    }),
+  );
+  const iecLedCollar = new THREE.Mesh(
+    trackGeom(new THREE.CylinderGeometry(0.044, 0.044, 0.018, 16)),
+    matPlasticBlack,
+  );
+  iecLedCollar.rotation.x = Math.PI / 2;
+  iecLedCollar.position.set(iecCoord.x, iecCoord.y + 0.27, rearFaceZ - 0.032);
+  acBayGroup.add(iecLedCollar);
+
+  const iecLedDot = new THREE.Mesh(
+    trackGeom(new THREE.SphereGeometry(0.029, 14, 10)),
+    iecLedMat,
+  );
+  iecLedDot.position.set(iecCoord.x, iecCoord.y + 0.27, rearFaceZ - 0.04);
+  acBayGroup.add(iecLedDot);
+
+  // Highlightable metallic trim collar around IEC C14 socket
   addBox(
     acBayGroup,
     0.46,
     0.36,
     0.028,
-    matBrushedAlum,
+    iecRimMat,
     iecCoord.x,
     iecCoord.y,
     rearFaceZ - 0.032,
   );
-  // Authentic octagonal recessed black IEC C14 socket cavity
+  // Authentic octagonal recessed matte-black IEC C14 socket cavity
   const iecOct = new THREE.Mesh(
-    trackGeom(createOctagonGeometry(0.38, 0.28, 0.07, 0.044)),
+    trackGeom(createOctagonGeometry(0.39, 0.29, 0.072, 0.048)),
     matPlasticBlack,
   );
   iecOct.position.set(iecCoord.x, iecCoord.y, rearFaceZ - 0.046);
   acBayGroup.add(iecOct);
 
-  // Subtle metallic contact glow rim inside IEC socket + seated sculpted C13 plug
-  const c13Plug = new THREE.Mesh(
-    trackGeom(createOctagonGeometry(0.31, 0.22, 0.055, 0.14)),
-    matPlugDark,
-  );
-  c13Plug.position.set(iecCoord.x, iecCoord.y, rearFaceZ - 0.11);
-  acBayGroup.add(c13Plug);
-
-  // Ribbed strain-relief boot on C13 plug
-  for (let r = 0; r < 3; r += 1) {
-    addBox(
-      acBayGroup,
-      0.16 - r * 0.018,
-      0.13 - r * 0.014,
-      0.022,
-      matCaseTrim,
-      iecCoord.x,
-      iecCoord.y,
-      rearFaceZ - 0.19 - r * 0.026,
-    );
-  }
-  const acCord = createTube(
-    [
-      new THREE.Vector3(iecCoord.x, iecCoord.y, rearFaceZ - 0.25),
-      new THREE.Vector3(iecCoord.x - 0.06, -0.42, rearFaceZ - 0.36),
-      new THREE.Vector3(iecCoord.x - 0.14, -1.42, -0.68),
-      new THREE.Vector3(iecCoord.x - 0.2, S.deskY + 0.045, -0.82),
-    ],
-    0.038,
-    matWireBlack,
-    trackGeom,
-  );
-  acBayGroup.add(acCord);
-
-  // Sculpted 3D Rocker Switch (I / O) + Rear Status LED
-  const switchGroup = new THREE.Group();
-  turntable.add(switchGroup);
-
-  const rockerRimMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xcbd2db,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
-      roughness: 0.32,
-      metalness: 0.65,
-    }),
-  );
-
-  // Recessed outer bezel
+  // Generous invisible hitbox spanning the IEC C14 socket + its right-side silkscreen label!
   addBox(
-    switchGroup,
-    0.3,
-    0.4,
-    0.036,
-    rockerRimMat,
-    rockerCoord.x,
-    rockerCoord.y,
-    rearFaceZ - 0.036,
-  );
-  addBox(
-    switchGroup,
-    0.24,
-    0.34,
-    0.04,
-    matPlasticBlack,
-    rockerCoord.x,
-    rockerCoord.y,
-    rearFaceZ - 0.042,
-  );
-
-  const rockerPivot = new THREE.Group();
-  rockerPivot.position.set(rockerCoord.x, rockerCoord.y, rearFaceZ - 0.056);
-  switchGroup.add(rockerPivot);
-
-  const texI = trackTex(createRockerLabelTexture('I'));
-  const texO = trackTex(createRockerLabelTexture('O'));
-  const rockerMatI = trackMat(
-    new THREE.MeshStandardMaterial({
-      ...(texI ? { map: texI } : {}),
-      color: 0xffffff,
-      roughness: 0.38,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
-    }),
-  );
-  const rockerMatO = trackMat(
-    new THREE.MeshStandardMaterial({
-      ...(texO ? { map: texO } : {}),
-      color: 0xffffff,
-      roughness: 0.38,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
-    }),
-  );
-
-  // BoxGeometry face 5 (-Z) faces the rear camera when turntable is rotated 180°
-  const halfI = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.2, 0.145, 0.095)),
-    [
-      matPlugDark,
-      matPlugDark,
-      matPlugDark,
-      matPlugDark,
-      matPlugDark,
-      rockerMatI,
-    ],
-  );
-  halfI.position.set(0, 0.074, -0.02);
-  rockerPivot.add(halfI);
-
-  const halfO = new THREE.Mesh(
-    trackGeom(new THREE.BoxGeometry(0.2, 0.145, 0.095)),
-    [
-      matPlugDark,
-      matPlugDark,
-      matPlugDark,
-      matPlugDark,
-      matPlugDark,
-      rockerMatO,
-    ],
-  );
-  halfO.position.set(0, -0.074, -0.02);
-  rockerPivot.add(halfO);
-
-  // Generous invisible hitbox spanning rocker + its silkscreen label
-  addBox(
-    switchGroup,
-    0.86,
-    0.44,
-    0.2,
+    acBayGroup,
+    1.08,
+    0.48,
+    0.22,
     matHitProxy,
-    rockerCoord.x - 0.16,
-    rockerCoord.y,
+    iecCoord.x - 0.24,
+    iecCoord.y,
     rearFaceZ - 0.07,
   );
 
-  tagInteractive(switchGroup, 'monitor-3d-rocker-switch', {
-    type: 'TOGGLE_MONITOR_POWER',
-  });
-  interactiveMeshes.push(switchGroup);
+  const toggleMonitorPowerAction: RigAction = { type: 'TOGGLE_MONITOR_POWER' };
+  tagInteractive(acBayGroup, 'monitor-3d-ac-cord', toggleMonitorPowerAction);
+  interactiveMeshes.push(acBayGroup);
+
+  // Shared materials for the dynamic plugged/unplugged 220V IEC C13 power cord
+  const matAcPlugBody = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x252b34,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      roughness: 0.44,
+      metalness: 0.16,
+    }),
+  );
+  const matBrassProng = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf6c440,
+      emissive: 0x5c3c06,
+      emissiveIntensity: 0.42,
+      roughness: 0.22,
+      metalness: 0.82,
+    }),
+  );
+  const c13FaceTex = trackTex(createIecC13FaceTexture());
+  const matC13Face = trackMat(
+    new THREE.MeshStandardMaterial({
+      ...(c13FaceTex ? { map: c13FaceTex } : {}),
+      color: 0xffffff,
+      roughness: 0.56,
+      metalness: 0.08,
+    }),
+  );
+  const c13BadgeTex = trackTex(createPowerPlugBadgeTexture());
+  const matC13Badge = trackMat(
+    new THREE.MeshStandardMaterial({
+      ...(c13BadgeTex ? { map: c13BadgeTex } : {}),
+      color: 0xffffff,
+      roughness: 0.68,
+      metalness: 0.06,
+    }),
+  );
+
+  const acCordGroup = new THREE.Group();
+  turntable.add(acCordGroup);
+  interactiveMeshes.push(acCordGroup);
+
+  let lastAcPowerKey: string | null = null;
+  const rebuildAcCord = (state: RigState) => {
+    const plugged = state.monitor.powerOn;
+    const nextKey = plugged ? 'plugged' : 'unplugged';
+    if (nextKey === lastAcPowerKey) {
+      return;
+    }
+    lastAcPowerKey = nextKey;
+
+    while (acCordGroup.children.length > 0) {
+      acCordGroup.remove(acCordGroup.children[0]);
+    }
+    for (const dg of dynamicAcGeometries) {
+      dg.dispose();
+    }
+    dynamicAcGeometries.length = 0;
+
+    const trackAcGeom = <T extends THREE.BufferGeometry>(g: T): T => {
+      dynamicAcGeometries.push(g);
+      return g;
+    };
+
+    if (plugged) {
+      // Sculpted matte-black IEC C13 power plug seated firmly inside the octagonal 220V IEC C14 socket
+      const c13Plug = new THREE.Mesh(
+        trackAcGeom(createOctagonGeometry(0.32, 0.23, 0.056, 0.145)),
+        matAcPlugBody,
+      );
+      c13Plug.position.set(iecCoord.x, iecCoord.y, rearFaceZ - 0.112);
+      acCordGroup.add(c13Plug);
+
+      // Molded ribbed strain-relief collar
+      for (let r = 0; r < 3; r += 1) {
+        const rib = new THREE.Mesh(
+          trackAcGeom(
+            new THREE.BoxGeometry(
+              0.165 - r * 0.018,
+              0.135 - r * 0.014,
+              0.022,
+            ),
+          ),
+          matCaseTrim,
+        );
+        rib.position.set(
+          iecCoord.x,
+          iecCoord.y,
+          rearFaceZ - 0.194 - r * 0.026,
+        );
+        acCordGroup.add(rib);
+      }
+
+      const acCord = createTube(
+        [
+          new THREE.Vector3(iecCoord.x, iecCoord.y, rearFaceZ - 0.255),
+          new THREE.Vector3(iecCoord.x - 0.06, -0.46, rearFaceZ - 0.36),
+          new THREE.Vector3(iecCoord.x - 0.14, -1.42, -0.68),
+          new THREE.Vector3(iecCoord.x - 0.2, S.deskY + 0.045, -0.82),
+        ],
+        0.039,
+        matWireBlack,
+        trackAcGeom,
+      );
+      acCordGroup.add(acCord);
+
+      // Generous hitbox around plugged C13 boot & upper cord
+      const pluggedHit = new THREE.Mesh(
+        trackAcGeom(new THREE.BoxGeometry(0.42, 0.44, 0.34)),
+        matHitProxy,
+      );
+      pluggedHit.position.set(iecCoord.x, iecCoord.y - 0.06, rearFaceZ - 0.2);
+      acCordGroup.add(pluggedHit);
+    } else {
+      // EMPTY IEC C14 SOCKET: 3 unmistakable gleaming vertical flat brass prongs protruding inside!
+      const prongCoords: Array<[number, number, number]> = [
+        [iecCoord.x + 0.088, iecCoord.y - 0.028, 0.072], // Neutral (viewer left)
+        [iecCoord.x, iecCoord.y + 0.042, 0.08], // Earth (top center)
+        [iecCoord.x - 0.088, iecCoord.y - 0.028, 0.072], // Live (viewer right)
+      ];
+      for (const [px, py, pLen] of prongCoords) {
+        const prong = new THREE.Mesh(
+          trackAcGeom(new THREE.BoxGeometry(0.028, 0.098, pLen)),
+          matBrassProng,
+        );
+        prong.position.set(px, py, rearFaceZ - 0.062);
+        acCordGroup.add(prong);
+      }
+
+      // UNPLUGGED IEC C13 POWER PLUG hanging clearly right below the empty socket inside the 180° frame!
+      const loosePlug = new THREE.Group();
+      loosePlug.position.set(iecCoord.x - 0.04, -0.68, rearFaceZ - 0.22);
+      // Tilt +Y (3-slot female face) toward rear camera (-Z) & slightly inward toward empty socket
+      loosePlug.rotation.set(-0.5, 0, -0.14);
+      acCordGroup.add(loosePlug);
+
+      // Plug body: +Y shows 3-slot female IEC C13 face, -Z shows crisp '220V IEC C13' matte badge!
+      const plugBody = new THREE.Mesh(
+        trackAcGeom(new THREE.BoxGeometry(0.3, 0.29, 0.22)),
+        [
+          matAcPlugBody,
+          matAcPlugBody,
+          matC13Face,
+          matAcPlugBody,
+          matAcPlugBody,
+          matC13Badge,
+        ],
+      );
+      loosePlug.add(plugBody);
+
+      // Molded lower collar & ribbed strain relief pointing downward into heavy black AC cord
+      const collar = new THREE.Mesh(
+        trackAcGeom(new THREE.BoxGeometry(0.24, 0.06, 0.17)),
+        matCaseTrim,
+      );
+      collar.position.set(0, -0.17, 0);
+      loosePlug.add(collar);
+
+      for (let r = 0; r < 3; r += 1) {
+        const rib = new THREE.Mesh(
+          trackAcGeom(
+            new THREE.BoxGeometry(
+              0.15 - r * 0.018,
+              0.024,
+              0.12 - r * 0.014,
+            ),
+          ),
+          matCaseTrim,
+        );
+        rib.position.set(0, -0.215 - r * 0.028, 0);
+        loosePlug.add(rib);
+      }
+
+      // Compute exact world/turntable start point at the base of the strain-relief boot
+      const cordStart = new THREE.Vector3(0, -0.285, 0)
+        .applyEuler(loosePlug.rotation)
+        .add(loosePlug.position);
+
+      const looseAcCord = createTube(
+        [
+          cordStart,
+          new THREE.Vector3(
+            cordStart.x - 0.05,
+            cordStart.y - 0.28,
+            cordStart.z - 0.08,
+          ),
+          new THREE.Vector3(iecCoord.x - 0.18, -1.52, -0.68),
+          new THREE.Vector3(iecCoord.x - 0.24, S.deskY + 0.045, -0.84),
+        ],
+        0.039,
+        matWireBlack,
+        trackAcGeom,
+      );
+      acCordGroup.add(looseAcCord);
+
+      // Generous invisible hitbox covering the entire hanging unplugged C13 plug & neck!
+      const looseHit = new THREE.Mesh(
+        trackAcGeom(new THREE.BoxGeometry(0.56, 0.52, 0.42)),
+        matHitProxy,
+      );
+      looseHit.position.set(iecCoord.x - 0.04, -0.68, rearFaceZ - 0.22);
+      acCordGroup.add(looseHit);
+    }
+
+    tagInteractive(acCordGroup, 'monitor-3d-ac-cord', toggleMonitorPowerAction);
+  };
 
   // ==================== 6. REALISTIC PORT-SPECIFIC VIDEO CABLE GROUP ====================
   const cableGroup = new THREE.Group();
   turntable.add(cableGroup);
+  interactiveMeshes.push(cableGroup);
 
   let lastCableKey = '';
   const rebuildCable = (state: RigState) => {
@@ -1607,21 +1746,12 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     {
       id: 'iec_c14',
       kind: 'power_inlet',
-      testId: descById.get('iec_c14')?.pinTestId ?? 'monitor-3d-tag-iec-c14',
+      testId: descById.get('iec_c14')?.pinTestId ?? 'monitor-3d-ac-cord',
       label: MONITOR_PORT_LABELS.iecC14.label,
       sublabel: MONITOR_PORT_LABELS.iecC14.sublabel,
-      ariaLabel: 'Разъём питания 220V IEC C14',
+      ariaLabel:
+        'Гнездо питания монитора 220V IEC C14 — нажмите для подключения или отключения кабеля',
       localPos: new THREE.Vector3(iecCoord.x, iecCoord.y, rearFaceZ - 0.08),
-      interactive: false,
-    },
-    {
-      id: 'power_switch',
-      kind: 'power_switch',
-      testId: descById.get('power_switch')?.pinTestId ?? 'monitor-3d-pin-power',
-      label: MONITOR_PORT_LABELS.rearPowerSwitch.label,
-      sublabel: MONITOR_PORT_LABELS.rearPowerSwitch.sublabel,
-      ariaLabel: 'Выключатель питания монитора (I / O)',
-      localPos: new THREE.Vector3(rockerCoord.x, rockerCoord.y, rearFaceZ - 0.08),
       interactive: true,
     },
   ];
@@ -1649,9 +1779,12 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       }
     }
 
-    const rockerHovered = currentHoveredHitId === 'monitor-3d-rocker-switch';
-    rockerRimMat.emissive.setHex(rockerHovered ? 0xf59e0b : 0x000000);
-    rockerRimMat.emissiveIntensity = rockerHovered ? 0.55 : 0;
+    const acHovered = currentHoveredHitId === 'monitor-3d-ac-cord';
+    iecRimMat.color.setHex(acHovered ? 0xf59e0b : 0xcbd2db);
+    iecRimMat.emissive.setHex(acHovered ? 0xf59e0b : 0x000000);
+    iecRimMat.emissiveIntensity = acHovered ? 0.65 : 0;
+    matAcPlugBody.emissive.setHex(acHovered ? 0xd97706 : 0x000000);
+    matAcPlugBody.emissiveIntensity = acHovered ? 0.28 : 0;
   };
 
   const updateDynamicState = (state: RigState) => {
@@ -1680,14 +1813,19 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       bezelLedMat.emissiveIntensity = 0;
     }
 
-    // Rear rocker switch physical tilt & vivid I/O status glow
-    rockerPivot.rotation.x = state.monitor.powerOn ? 0.28 : -0.28;
-    rockerMatI.emissive.setHex(state.monitor.powerOn ? 0x16a34a : 0x000000);
-    rockerMatI.emissiveIntensity = state.monitor.powerOn ? 0.72 : 0;
-    rockerMatO.emissive.setHex(!state.monitor.powerOn ? 0xdc2626 : 0x000000);
-    rockerMatO.emissiveIntensity = !state.monitor.powerOn ? 0.72 : 0;
+    // Subtle emerald rear SMD power indicator above the 220V IEC C14 inlet
+    if (state.monitor.powerOn) {
+      iecLedMat.color.setHex(0x22c55e);
+      iecLedMat.emissive.setHex(0x16a34a);
+      iecLedMat.emissiveIntensity = 0.9;
+    } else {
+      iecLedMat.color.setHex(0x374151);
+      iecLedMat.emissive.setHex(0x000000);
+      iecLedMat.emissiveIntensity = 0;
+    }
 
     applyPortHighlights(state);
+    rebuildAcCord(state);
     rebuildCable(state);
   };
 
@@ -1705,11 +1843,9 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     screenCtx,
     screenTexture,
     bezelLedMat,
-    bezelPowerMesh,
-    rockerPivot,
-    rockerMatI,
-    rockerMatO,
-    rockerRimMat,
+    iecRimMat,
+    iecLedMat,
+    acCordGroup,
     cableGroup,
     portSocketPositions,
     portRingMats,
@@ -1719,6 +1855,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     setHoveredHitId,
     dispose: () => {
       for (const dg of dynamicGeometries) dg.dispose();
+      for (const dg of dynamicAcGeometries) dg.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
       for (const t of textures) t.dispose();

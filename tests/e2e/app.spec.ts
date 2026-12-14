@@ -38,6 +38,12 @@ async function assertDeprecatedControlsRemoved(page: Page) {
   await expect(page.locator('.overview-status-bar')).toHaveCount(0);
   await expect(page.locator('[data-testid^="closeup-strip-"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Сброс ракурса' })).toHaveCount(0);
+  // Monitor yaw/face badge, bezel/rear power buttons, and PC cable dropdowns completely removed
+  await expect(page.locator('.monitor-yaw-badge')).toHaveCount(0);
+  await expect(page.getByTestId('monitor-bezel-power-btn')).toHaveCount(0);
+  await expect(page.getByTestId('monitor-rear-power-btn')).toHaveCount(0);
+  await expect(page.getByTestId('monitor-rear-cable-target')).toHaveCount(0);
+  await expect(page.getByTestId('monitor-rear-cable-port')).toHaveCount(0);
 }
 
 async function loadPresetFromWorkbench(
@@ -369,22 +375,62 @@ async function rotateMonitorByDrag(
   direction: 'right' | 'left' = 'right',
 ) {
   const monitorBody = page.getByTestId('monitor-3d-body');
-  if ((await monitorBody.getAttribute('data-face')) === targetFace) {
-    return;
-  }
   const vpBox = await page.locator('.monitor-3d-viewport').boundingBox();
   expect(vpBox).not.toBeNull();
   const y = vpBox!.y + vpBox!.height * 0.25;
-  const startX =
-    direction === 'right' ? vpBox!.x + 28 : vpBox!.x + vpBox!.width - 28;
-  const delta = Math.min(250, vpBox!.width - 56);
-  const endX = direction === 'right' ? startX + delta : startX - delta;
 
-  await page.mouse.move(startX, y);
-  await page.mouse.down();
-  await page.mouse.move(endX, y, { steps: 14 });
-  await page.mouse.up();
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const face = await monitorBody.getAttribute('data-face');
+    const yaw = Number(await monitorBody.getAttribute('data-yaw'));
+    if (
+      face === targetFace &&
+      ((targetFace === 'rear' && yaw >= 170) ||
+        (targetFace === 'front' && yaw <= 10))
+    ) {
+      break;
+    }
+    const neededDeg = targetFace === 'rear' ? 180 - yaw : yaw;
+    const delta = Math.min(
+      Math.max(40, Math.round(neededDeg / 0.85)),
+      vpBox!.width - 48,
+    );
+    const startX =
+      direction === 'right' ? vpBox!.x + 24 : vpBox!.x + vpBox!.width - 24;
+    const endX = direction === 'right' ? startX + delta : startX - delta;
+
+    await page.mouse.move(startX, y);
+    await page.mouse.down();
+    await page.mouse.move(endX, y, { steps: 14 });
+    await page.mouse.up();
+    await page.waitForTimeout(160);
+  }
   await expect(monitorBody).toHaveAttribute('data-face', targetFace);
+}
+
+async function clickMonitorRearAcCord(page: Page) {
+  const monCanvasBox = await page.getByTestId('monitor-3d-canvas').boundingBox();
+  expect(monCanvasBox).not.toBeNull();
+  for (const [fx, fy] of [
+    [0.71, 0.47],
+    [0.72, 0.73],
+    [0.70, 0.52],
+    [0.68, 0.47],
+    [0.74, 0.70],
+  ] as const) {
+    const mx = monCanvasBox!.x + monCanvasBox!.width * fx;
+    const my = monCanvasBox!.y + monCanvasBox!.height * fy;
+    await page.mouse.move(mx, my);
+    await page.waitForTimeout(45);
+    const hudText = await page.evaluate(
+      () => document.querySelector('[data-testid="monitor-3d-hover-hud"]')?.textContent ?? '',
+    );
+    if (hudText.includes('220V IEC C14')) {
+      await page.mouse.click(mx, my);
+      await page.waitForTimeout(120);
+      return;
+    }
+  }
+  throw new Error('Could not hit 3D monitor 220V IEC C14 cord/socket on rear canvas');
 }
 
 async function assertMonitor3DSceneClean(
@@ -766,38 +812,36 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'hidden',
     );
     await assertMonitor3DSceneClean(page, 'test2 rear 180°', 'rear');
-    await expect(page.getByTestId('monitor-rear-panel')).toContainText('220V IEC C14');
     const rearHeightMetrics = await page.evaluate(() => ({
       scrollH: document.documentElement.scrollHeight,
       innerH: window.innerHeight,
     }));
     expect(rearHeightMetrics.scrollH).toBeLessThanOrEqual(rearHeightMetrics.innerH + 2);
 
-    // Monitor rear panel exposes ONLY HDMI and DisplayPort (zero VGA / zero DVI-D)
+    // Minimal monitor rear panel exposes ONLY Видеовход монитора (HDMI + DisplayPort) — zero power btn, zero PC cable dropdowns, zero yaw badge!
+    await expect(page.locator('.monitor-yaw-badge')).toHaveCount(0);
+    await expect(page.getByTestId('monitor-bezel-power-btn')).toHaveCount(0);
+    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveCount(0);
+    await expect(page.getByTestId('monitor-rear-cable-target')).toHaveCount(0);
+    await expect(page.getByTestId('monitor-rear-cable-port')).toHaveCount(0);
     await expect(page.getByTestId('monitor-rear-input-VGA')).toHaveCount(0);
-    await expect(page.getByTestId('monitor-rear-panel')).not.toContainText('VGA');
-    await expect(page.getByTestId('monitor-rear-panel')).not.toContainText('DVI-D');
-    await expect(
-      page.locator('[data-testid="monitor-rear-cable-port"] option'),
-    ).toHaveCount(2);
+    await expect(page.getByTestId('monitor-rear-panel')).toContainText('Видеовход монитора');
+    await expect(page.getByTestId('monitor-rear-panel')).not.toContainText(/Видеовыход на ПК|Разъём кабеля|VESA|VGA|DVI-D/i);
 
-    // Click rear input & power controls + bare 3D canvas ports on the zoomed-in rear panel
+    // Click bare 3D DisplayPort & HDMI ports directly on the zoomed-in 180° rear canvas
     const monCanvasBox = await page
       .getByTestId('monitor-3d-canvas')
       .boundingBox();
     expect(monCanvasBox).not.toBeNull();
-    // Sweep bare 3D DisplayPort area (lower-left video bay on zoomed rear canvas)
     let dpClicked = false;
-    for (const fy of [0.64, 0.68, 0.60, 0.72]) {
+    for (const fy of [0.60, 0.64, 0.56, 0.68, 0.52]) {
       const mx = monCanvasBox!.x + monCanvasBox!.width * 0.3;
       const my = monCanvasBox!.y + monCanvasBox!.height * fy;
       await page.mouse.move(mx, my);
-      await page.waitForTimeout(35);
-      const hudText =
-        (await page
-          .locator('.monitor-3d-hover-hud')
-          .textContent()
-          .catch(() => '')) ?? '';
+      await page.waitForTimeout(45);
+      const hudText = await page.evaluate(
+        () => document.querySelector('[data-testid="monitor-3d-hover-hud"]')?.textContent ?? '',
+      );
       if (hudText.includes('DisplayPort')) {
         await page.mouse.click(mx, my);
         dpClicked = true;
@@ -808,22 +852,16 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(
       page.getByTestId('monitor-rear-input-DisplayPort'),
     ).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('monitor-rear-panel')).toContainText(
-      'OSD вход: DisplayPort',
-    );
 
-    // Sweep bare 3D HDMI port (upper-left video bay)
     let hdmiClicked = false;
-    for (const fy of [0.40, 0.44, 0.36, 0.48]) {
+    for (const fy of [0.40, 0.44, 0.36, 0.48, 0.32]) {
       const mx = monCanvasBox!.x + monCanvasBox!.width * 0.3;
       const my = monCanvasBox!.y + monCanvasBox!.height * fy;
       await page.mouse.move(mx, my);
-      await page.waitForTimeout(35);
-      const hudText =
-        (await page
-          .locator('.monitor-3d-hover-hud')
-          .textContent()
-          .catch(() => '')) ?? '';
+      await page.waitForTimeout(45);
+      const hudText = await page.evaluate(
+        () => document.querySelector('[data-testid="monitor-3d-hover-hud"]')?.textContent ?? '',
+      );
       if (hudText.includes('HDMI')) {
         await page.mouse.click(mx, my);
         hdmiClicked = true;
@@ -836,32 +874,14 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'true',
     );
 
-    // Click bare 3D I / O rocker switch (right-lower AC power bay)
-    await page.mouse.click(
-      monCanvasBox!.x + monCanvasBox!.width * 0.7,
-      monCanvasBox!.y + monCanvasBox!.height * 0.69,
-    );
-    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-    await page.getByTestId('monitor-rear-power-btn').click();
-    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    // Click bare 3D 220V IEC C14 power cord -> unplugs (monitor auto OFF) -> re-clicking hanging C13/socket plugs it back in (monitor auto ON)!
+    await clickMonitorRearAcCord(page);
+    await rotateMonitorByDrag(page, 'front', 'left');
+    await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
+    await rotateMonitorByDrag(page, 'rear', 'right');
+    await clickMonitorRearAcCord(page);
 
-    await page.getByTestId('monitor-rear-cable-target').selectOption('none');
-    await expect(page.getByTestId('monitor-rear-cable-port')).toBeDisabled();
-    await page.getByTestId('monitor-rear-cable-target').selectOption('mobo');
-    await expect(page.getByTestId('monitor-rear-cable-port')).toBeEnabled();
-    await page.getByTestId('monitor-rear-cable-target').selectOption('gpu');
-    await page
-      .getByTestId('monitor-rear-cable-port')
-      .selectOption('DisplayPort');
-    await page.getByTestId('monitor-rear-input-DisplayPort').click();
-
-    // Rotate back to front via leftward cursor drag
+    // Rotate back to front via leftward cursor drag -> POST logo is automatically restored!
     await rotateMonitorByDrag(page, 'front', 'left');
     await expect(postLogo).toBeVisible();
     await assertMonitor3DSceneClean(page, 'test2 back to front 0°', 'front');

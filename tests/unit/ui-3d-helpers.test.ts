@@ -845,13 +845,13 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
     });
   });
 
-  it('exposes complete MONITOR_PORT_DESCRIPTORS for HDMI, DisplayPort, 220V IEC C14, and I / O power switch (no VGA)', () => {
-    expect(MONITOR_PORT_DESCRIPTORS).toHaveLength(4);
+  it('exposes complete MONITOR_PORT_DESCRIPTORS for HDMI, DisplayPort, and pluggable 220V IEC C14 (no rocker switch)', () => {
+    expect(MONITOR_PORT_DESCRIPTORS).toHaveLength(3);
     expect(getMonitorRearLabels()).toBe(MONITOR_PORT_DESCRIPTORS);
 
     const byId = new Map(MONITOR_PORT_DESCRIPTORS.map((d) => [d.id, d]));
-    expect(byId.size).toBe(4);
-    expect(new Set(MONITOR_PORT_DESCRIPTORS.map((d) => d.pinTestId)).size).toBe(4);
+    expect(byId.size).toBe(3);
+    expect(new Set(MONITOR_PORT_DESCRIPTORS.map((d) => d.pinTestId)).size).toBe(3);
     expect(byId.get('HDMI')).toMatchObject({
       kind: 'video',
       silkscreen: 'HDMI',
@@ -869,15 +869,7 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
       kind: 'power_inlet',
       label: '220V IEC C14',
       silkscreen: '220V IEC C14',
-      pinTestId: 'monitor-3d-tag-iec-c14',
-    });
-    expect(byId.get('power_switch')).toMatchObject({
-      kind: 'power_switch',
-      shortLabel: 'I / O',
-      silkscreen: 'I / O',
-      pinTestId: 'monitor-3d-pin-power',
-      rearButtonTestId: 'monitor-rear-power-btn',
-      frontButtonTestId: 'monitor-bezel-power-btn',
+      pinTestId: 'monitor-3d-ac-cord',
     });
   });
 });
@@ -943,12 +935,12 @@ describe('portLabels R2 inventory, pure helpers & zero-spoiler invariants (M1)',
     expect(PSU_PORT_LABELS.rockerSwitch.silkscreen).toBe('I / O');
     expect(PSU_PORT_LABELS.rockerSwitch.pinout).toEqual(['I', 'O']);
 
-    // Monitor (HDMI + DisplayPort only)
+    // Monitor (HDMI + DisplayPort + pluggable 220V IEC C14 cord only; no rocker/bezel power button)
     expect(MONITOR_PORT_LABELS.hdmi.silkscreen).toBe('HDMI');
     expect(MONITOR_PORT_LABELS.displayPort.silkscreen).toBe('DisplayPort');
     expect(MONITOR_PORT_LABELS.iecC14.silkscreen).toBe('220V IEC C14');
-    expect(MONITOR_PORT_LABELS.rearPowerSwitch.silkscreen).toBe('I / O');
-    expect(MONITOR_PORT_LABELS.frontPowerButton.silkscreen).toBe('⏻');
+    expect(MONITOR_PORT_LABELS.iecC14.interactive).toBe(true);
+    expect(MONITOR_PORT_LABELS.iecC14.testId).toBe('monitor-3d-ac-cord');
   });
 
   it('formats video ports, DIMM slot names, SATA port names, and JFP1 legend accurately', () => {

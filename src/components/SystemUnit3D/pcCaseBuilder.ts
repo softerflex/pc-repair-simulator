@@ -3223,7 +3223,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
 
     if (zone === 'psu_io') {
-      addBox(pGroup, 0.18, 0.24, 0.29, matHitProxy, -0.04, py, pz);
+      addBox(pGroup, 0.22, 0.3, 0.32, matHitProxy, -0.05, py + 0.02, pz);
       const pAction: RigAction = isPlugged
         ? { type: 'SET_MONITOR_CABLE', target: 'none', port: null }
         : {
@@ -3456,7 +3456,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       }
 
       if (zone === 'psu_io') {
-        addBox(gpGroup, 0.2, 0.24, 0.31, matHitProxy, -0.06, py, pz);
+        addBox(gpGroup, 0.24, 0.34, 0.36, matHitProxy, -0.07, py + 0.04, pz);
         const gpAction: RigAction = isPlugged
           ? { type: 'SET_MONITOR_CABLE', target: 'none', port: null }
           : {
@@ -3510,8 +3510,12 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       const targetNameRu =
         cableTarget === 'gpu' ? 'Видеокарта' : 'Материнская плата';
 
+      // Interactive plug boot group (kept separate from trailing cord so adjacent HDMI/DP ports stay unobstructed!)
+      const plugHitGroup = new THREE.Group();
+      videoCableGroup.add(plugHitGroup);
+
       const boot = addBox(
-        videoCableGroup,
+        plugHitGroup,
         0.25,
         0.14,
         0.22,
@@ -3522,7 +3526,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       );
       boot.name = 'rear-video-cable-boot';
       addBox(
-        videoCableGroup,
+        plugHitGroup,
         0.045,
         0.105,
         0.175,
@@ -3533,7 +3537,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       );
       if (activeCableRef.port === 'DisplayPort') {
         addBox(
-          videoCableGroup,
+          plugHitGroup,
           0.09,
           0.03,
           0.11,
@@ -3543,29 +3547,10 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           cablePos.z,
         );
       }
-      const vCable = createTube(
-        [
-          new THREE.Vector3(cablePos.x - 0.25, cablePos.y, cablePos.z),
-          new THREE.Vector3(
-            cablePos.x - 0.56,
-            cablePos.y - 0.18,
-            cablePos.z + 0.35,
-          ),
-          new THREE.Vector3(
-            cablePos.x - 0.68,
-            cablePos.y - 0.48,
-            cablePos.z + 1.05,
-          ),
-        ],
-        0.034,
-        matWireBlack,
-        trackGeom,
-      );
-      videoCableGroup.add(vCable);
       addBox(
-        videoCableGroup,
+        plugHitGroup,
         0.34,
-        0.22,
+        0.24,
         0.28,
         matHitProxy,
         cablePos.x - 0.16,
@@ -3573,19 +3558,42 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         cablePos.z,
       );
 
+      // Route trailing cable outward-away from neighboring ports so HDMI & DisplayPort both stay 100% clear!
+      const sweepDir =
+        cableTarget === 'mobo' ? -1 : cablePos.z < 0 ? -1 : 1;
+      const vCable = createTube(
+        [
+          new THREE.Vector3(cablePos.x - 0.25, cablePos.y, cablePos.z),
+          new THREE.Vector3(
+            cablePos.x - 0.48,
+            cablePos.y - 0.22,
+            cablePos.z + sweepDir * 0.2,
+          ),
+          new THREE.Vector3(
+            cablePos.x - 0.64,
+            cablePos.y - 0.62,
+            cablePos.z + sweepDir * 0.56,
+          ),
+        ],
+        0.034,
+        matWireBlack,
+        trackGeom,
+      );
+      videoCableGroup.add(vCable);
+
       const detachAction: RigAction = {
         type: 'SET_MONITOR_CABLE',
         target: 'none',
         port: null,
       };
       tagInteractive(
-        videoCableGroup,
+        plugHitGroup,
         'rear-video-cable',
         detachAction,
         undefined,
         `Видеокабель (${targetNameRu} · ${shortPort}) — нажмите, чтобы отключить`,
       );
-      interactiveMeshes.push(videoCableGroup);
+      interactiveMeshes.push(plugHitGroup);
     } else {
       // Unplugged digital video cable lying cleanly on the workbench surface to the far-left of the PC case!
       const looseVideoAnchor = new THREE.Group();
@@ -3632,7 +3640,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       );
       videoCableGroup.add(looseCable);
       addDeskShadow(videoCableGroup, -2.36, -1.68, 0.72, 0.52);
-      addBox(videoCableGroup, 0.72, 0.34, 0.68, matHitProxy, -2.34, -2.28, -1.7);
+      addBox(videoCableGroup, 0.84, 0.42, 0.78, matHitProxy, -2.34, -2.26, -1.7);
 
       const attachTarget = gpu ? 'gpu' : 'mobo';
       const resolvedAttach = resolveMonitorCableSelection(

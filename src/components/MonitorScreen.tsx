@@ -542,7 +542,7 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
           </div>
         </div>
 
-        {/* Physical monitor lower chin with etched mark, active OSD tag, status LED & tactile power button */}
+        {/* Physical monitor lower chin with etched mark, active OSD tag & subtle status LED */}
         <div className="monitor-bezel-chin">
           <div className="monitor-chin-left">
             <span className="monitor-chin-brand">24&quot; IPS FHD</span>
@@ -558,37 +558,12 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                 hideMonitorSpoilers
                   ? 'Индикатор питания монитора'
                   : !monitor.powerOn
-                    ? 'Питание монитора выключено'
+                    ? 'Питание монитора отключено'
                     : powerLedState === 'is-active'
                       ? 'Сигнал активен'
                       : 'Режим ожидания'
               }
             />
-            <button
-              type="button"
-              data-testid="monitor-bezel-power-btn"
-              className={`monitor-chin-power-btn ${!hideMonitorSpoilers && !monitor.powerOn ? 'is-off' : 'is-on'}`}
-              title={
-                hideMonitorSpoilers
-                  ? 'Кнопка питания монитора'
-                  : monitor.powerOn
-                    ? 'Выключить монитор'
-                    : 'Включить монитор'
-              }
-              aria-label={
-                hideMonitorSpoilers
-                  ? 'Кнопка питания монитора'
-                  : monitor.powerOn
-                    ? 'Выключить монитор'
-                    : 'Включить монитор'
-              }
-              aria-pressed={monitor.powerOn}
-              onClick={() => dispatch({ type: 'TOGGLE_MONITOR_POWER' })}
-            >
-              {hideMonitorSpoilers
-                ? '⏻'
-                : `⏻ ${monitor.powerOn ? 'ВКЛ' : 'ВЫКЛ'}`}
-            </button>
           </div>
         </div>
       </div>

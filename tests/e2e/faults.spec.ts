@@ -94,22 +94,138 @@ async function rotateMonitorByDrag(
   direction: 'right' | 'left' = 'right',
 ) {
   const monitorBody = page.getByTestId('monitor-3d-body');
-  if ((await monitorBody.getAttribute('data-face')) === targetFace) {
-    return;
-  }
   const vpBox = await page.locator('.monitor-3d-viewport').boundingBox();
   expect(vpBox).not.toBeNull();
   const y = vpBox!.y + vpBox!.height * 0.25;
-  const startX =
-    direction === 'right' ? vpBox!.x + 28 : vpBox!.x + vpBox!.width - 28;
-  const delta = Math.min(250, vpBox!.width - 56);
-  const endX = direction === 'right' ? startX + delta : startX - delta;
 
-  await page.mouse.move(startX, y);
-  await page.mouse.down();
-  await page.mouse.move(endX, y, { steps: 14 });
-  await page.mouse.up();
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const face = await monitorBody.getAttribute('data-face');
+    const yaw = Number(await monitorBody.getAttribute('data-yaw'));
+    if (
+      face === targetFace &&
+      ((targetFace === 'rear' && yaw >= 170) ||
+        (targetFace === 'front' && yaw <= 10))
+    ) {
+      break;
+    }
+    const neededDeg = targetFace === 'rear' ? 180 - yaw : yaw;
+    const delta = Math.min(
+      Math.max(40, Math.round(neededDeg / 0.85)),
+      vpBox!.width - 48,
+    );
+    const startX =
+      direction === 'right' ? vpBox!.x + 24 : vpBox!.x + vpBox!.width - 24;
+    const endX = direction === 'right' ? startX + delta : startX - delta;
+
+    await page.mouse.move(startX, y);
+    await page.mouse.down();
+    await page.mouse.move(endX, y, { steps: 14 });
+    await page.mouse.up();
+    await page.waitForTimeout(160);
+  }
   await expect(monitorBody).toHaveAttribute('data-face', targetFace);
+}
+
+async function clickMonitorRearAcCord(page: Page) {
+  const monCanvasBox = await page.getByTestId('monitor-3d-canvas').boundingBox();
+  expect(monCanvasBox).not.toBeNull();
+  for (const [fx, fy] of [
+    [0.71, 0.47],
+    [0.72, 0.73],
+    [0.70, 0.52],
+    [0.68, 0.47],
+    [0.74, 0.70],
+  ] as const) {
+    const mx = monCanvasBox!.x + monCanvasBox!.width * fx;
+    const my = monCanvasBox!.y + monCanvasBox!.height * fy;
+    await page.mouse.move(mx, my);
+    await page.waitForTimeout(45);
+    const hudText = await page.evaluate(
+      () => document.querySelector('[data-testid="monitor-3d-hover-hud"]')?.textContent ?? '',
+    );
+    if (hudText.includes('220V IEC C14')) {
+      await page.mouse.click(mx, my);
+      await page.waitForTimeout(120);
+      return;
+    }
+  }
+  throw new Error('Could not hit 3D monitor 220V IEC C14 cord/socket on rear canvas');
+}
+
+async function switchMonitorToOppositeDigitalInput(page: Page) {
+  const hdmiBtn = page.getByTestId('monitor-rear-input-HDMI');
+  const isHdmiSelected = (await hdmiBtn.getAttribute('aria-pressed')) === 'true';
+  if (isHdmiSelected) {
+    await page.getByTestId('monitor-rear-input-DisplayPort').click();
+  } else {
+    await hdmiBtn.click();
+  }
+}
+
+async function clickPcRearGpuPort(page: Page, preferredPort?: 'HDMI' | 'DP') {
+  await page.waitForTimeout(450);
+  const canvasBox = await page.getByTestId('pc-case-3d-canvas').boundingBox();
+  expect(canvasBox).not.toBeNull();
+  const candidates: Array<[number, number]> =
+    preferredPort === 'DP'
+      ? [
+          [0.525, 0.50],
+          [0.51, 0.50],
+          [0.54, 0.50],
+          [0.47, 0.50],
+        ]
+      : [
+          [0.465, 0.50],
+          [0.45, 0.50],
+          [0.48, 0.50],
+          [0.525, 0.50],
+        ];
+  for (const [fx, fy] of candidates) {
+    const px = canvasBox!.x + canvasBox!.width * fx;
+    const py = canvasBox!.y + canvasBox!.height * fy;
+    await page.mouse.move(px, py);
+    await page.waitForTimeout(45);
+    const tipText = await page.evaluate(
+      () => document.querySelector('[data-testid="scene3d-hover-tooltip"]')?.textContent ?? '',
+    );
+    if (
+      tipText.includes('Видеокарта (GPU)') &&
+      (!preferredPort || tipText.includes(preferredPort))
+    ) {
+      await page.mouse.click(px, py);
+      await page.waitForTimeout(120);
+      return tipText.includes('DP') ? 'DisplayPort' : 'HDMI';
+    }
+  }
+  throw new Error(`Could not hit 3D GPU rear port (preferred=${preferredPort ?? 'any'})`);
+}
+
+async function clickLooseVideoCableOnDesk(page: Page) {
+  await page.waitForTimeout(450);
+  const canvasBox = await page.getByTestId('pc-case-3d-canvas').boundingBox();
+  expect(canvasBox).not.toBeNull();
+  for (const [fx, fy] of [
+    [0.24, 0.88],
+    [0.26, 0.87],
+    [0.22, 0.87],
+    [0.28, 0.88],
+    [0.25, 0.85],
+    [0.30, 0.88],
+  ] as const) {
+    const px = canvasBox!.x + canvasBox!.width * fx;
+    const py = canvasBox!.y + canvasBox!.height * fy;
+    await page.mouse.move(px, py);
+    await page.waitForTimeout(45);
+    const tipText = await page.evaluate(
+      () => document.querySelector('[data-testid="scene3d-hover-tooltip"]')?.textContent ?? '',
+    );
+    if (tipText.includes('Видеокабель монитора')) {
+      await page.mouse.click(px, py);
+      await page.waitForTimeout(120);
+      return;
+    }
+  }
+  throw new Error('Could not hit loose video cable lying on workbench desk');
 }
 
 async function verifyRecoveredOs(page: Page) {
@@ -365,7 +481,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 
-    // 3. monitor_on_mobo_with_dgpu (verify Monitor OSD is spoiler-free, repair directly via 3D Monitor rear panel!)
+    // 3. monitor_on_mobo_with_dgpu (verify Monitor OSD is spoiler-free, repair directly via 3D PC Rear Panel GPU port!)
     await selectFault(page, 'monitor_on_mobo_with_dgpu');
     await page.getByTestId('power-btn').click();
     const noSig = page.getByTestId('monitor-phase-no_signal');
@@ -378,10 +494,12 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     );
     await openHintAndVerifyTarget(page, /видеокарт/i, /БП, Rear I\/O/i);
 
-    await rotateMonitorByDrag(page, 'rear', 'right');
-    await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
-    await page.getByTestId('monitor-rear-cable-target').selectOption('gpu');
-    await rotateMonitorByDrag(page, 'front', 'left');
+    const activeOsdText = (await noSig.textContent()) ?? '';
+    const desiredPort: 'HDMI' | 'DP' = activeOsdText.includes('DisplayPort')
+      ? 'DP'
+      : 'HDMI';
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await clickPcRearGpuPort(page, desiredPort);
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -610,7 +728,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 
-    // 14. monitor_wrong_input (repaired directly via 3D Monitor rear ports!)
+    // 14. monitor_wrong_input (repaired directly via minimal Monitor rear video input bar!)
     await selectFault(page, 'monitor_wrong_input');
     await page.getByTestId('power-btn').click();
     const wrongInputNoSig = page.getByTestId('monitor-phase-no_signal');
@@ -621,16 +739,13 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
 
     await rotateMonitorByDrag(page, 'rear', 'right');
     await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
-    const cablePort = await page
-      .getByTestId('monitor-rear-cable-port')
-      .inputValue();
-    await page.getByTestId(`monitor-rear-input-${cablePort}`).click();
+    await switchMonitorToOppositeDigitalInput(page);
     await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 
-    // 15. monitor_power_off (repaired directly via 3D Monitor rear power switch!)
+    // 15. monitor_power_off (repaired directly by plugging the 3D Monitor 220V IEC C14 power cord!)
     await selectFault(page, 'monitor_power_off');
     await page.getByTestId('power-btn').click();
     const monitorOffScreen = page.getByTestId('monitor-phase-off');
@@ -642,36 +757,26 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
       0,
     );
     await expect(monitorOffScreen).toHaveText('');
-    // Monitor chin must stay realistic & spoiler-free (no screaming "ВЫКЛ" amber badge or lit OSD while powered off!)
+    // Monitor chin has zero bezel power button, zero ВЫКЛ badge, and zero OSD while AC cord is unplugged
     const monitorChin = page.locator('.monitor-bezel-chin');
     await expect(monitorChin).not.toContainText('ВЫКЛ');
     await expect(monitorChin).not.toContainText('OSD:');
-    await expect(page.getByTestId('monitor-bezel-power-btn')).not.toHaveClass(
-      /is-off/,
-    );
+    await expect(page.getByTestId('monitor-bezel-power-btn')).toHaveCount(0);
     await expect(page.getByTestId('post-speaker-badge')).toContainText(
       '1 короткий',
     );
-    await openHintAndVerifyTarget(page, /монитор/i, /БП, Rear I\/O/i);
+    await openHintAndVerifyTarget(page, /220V|IEC C14|питания/i);
 
     await rotateMonitorByDrag(page, 'rear', 'right');
-    // Rear rocker O (OFF) uses active-off styling, NOT green active-on!
-    await expect(
-      page.locator('.monitor-rocker-half.active-off'),
-    ).toHaveText('O');
-    await expect(page.locator('.monitor-rocker-half.active-on')).toHaveCount(0);
-    await page.getByTestId('monitor-rear-power-btn').click();
-    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(page.locator('.monitor-rocker-half.active-on')).toHaveText('I');
+    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveCount(0);
+    await expect(page.locator('.monitor-rocker-half')).toHaveCount(0);
+    await clickMonitorRearAcCord(page);
     await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 
-    // 16. monitor_cable_disconnected (repaired directly via 3D Monitor rear cable & input controls!)
+    // 16. monitor_cable_disconnected (repaired directly by clicking the loose video cable lying on the workbench desk in psu_io!)
     await selectFault(page, 'monitor_cable_disconnected');
     await page.getByTestId('power-btn').click();
     const discNoSig = page.getByTestId('monitor-phase-no_signal');
@@ -680,18 +785,8 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await expect(discNoSig).not.toContainText('Проверьте');
     await openHintAndVerifyTarget(page, /видеокабель/i, /БП, Rear I\/O/i);
 
-    await rotateMonitorByDrag(page, 'rear', 'right');
-    const gpuOptionDisabled = await page
-      .locator('[data-testid="monitor-rear-cable-target"] option[value="gpu"]')
-      .isDisabled();
-    await page
-      .getByTestId('monitor-rear-cable-target')
-      .selectOption(gpuOptionDisabled ? 'mobo' : 'gpu');
-    const attachedPort = await page
-      .getByTestId('monitor-rear-cable-port')
-      .inputValue();
-    await page.getByTestId(`monitor-rear-input-${attachedPort}`).click();
-    await rotateMonitorByDrag(page, 'front', 'left');
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await clickLooseVideoCableOnDesk(page);
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -818,20 +913,17 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 
-    // 24. monitor_off_and_wrong_input (HDMI/DisplayPort digital mismatch + monitor power OFF)
+    // 24. monitor_off_and_wrong_input (unplugged monitor 220V AC cord + wrong digital HDMI/DP input)
     await selectFault(page, 'monitor_off_and_wrong_input');
     await page.getByTestId('power-btn').click();
     await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
     await expect(page.getByTestId('monitor-phase-off')).toHaveText('');
-    await openHintAndVerifyTarget(page, /монитор|вход/i, /БП, Rear I\/O/i);
+    await openHintAndVerifyTarget(page, /220V|IEC C14|монитор|вход/i);
     await rotateMonitorByDrag(page, 'rear', 'right');
     await expect(page.getByTestId('monitor-rear-input-VGA')).toHaveCount(0);
-    await page.getByTestId('monitor-rear-power-btn').click();
-    const targetDigitalPort = await page
-      .getByTestId('monitor-rear-cable-port')
-      .inputValue();
-    expect(['HDMI', 'DisplayPort']).toContain(targetDigitalPort);
-    await page.getByTestId(`monitor-rear-input-${targetDigitalPort}`).click();
+    await expect(page.getByTestId('monitor-rear-power-btn')).toHaveCount(0);
+    await clickMonitorRearAcCord(page);
+    await switchMonitorToOppositeDigitalInput(page);
     await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
@@ -1026,8 +1118,10 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
       const lx = acCanvasBox!.x + acCanvasBox!.width * fx;
       const ly = acCanvasBox!.y + acCanvasBox!.height * fy;
       await page.mouse.move(lx, ly);
-      await page.waitForTimeout(40);
-      const tipText = (await page.locator('[data-testid="scene3d-hover-tooltip"]').textContent().catch(() => '')) ?? '';
+      await page.waitForTimeout(45);
+      const tipText = await page.evaluate(
+        () => document.querySelector('[data-testid="scene3d-hover-tooltip"]')?.textContent ?? '',
+      );
       if (tipText.includes('лежит слева') || tipText.includes('IEC C13')) {
         await page.mouse.click(lx, ly);
         looseCordHit = true;
@@ -1067,12 +1161,10 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
       );
       if (swHitTag !== 'CANVAS') continue;
       await page.mouse.move(swX, swY);
-      await page.waitForTimeout(40);
-      const tipText =
-        (await page
-          .locator('[data-testid="scene3d-hover-tooltip"]')
-          .textContent()
-          .catch(() => '')) ?? '';
+      await page.waitForTimeout(45);
+      const tipText = await page.evaluate(
+        () => document.querySelector('[data-testid="scene3d-hover-tooltip"]')?.textContent ?? '',
+      );
       if (tipText.includes('Тумблер БП')) {
         await page.mouse.click(swX, swY);
         rockerHit = true;

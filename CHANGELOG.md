@@ -5,6 +5,36 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Упрощение панели монитора и съёмный 3D-кабель питания 220V IEC C14 / Streamlined Monitor UI & Pluggable 3D 220V IEC C14 Power Cord
+
+### 🇷🇺 Русский
+- **Изменено:**
+  - Питание монитора переведено на физический съёмный 3D-кабель **`220V IEC C14 / C13`** на задней панели монитора: когда кабель вставлен — монитор автоматически включён (горит зелёный светодиод питания); когда отключён — видна пустая 3-контактная латунная розетка `220V IEC C14` и свободно свисающий штекер `220V IEC C13` прямо под ней. Подключение и отключение выполняется прямым 3D-кликом по кабелю или розетке (с неблокирующей всплывающей подсказкой).
+  - Нижняя панель задней стороны монитора (`monitor-rear-panel`) максимально очищена и содержит **только** переключатель видеовхода монитора (`Видеовход монитора`: `HDMI` и `DisplayPort`), а высота 3D-сцены задней панели увеличена для ещё более удобного клика по портам.
+  - Переключение видеокабеля между материнской платой и дискретной видеокартой выполняется исключительно физическим 3D-кликом по портам `HDMI`/`DP` на задней панели системного блока (с расширенными хитбоксами).
+  - Подсказки и тексты сценариев (`monitor_power_off`, `monitor_off_and_wrong_input`, `monitor_on_mobo_with_dgpu`, `monitor_cable_disconnected`) обновлены под физический 3D-кабель питания монитора `220V IEC C14` и прямое подключение кабеля в GPU на задней панели ПК.
+- **Удалено:**
+  - Полностью удалён индикатор угла поворота и стороны монитора (`.monitor-yaw-badge`: `0°`, `180°`, `Экран`, `Задняя панель`) из верхней панели монитора.
+  - Полностью удалены из-под задней панели монитора списки «Видеовыход на ПК», «Разъём кабеля», строка состояния кабеля, заголовок `VESA / OSD` и кнопка «Питание» (`monitor-rear-power-btn`).
+  - Полностью удалены тумблер питания `I / O` с задней 3D-панели монитора и кнопка питания с передней рамки (`monitor-bezel-power-btn`).
+- **Проверено:**
+  - Пройдены все **168/168** unit-тестов Vitest и **11/11** E2E-тестов Playwright в Chrome (все 24 сценария неисправностей, 0 ошибок консоли/страницы), визуально проверены передняя и задняя 180° стороны 3D-монитора с вставленным и отключённым кабелем `220V IEC C14`.
+
+### 🇬🇧 English
+- **Changed:**
+  - Replaced monitor power switches with a physically pluggable 3D **`220V IEC C14 / C13`** power cord on the monitor's rear panel: when plugged in, the monitor powers ON automatically (green LED lit); when unplugged, an empty 3-prong brass `220V IEC C14` inlet and a visibly hanging `220V IEC C13` plug appear directly below it and toggle via direct 3D clicking (with non-occluding hover HUD).
+  - Simplified the bottom rear monitor bar (`monitor-rear-panel`) down to **only** the monitor input selector (`Видеовход монитора`: `HDMI` and `DisplayPort`), while expanding the rear 3D viewport height for effortless port interaction.
+  - Switching the video cable between motherboard and discrete GPU now happens strictly via direct 3D clicks on the PC rear panel's `HDMI`/`DP` sockets (with expanded hitboxes).
+  - Updated fault hints and diagnostics (`monitor_power_off`, `monitor_off_and_wrong_input`, `monitor_on_mobo_with_dgpu`, `monitor_cable_disconnected`) to reference plugging the 3D `220V IEC C14` monitor power cord and clicking the PC rear GPU video port.
+- **Removed:**
+  - Completely removed the monitor angle/face indicator badge (`.monitor-yaw-badge`: `0°`, `180°`, `Экран`, `Задняя панель`) from the monitor toolbar.
+  - Completely removed the `Видеовыход на ПК` dropdown, `Разъём кабеля` dropdown, cable status readout, `VESA / OSD` header, and `Питание` button (`monitor-rear-power-btn`) from beneath the rear monitor panel.
+  - Completely removed the 3D `I / O` rocker switch from the monitor rear and the front bezel power button (`monitor-bezel-power-btn`).
+- **Verified:**
+  - All **168/168** Vitest unit tests and **11/11** Playwright Chrome E2E specs pass across all 24 fault scenarios with zero console/page errors; visually verified monitor front, rear 180° plugged, and rear 180° unplugged 3D states.
+
+---
+
 ## [2026-12-14] — Только HDMI и DisplayPort, удаление зелёных плашек-подсказок, чёткий 3D-текст и зум до 4.0× / HDMI & DisplayPort Only, Removed Green Port Hints, Ultra-Sharp 3D Typography & 4.0× Zoom
 
 ### 🇷🇺 Русский
