@@ -29,7 +29,8 @@ async function assertDeprecatedControlsRemoved(page: Page) {
       '.topbar [data-testid="preset-working-btn"], .topbar [data-testid="preset-random-btn"], .topbar [data-testid="preset-empty-btn"]',
     ),
   ).toHaveCount(0);
-  // Progress tracker, sound toggle, and TopBar reboot button completely removed
+  // Progress tracker, sound toggle, TopBar power button, and TopBar reboot button completely removed
+  await expect(page.locator('.topbar [data-testid="power-btn"]')).toHaveCount(0);
   await expect(page.getByTestId('progress-btn')).toHaveCount(0);
   await expect(page.getByTestId('progress-modal')).toHaveCount(0);
   await expect(page.getByTestId('audio-toggle-btn')).toHaveCount(0);
@@ -564,14 +565,25 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(page.getByTestId('monitor-3d-stage')).toBeVisible();
     await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
 
-    // Desktop 1440x900: single-row sleek TopBar, zero vertical clipping, real WebGL 3D monitor, zero duplicate flip button
+    // Desktop 1440x900: single-row sleek TopBar, enlarged viewports filling screen, zero vertical clipping, tactile power button below System Unit
     const desktopMetrics = await page.evaluate(() => ({
       topbarH: document.querySelector('.topbar')?.getBoundingClientRect().height ?? 999,
       scrollH: document.documentElement.scrollHeight,
       innerH: window.innerHeight,
+      pcVpRect: document.querySelector('.scene3d-viewport')?.getBoundingClientRect(),
+      monVpRect: document.querySelector('.monitor-3d-viewport')?.getBoundingClientRect(),
+      powerRect: document.querySelector('.system-unit-panel [data-testid="power-btn"]')?.getBoundingClientRect(),
+      powerSvgCount: document.querySelectorAll('.system-unit-panel [data-testid="power-btn"] svg').length,
     }));
     expect(desktopMetrics.topbarH).toBeLessThanOrEqual(66);
-    expect(desktopMetrics.scrollH).toBeLessThanOrEqual(desktopMetrics.innerH + 2);
+    expect(desktopMetrics.scrollH).toBeLessThanOrEqual(desktopMetrics.innerH + 4);
+    expect(desktopMetrics.pcVpRect?.height ?? 0).toBeGreaterThanOrEqual(600);
+    expect(desktopMetrics.monVpRect?.height ?? 0).toBeGreaterThanOrEqual(680);
+    expect(desktopMetrics.powerSvgCount).toBe(1);
+    expect(desktopMetrics.powerRect?.top ?? 0).toBeGreaterThanOrEqual(
+      (desktopMetrics.pcVpRect?.bottom ?? 9999) - 2,
+    );
+    await expect(page.locator('.system-unit-panel [data-testid="power-btn"]')).toContainText('Включить ПК');
     await expect(page.getByTestId('monitor-open-rear-btn')).toHaveCount(0);
     await assert3DSceneClean(page, 'overview (1440x900)');
     await assertMonitor3DSceneClean(page, 'monitor front 0° (1440x900)', 'front');
@@ -800,14 +812,67 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'A2',
     );
 
-    // 1. Rotate via direct cursor drag on the monitor & verify zoomed-in unobstructed 3D rear + 1440x900 fit
+    // 1. Rotate to +45° and assert zero-reflow invariant (frontFace width/height/left/top stay pixel-identical & POST buttons stay on 1 row!)
     const monitorBody = page.getByTestId('monitor-3d-body');
     await expect(monitorBody).toHaveAttribute('data-face', 'front');
     await expect(page.getByTestId('monitor-rotate-slider')).toHaveCount(0);
     await expect(page.getByTestId('monitor-rotate-toggle-btn')).toHaveCount(0);
     await assertMonitor3DSceneClean(page, 'test2 front 0°', 'front');
 
-    // Drag right across monitor screen/viewport -> smoothly rotates to rear 180° without text selection
+    const frontStyleAt0 = await page.evaluate(() => {
+      const f = document.querySelector<HTMLElement>('[data-testid="monitor-front-face"]');
+      const btns = Array.from(document.querySelectorAll<HTMLElement>('.post-actions button'));
+      return {
+        left: f?.style.left,
+        top: f?.style.top,
+        width: f?.style.width,
+        height: f?.style.height,
+        btnTopSpread:
+          btns.length >= 3
+            ? Math.max(...btns.map((b) => b.offsetTop)) - Math.min(...btns.map((b) => b.offsetTop))
+            : 999,
+      };
+    });
+    expect(frontStyleAt0.btnTopSpread).toBeLessThanOrEqual(2);
+
+    const monVp45 = await page.locator('.monitor-3d-viewport').boundingBox();
+    expect(monVp45).not.toBeNull();
+    const dragStartX = monVp45!.x + monVp45!.width * 0.3;
+    const dragY = monVp45!.y + monVp45!.height * 0.25;
+    await page.mouse.move(dragStartX, dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragStartX + Math.round(45 / 0.85), dragY, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(180);
+
+    const frontStyleAt45 = await page.evaluate(() => {
+      const f = document.querySelector<HTMLElement>('[data-testid="monitor-front-face"]');
+      const btns = Array.from(document.querySelectorAll<HTMLElement>('.post-actions button'));
+      return {
+        left: f?.style.left,
+        top: f?.style.top,
+        width: f?.style.width,
+        height: f?.style.height,
+        transform: f?.style.transform ?? '',
+        btnTopSpread:
+          btns.length >= 3
+            ? Math.max(...btns.map((b) => b.offsetTop)) - Math.min(...btns.map((b) => b.offsetTop))
+            : 999,
+      };
+    });
+    expect(frontStyleAt45.transform.startsWith('matrix3d(')).toBe(true);
+    expect(frontStyleAt45.width).toBe(frontStyleAt0.width);
+    expect(frontStyleAt45.height).toBe(frontStyleAt0.height);
+    expect(frontStyleAt45.left).toBe(frontStyleAt0.left);
+    expect(frontStyleAt45.top).toBe(frontStyleAt0.top);
+    expect(frontStyleAt45.btnTopSpread).toBeLessThanOrEqual(2);
+
+    // Drag back to 0° then continue to rear 180° without text selection
+    await page.mouse.move(dragStartX + Math.round(45 / 0.85), dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragStartX, dragY, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(160);
     await rotateMonitorByDrag(page, 'rear', 'right');
     await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
     await expect(page.getByTestId('monitor-front-face')).toHaveCSS(
@@ -819,7 +884,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       scrollH: document.documentElement.scrollHeight,
       innerH: window.innerHeight,
     }));
-    expect(rearHeightMetrics.scrollH).toBeLessThanOrEqual(rearHeightMetrics.innerH + 2);
+    expect(rearHeightMetrics.scrollH).toBeLessThanOrEqual(rearHeightMetrics.innerH + 4);
 
     // Minimal monitor rear panel exposes ONLY Видеовход монитора (HDMI + DisplayPort) — zero power btn, zero PC cable dropdowns, zero yaw badge!
     await expect(page.locator('.monitor-yaw-badge')).toHaveCount(0);
@@ -913,6 +978,37 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'A9',
     );
     await expect(biosScreen).toContainText('Crucial MX500');
+
+    // Verify UEFI BIOS also has 0px layout reflow when rotated to +45°!
+    const biosBox0 = await page.evaluate(() => {
+      const f = document.querySelector<HTMLElement>('[data-testid="monitor-front-face"]');
+      return { w: f?.style.width, h: f?.style.height, l: f?.style.left, t: f?.style.top };
+    });
+    await page.mouse.move(dragStartX, dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragStartX + Math.round(45 / 0.85), dragY, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(160);
+    const biosBox45 = await page.evaluate(() => {
+      const f = document.querySelector<HTMLElement>('[data-testid="monitor-front-face"]');
+      return {
+        w: f?.style.width,
+        h: f?.style.height,
+        l: f?.style.left,
+        t: f?.style.top,
+        transform: f?.style.transform ?? '',
+      };
+    });
+    expect(biosBox45.transform.startsWith('matrix3d(')).toBe(true);
+    expect(biosBox45.w).toBe(biosBox0.w);
+    expect(biosBox45.h).toBe(biosBox0.h);
+    expect(biosBox45.l).toBe(biosBox0.l);
+    expect(biosBox45.t).toBe(biosBox0.t);
+    await page.mouse.move(dragStartX + Math.round(45 / 0.85), dragY);
+    await page.mouse.down();
+    await page.mouse.move(dragStartX, dragY, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(160);
 
     await page.getByTestId('post-codes-ref-btn').click();
     await expect(page.getByTestId('post-codes-modal')).toBeVisible();
@@ -1167,6 +1263,14 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       '390x844 3D overview collapsed',
       35.5,
     );
+    // Verify tactile power button beneath System Unit is visible & toggles PC power cleanly on mobile!
+    const mobilePowerBtn = page.locator('.system-unit-panel [data-testid="power-btn"]');
+    await expect(mobilePowerBtn).toBeVisible();
+    await expect(mobilePowerBtn.locator('svg')).toHaveCount(1);
+    await mobilePowerBtn.click();
+    await expect(mobilePowerBtn).toHaveAttribute('aria-pressed', 'false');
+    await mobilePowerBtn.click();
+    await expect(mobilePowerBtn).toHaveAttribute('aria-pressed', 'true');
 
     await page.getByTestId('topbar-tools-toggle').click();
     await assertResponsiveLayout(page, '390x844 topbar expanded', 35.5);

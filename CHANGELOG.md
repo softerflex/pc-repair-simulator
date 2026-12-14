@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Кнопка питания под системным блоком, увеличенные окна 3D-стенда и заморозка масштаба экрана при повороте / Power Button Beneath System Unit, Enlarged Screen-Filling 3D Viewports & Zero-Reflow Oblique Monitor Projection
+
+### 🇷🇺 Русский
+- **Изменено:**
+  - **Кнопка включения/выключения ПК (`power-btn`) перенесена из верхней панели прямо под 3D-окно системного блока** в виде тактильной аппаратной кнопки (`.system-unit-power-bar`) с иконкой питания стандарта IEC 60417 (SVG), подписью «Включить ПК» / «Выключить ПК» и живым светодиодным индикатором состояния. Обновлены все подсказки на экране монитора и в модальном окне подсказки («нажмите «Включить ПК» под системным блоком»).
+  - **Увеличены рабочие окна 3D-системного блока и 3D-монитора** на десктопе (`max-width: 1920px`, компактная шапка и поля, адаптивные высоты `clamp(...)` и выравнивание обеих панелей по нижнему краю), чтобы оба окна занимали доминирующую часть экрана при **нулевой вертикальной прокрутке** на `1440×900` (включая вид на тыльную панель монитора `180°`) и корректно отображались на `1280×800`, `1024×768` и мобильных `390×844`.
+  - **Заморожен базовый размер вёрстки экрана монитора при вращении (`computeMonitorOverlayRect`):** ширина, высота и координаты HTML-экрана фиксируются строго по ракурсу `0°` (`0px` сдвига при повороте до `±60°`), а проективная гомография `matrix3d(...)` плавно проецирует жёсткий экран на 4 угла 3D-рамки с точностью `< 0.05px` — кнопки POST остаются в один ряд, а вкладки и строки UEFI BIOS больше не переносятся и не «прыгают» при повороте.
+- **Проверено:**
+  - Пройдены все **170/170** unit-тестов Vitest (включая строгий инвариант нулевого reflow на `0°/15°/30°/45°/-45°/60°` и точность `matrix3d` `< 0.05px`) и **12/12** E2E-тестов Playwright в Chrome (включая проверку `0px` дельты для POST и UEFI BIOS на `+45°`, мобильную кнопку питания и отсутствие вертикального скролла на `1440×900`), визуально проверены все 6 новых скриншотов и живой деплой.
+
+### 🇬🇧 English
+- **Changed:**
+  - **Relocated PC Power button (`power-btn`) from the TopBar directly beneath the 3D System Unit** as a tactile hardware control bar (`.system-unit-power-bar`) featuring an IEC 60417 Power SVG icon, `Включить ПК` / `Выключить ПК` label, and live status LED. Updated monitor standby copy and Hint instructions accordingly.
+  - **Enlarged both 3D System Unit & 3D Monitor viewports** to occupy the dominant majority of desktop screens (`max-width: 1920px`, tighter chrome, fluid `clamp(...)` heights, equal-height stretched columns) with **zero vertical page scroll** at `1440×900` (including the `180°` monitor rear view) while keeping `1280×800`, `1024×768`, and `390×844` mobile layouts crisp and overflow-free.
+  - **Froze Monitor UI layout dimensions during 3D rotation (`computeMonitorOverlayRect`):** HTML overlay `width`, `height`, `left`, and `top` stay locked strictly to the `yaw = 0°` reference box (`0px` delta across `0°..±60°`) while `matrix3d(...)` homography projects the rigid screen plane onto all 4 Three.js bezel corners within `< 0.05px`, eliminating all POST button wrapping and UEFI BIOS text/column reflow during rotation.
+- **Verified:**
+  - All **170/170** Vitest unit tests (including strict zero-reflow invariants across `0°/15°/30°/45°/-45°/60°` and `< 0.05px` `matrix3d` corner lock) and **12/12** Playwright Chrome E2E specs (including `0px`-delta POST & UEFI BIOS `+45°` checks, mobile power toggle, and zero-scroll `1440×900` bounds) passed with zero console/page errors, visually confirmed across 6 local Chrome views and live Vercel production.
+
+---
+
 ## [2026-12-14] — Точная 3D-проекция экрана монитора под углом, неискажённая 3D-типографика 1:1, зазор решётки БП и раскладка полок SSD/HDD / Exact Oblique 3D Monitor Homography, 1:1 Aspect-Matched 3D Typography, PSU Grille Clearance & Clean SSD/HDD Shelf Spacing
 
 ### 🇷🇺 Русский

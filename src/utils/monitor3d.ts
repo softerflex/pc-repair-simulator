@@ -194,9 +194,9 @@ export function computeMonitorCameraDistance(
         ? 1
         : 0;
 
-  // Front view frames full 24" display + stand; rear view zooms IN close onto the port & AC power bay!
-  const fitHeight = 4.62 + (2.16 - 4.62) * zoom;
-  const fitWidth = 5.02 + (3.54 - 5.02) * zoom;
+  // Front view frames full 24" display + stand boldly inside enlarged viewport; rear view zooms IN close onto port & AC bay!
+  const fitHeight = 4.42 + (2.16 - 4.42) * zoom;
+  const fitWidth = 4.82 + (3.54 - 4.82) * zoom;
   const rearPortPlaneOffset = 0.29 * zoom;
 
   const baseDist =
@@ -459,15 +459,20 @@ export function computeMonitorOverlayRect({
 
   const metrics = getMonitorFaceMetrics(yawDeg);
   const perspPx = computeMonitorOverlayPerspectivePx(safeH, fovDeg);
-  const dz = safeDist - MONITOR_OVERLAY_LOCAL_Z;
-  const scale = perspPx / dz;
 
-  const width = MONITOR_HEAD_GEOMETRY.overlayWidth * scale;
-  const height = MONITOR_HEAD_GEOMETRY.overlayHeight * scale;
+  // Freeze the HTML overlay's CSS layout box strictly to the yaw = 0° reference framing so
+  // BIOS / POST / OS UI NEVER reflows, wraps buttons, or shifts text while rotating in 3D!
+  const baseDist = computeMonitorCameraDistance(safeW / safeH, fovDeg, 0);
+  const baseDz = baseDist - MONITOR_OVERLAY_LOCAL_Z;
+  const baseScale = perspPx / baseDz;
+
+  const width = MONITOR_HEAD_GEOMETRY.overlayWidth * baseScale;
+  const height = MONITOR_HEAD_GEOMETRY.overlayHeight * baseScale;
   const centerX = safeW * 0.5;
   const centerY =
     safeH * 0.5 -
-    (MONITOR_HEAD_GEOMETRY.overlayCenterY - cameraTargetY) * scale;
+    (MONITOR_HEAD_GEOMETRY.overlayCenterY - MONITOR_CAMERA_TARGET_Y) *
+      baseScale;
   const left = centerX - width / 2;
   const top = centerY - height / 2;
 
@@ -481,8 +486,12 @@ export function computeMonitorOverlayRect({
   });
 
   const roundedYaw = Math.round(metrics.yawDeg * 100) / 100;
+  const isAtBasePose =
+    roundedYaw === 0 &&
+    Math.abs(safeDist - baseDist) < 1e-4 &&
+    Math.abs(cameraTargetY - MONITOR_CAMERA_TARGET_Y) < 1e-4;
   let transform = 'none';
-  if (roundedYaw !== 0 && !metrics.rearVisible) {
+  if (!isAtBasePose && !metrics.rearVisible) {
     transform = computeQuadHomographyMatrix3d(
       width,
       height,

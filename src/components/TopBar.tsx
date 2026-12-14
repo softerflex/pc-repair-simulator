@@ -22,7 +22,6 @@ export function TopBar({
 }: TopBarProps) {
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
 
-  const isPoweredOn = state.powerState === 'on';
   const faultResolved = state.mode === 'training' && isFaultResolved(state);
   const hideMysterySelection =
     state.mode === 'training' &&
@@ -33,7 +32,7 @@ export function TopBar({
   return (
     <header className="topbar" data-testid="topbar">
       <div className="topbar-bar">
-        {/* Primary workshop controls: Brand, Mode, Power */}
+        {/* Primary workshop controls: Brand, Mode */}
         <div className="topbar-primary">
           <div className="topbar-brand">
             <span className="brand-mark" aria-hidden="true">
@@ -79,25 +78,6 @@ export function TopBar({
               onClick={() => dispatch({ type: 'SET_MODE', mode: 'training' })}
             >
               Тренировка
-            </button>
-          </div>
-
-          <div
-            className="topbar-group power-controls"
-            role="group"
-            aria-label="Управление питанием"
-          >
-            <button
-              type="button"
-              data-testid="power-btn"
-              className={`btn btn-xs power-main-btn ${isPoweredOn ? 'btn-danger' : 'btn-emerald'}`}
-              onClick={() => dispatch({ type: 'TOGGLE_POWER' })}
-            >
-              <span
-                className={`power-dot ${isPoweredOn ? 'on' : 'off'}`}
-                aria-hidden="true"
-              />
-              {isPoweredOn ? 'Выключить' : 'Включить'}
             </button>
           </div>
         </div>

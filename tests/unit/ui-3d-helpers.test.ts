@@ -878,7 +878,21 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
       ];
 
       for (const { width, height } of viewports) {
-        for (const yawDeg of [0, 30, 45, -45, 60]) {
+        const refDist0 = computeMonitorCameraDistance(
+          width / height,
+          MONITOR_CAMERA_FOV,
+          0,
+        );
+        const refRect0 = computeMonitorOverlayRect({
+          viewportWidth: width,
+          viewportHeight: height,
+          cameraDistance: refDist0,
+          cameraTargetY: computeMonitorCameraTargetY(0),
+          fovDeg: MONITOR_CAMERA_FOV,
+          yawDeg: 0,
+        });
+
+        for (const yawDeg of [0, 15, 30, 45, -45, 60]) {
           const dist = computeMonitorCameraDistance(
             width / height,
             MONITOR_CAMERA_FOV,
@@ -893,6 +907,11 @@ describe('monitor3d WebGL geometry, projection & port descriptor contracts (M1)'
             fovDeg: MONITOR_CAMERA_FOV,
             yawDeg,
           });
+          // Strict zero-reflow invariant: HTML layout box stays 100% frozen at yaw=0° reference
+          expect(rect.width).toBe(refRect0.width);
+          expect(rect.height).toBe(refRect0.height);
+          expect(rect.left).toBe(refRect0.left);
+          expect(rect.top).toBe(refRect0.top);
           const corners = computeMonitorOverlayCorners({
             viewportWidth: width,
             viewportHeight: height,
