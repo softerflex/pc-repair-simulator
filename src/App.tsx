@@ -128,9 +128,11 @@ export default function App() {
 
       {isPowerSafetyNotice && (
         <div
-          className="banner banner-power-safety"
+          key={`power-safety-${state.noticePulseId ?? 0}`}
+          className="banner banner-power-safety banner-safety-flash"
           role="alert"
           data-testid="power-safety-banner"
+          data-pulse-id={String(state.noticePulseId ?? 0)}
         >
           <div className="banner-content">
             <strong>Техника безопасности:</strong>

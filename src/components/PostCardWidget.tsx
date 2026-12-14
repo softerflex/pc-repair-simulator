@@ -204,7 +204,7 @@ export function PostCardWidget({ state }: PostCardWidgetProps) {
               <div>
                 <span className="modal-eyebrow">Справочник диагностической POST-карты</span>
                 <h2 id="post-ref-title" className="modal-title">
-                  Коды AMI UEFI и индикаторы напряжений
+                  Коды AMI UEFI, сигналы спикера и напряжения
                 </h2>
               </div>
               <button
@@ -231,6 +231,7 @@ export function PostCardWidget({ state }: PostCardWidgetProps) {
                   <thead>
                     <tr>
                       <th>Код</th>
+                      <th>Сигнал спикера</th>
                       <th>Этап POST</th>
                       <th>Что проверять при остановке на коде</th>
                     </tr>
@@ -240,6 +241,9 @@ export function PostCardWidget({ state }: PostCardWidgetProps) {
                       <tr key={entry.code}>
                         <td>
                           <code className="post-ref-code">{entry.code}</code>
+                        </td>
+                        <td className="post-ref-beep-cell">
+                          <span className="post-ref-beep">{entry.beepRu}</span>
                         </td>
                         <td>
                           <strong>{entry.stageRu}</strong>

@@ -602,6 +602,20 @@ describe('Simulation Engine (M2)', () => {
         { type: 'TOGGLE_THERMAL_PASTE', applied: false },
       ];
 
+      // Repeated blocked internal actions while PC is ON must increment noticePulseId (1 -> 2 -> 3) every time
+      let pulsed = running;
+      expect(pulsed.noticePulseId ?? 0).toBe(0);
+      const repeatedAttempts: RigAction[] = [
+        { type: 'INSTALL_GPU', gpuId: null },
+        { type: 'TOGGLE_ATX_24PIN', connected: false },
+        { type: 'INSTALL_RAM', ramId: 'ram-ddr4-8g-3200' },
+      ];
+      repeatedAttempts.forEach((action, idx) => {
+        pulsed = rigReducer(pulsed, action);
+        expect(pulsed.lastNoticeRu).toContain('Сначала выключите ПК');
+        expect(pulsed.noticePulseId).toBe(idx + 1);
+      });
+
       for (const action of blockedActions) {
         const next = rigReducer(running, action);
         expect(next.lastNoticeRu).toContain('Сначала выключите ПК');
@@ -1441,6 +1455,19 @@ describe('Simulation Engine (M2)', () => {
       expect(POST_CODE_REFERENCE.map((e) => e.code)).toEqual(
         expect.arrayContaining(['00', '55', 'd6', 'F2', 'A2', 'A0']),
       );
+      const beepByCode = new Map(POST_CODE_REFERENCE.map((e) => [e.code, e.beepRu]));
+      for (const entry of POST_CODE_REFERENCE) {
+        expect(entry.beepRu.trim().length).toBeGreaterThan(0);
+      }
+      expect(beepByCode.get('--')).toBe('Тишина');
+      expect(beepByCode.get('00')).toBe('Тишина');
+      expect(beepByCode.get('55')).toContain('3 длинных');
+      expect(beepByCode.get('d6')).toContain('1 длинный + 3 коротких');
+      expect(beepByCode.get('F2')).toContain('2 коротких');
+      expect(beepByCode.get('F2')).toContain('прерывистый');
+      for (const okCode of ['A2', 'A9', 'Ab', 'AA', 'A0']) {
+        expect(beepByCode.get(okCode)).toContain('1 короткий');
+      }
 
       const postLogo = rigReducer(workingOff, { type: 'POWER_ON' });
       expect(getPostCardSnapshot(postLogo).code).toBe('A2');

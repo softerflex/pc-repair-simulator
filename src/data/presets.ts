@@ -168,6 +168,7 @@ export function createWorkingRigState(): RigState {
     hintUsedForCurrentFault: false,
     hintOpen: false,
     lastNoticeRu: null,
+    noticePulseId: 0,
   };
 }
 
@@ -586,6 +587,7 @@ export function createRandomWorkingRigState(
     hintUsedForCurrentFault: false,
     hintOpen: false,
     lastNoticeRu: null,
+    noticePulseId: 0,
   };
 }
 
@@ -665,6 +667,7 @@ export function createEmptyRigState(): RigState {
     hintUsedForCurrentFault: false,
     hintOpen: false,
     lastNoticeRu: null,
+    noticePulseId: 0,
   };
 }
 

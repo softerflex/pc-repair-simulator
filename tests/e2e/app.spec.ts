@@ -748,13 +748,21 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('catalog-category-cpu').click();
     await page.getByTestId('catalog-item-cpu-i5-13400').click();
     const safetyBannerInDrawer = drawer.getByTestId('power-safety-banner');
-    await drawer
-      .locator('.workbench-drawer-body')
-      .evaluate((el) => {
-        el.scrollTop = 0;
-      });
     await expect(safetyBannerInDrawer).toBeVisible();
     await expect(safetyBannerInDrawer).toContainText('Сначала выключите ПК');
+    await expect(safetyBannerInDrawer).toHaveAttribute('data-pulse-id', '1');
+    const flashAnimName = await safetyBannerInDrawer.evaluate(
+      (el) => window.getComputedStyle(el).animationName,
+    );
+    expect(flashAnimName).toContain('safety-banner-flash');
+
+    // Repeated GPU install attempts while scrolled down in catalog keep safety banner pinned visible & strictly increment data-pulse-id (1 -> 2 -> 3)
+    await page.getByTestId('catalog-category-gpu').click();
+    await page.getByTestId('catalog-item-gpu-rtx-3060').click();
+    await expect(safetyBannerInDrawer).toHaveAttribute('data-pulse-id', '2');
+    await page.getByTestId('catalog-item-gpu-rtx-4060').click();
+    await expect(safetyBannerInDrawer).toHaveAttribute('data-pulse-id', '3');
+    await expect(safetyBannerInDrawer).toBeInViewport();
     await expect(page.locator('.banners-stack')).toHaveCount(0);
 
     const safetyBox = await safetyBannerInDrawer.boundingBox();
@@ -1011,10 +1019,17 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.waitForTimeout(160);
 
     await page.getByTestId('post-codes-ref-btn').click();
-    await expect(page.getByTestId('post-codes-modal')).toBeVisible();
-    await expect(page.getByTestId('post-codes-modal')).toContainText('d6');
-    await expect(page.getByTestId('post-codes-modal')).toContainText('F2');
-    await expect(page.getByTestId('post-codes-modal')).toContainText('A0');
+    const postModal = page.getByTestId('post-codes-modal');
+    await expect(postModal).toBeVisible();
+    await expect(postModal).toContainText('Сигнал спикера');
+    await expect(postModal).toContainText('Тишина');
+    await expect(postModal).toContainText('3 длинных сигнала');
+    await expect(postModal).toContainText('1 длинный + 3 коротких сигнала');
+    await expect(postModal).toContainText('2 коротких');
+    await expect(postModal).toContainText('1 короткий сигнал');
+    await expect(postModal).toContainText('d6');
+    await expect(postModal).toContainText('F2');
+    await expect(postModal).toContainText('A0');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('post-codes-modal')).toBeHidden();
     await expect(biosScreen).toBeVisible();

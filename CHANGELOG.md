@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Сигналы спикера в справочнике кодов POST и повторная вспышка предупреждения безопасности / Speaker Beep Column in POST Codes Reference & Repeating Power-Safety Alert Flash
+
+### 🇷🇺 Русский
+- **Добавлено:**
+  - **Колонка «Сигнал спикера» в справочнике кодов POST (`post-codes-modal` и `POST_CODE_REFERENCE`):** для каждого кода AMI UEFI (`--`, `00`, `55`, `d6`, `F2`, `A2`, `A9`, `Ab`, `AA`, `A0`) указан точный звуковой сигнал системного спикера (от «Тишина» до «3 длинных сигнала», «1 длинный + 3 коротких сигнала», «2 коротких / прерывистый» и «1 короткий сигнал»), совпадающий с движком `postAudio.ts`.
+  - **Повторное визуальное привлечение внимания при попытке работы под напряжением (`noticePulseId` + `@keyframes safety-banner-flash`):** при каждой повторной попытке установить, снять или заменить внутренний узел или кабель при включённом ПК баннер «Сначала выключите ПК» повторно вспыхивает янтарно-коралловой подсветкой как в основном окне, так и внутри «Верстака» (с поддержкой `prefers-reduced-motion`).
+- **Проверено:**
+  - Пройдены все **170/170** unit-тестов Vitest (`tsc --noEmit` 0 ошибок, `vite build` чистый) и **12/12** E2E-тестов Playwright в Chrome (включая проверку всех сигналов спикера в `post-codes-modal` и инкремент `data-pulse-id` `1 → 2 → 3` с анимацией `safety-banner-flash`), визуально проверены оба новых экрана и живой деплой.
+
+### 🇬🇧 English
+- **Added:**
+  - **«Сигнал спикера» (Speaker Beep) column in the POST Codes Reference modal (`post-codes-modal` & `POST_CODE_REFERENCE`):** documents the exact PC speaker beep pattern for every AMI UEFI code (`--`, `00`, `55`, `d6`, `F2`, `A2`, `A9`, `Ab`, `AA`, `A0`) matching `postAudio.ts`.
+  - **Repeating Power-Safety Warning Flash (`noticePulseId` + `@keyframes safety-banner-flash`):** increments `noticePulseId` and replays a crisp dual amber/coral highlight pulse on `power-safety-banner` on every repeated attempt to mutate internal hardware or cables while powered ON (both in the workspace and inside the Workbench Drawer, with `prefers-reduced-motion` support).
+- **Verified:**
+  - All **170/170** Vitest unit tests (`tsc --noEmit` 0 errors, clean `vite build`) and **12/12** Playwright Chrome E2E specs (including `post-codes-modal` speaker beep assertions and `data-pulse-id` `1 → 2 → 3` animation checks) passed with zero console/page errors, visually verified locally and on live Vercel production.
+
+---
+
 ## [2026-12-14] — Кнопка питания под системным блоком, увеличенные окна 3D-стенда и заморозка масштаба экрана при повороте / Power Button Beneath System Unit, Enlarged Screen-Filling 3D Viewports & Zero-Reflow Oblique Monitor Projection
 
 ### 🇷🇺 Русский

@@ -248,4 +248,5 @@ export interface RigState {
   hintUsedForCurrentFault: boolean;
   hintOpen: boolean;
   lastNoticeRu: string | null;
+  noticePulseId?: number;
 }

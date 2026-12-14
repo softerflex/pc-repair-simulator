@@ -396,6 +396,63 @@
   color: #6b410c;
 }
 
+@keyframes safety-banner-flash {
+  0% {
+    background: #fde0b4;
+    border-color: #d97706;
+    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.34), 0 4px 12px rgba(24, 27, 32, 0.12);
+    transform: translateX(0);
+  }
+  18% {
+    background: #fbd3cf;
+    border-color: #dc2626;
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.28), 0 4px 14px rgba(24, 27, 32, 0.14);
+    transform: translateX(-2px);
+  }
+  38% {
+    background: var(--accent-amber-bg);
+    border-color: var(--accent-amber-border);
+    box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.16), 0 4px 12px rgba(24, 27, 32, 0.08);
+    transform: translateX(2px);
+  }
+  62% {
+    background: #fde0b4;
+    border-color: #d97706;
+    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.34), 0 4px 14px rgba(24, 27, 32, 0.12);
+    transform: translateX(-1px);
+  }
+  100% {
+    background: var(--accent-amber-bg);
+    border-color: var(--accent-amber-border);
+    box-shadow: 0 4px 12px rgba(24, 27, 32, 0.08);
+    transform: translateX(0);
+  }
+}
+
+@keyframes safety-banner-flash-reduced {
+  0%,
+  55% {
+    background: #fde0b4;
+    border-color: #d97706;
+    box-shadow: 0 0 0 4px rgba(217, 119, 6, 0.34);
+  }
+  100% {
+    background: var(--accent-amber-bg);
+    border-color: var(--accent-amber-border);
+    box-shadow: 0 4px 12px rgba(24, 27, 32, 0.08);
+  }
+}
+
+.banner-power-safety.banner-safety-flash {
+  animation: safety-banner-flash 560ms ease-out 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner-power-safety.banner-safety-flash {
+    animation: safety-banner-flash-reduced 560ms ease-out 1;
+  }
+}
+
 .banner-error {
   background: var(--accent-red-bg);
   border-color: var(--accent-red-border);
@@ -2666,6 +2723,10 @@
 }
 
 .workbench-drawer-notices {
+  flex-shrink: 0;
+  padding: 10px 15px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -2955,7 +3016,7 @@
 }
 
 .modal-card-wide {
-  max-width: 720px;
+  max-width: 820px;
 }
 
 .modal-header {
@@ -3065,6 +3126,23 @@
   color: #f87171;
   font-family: var(--font-mono);
   font-weight: 700;
+}
+
+.post-ref-beep-cell {
+  min-width: 148px;
+}
+
+.post-ref-beep {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 .hint-block {

@@ -71,10 +71,11 @@ export function WorkbenchDrawer({
           </button>
         </div>
 
+        {noticeBanner ? (
+          <div className="workbench-drawer-notices">{noticeBanner}</div>
+        ) : null}
+
         <div className="workbench-drawer-body">
-          {noticeBanner ? (
-            <div className="workbench-drawer-notices">{noticeBanner}</div>
-          ) : null}
           <WorkbenchPanel state={state} dispatch={dispatch} />
         </div>
       </aside>

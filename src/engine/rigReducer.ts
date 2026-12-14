@@ -352,6 +352,7 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
     return {
       ...state,
       lastNoticeRu: POWER_SAFETY_NOTICE,
+      noticePulseId: (state.noticePulseId ?? 0) + 1,
     };
   }
 

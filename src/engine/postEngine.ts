@@ -740,6 +740,7 @@ export function computeInitialScreenPhaseAfterPost(
 
 export interface PostCodeReferenceEntry {
   code: string;
+  beepRu: string;
   stageRu: string;
   meaningRu: string;
 }
@@ -747,58 +748,69 @@ export interface PostCodeReferenceEntry {
 export const POST_CODE_REFERENCE: readonly PostCodeReferenceEntry[] = [
   {
     code: '--',
+    beepRu: 'Тишина',
     stageRu: 'Нет старта / Дежурный режим',
     meaningRu:
       'Плата не запущена. Если горит светодиод 3V3SB — дежурное питание в норме (проверьте кнопку питания и колодку F_PANEL PWR_SW). Если 3V3SB не горит — проверьте кабель 220В, тумблер БП и ATX 24-pin.',
   },
   {
     code: '00',
+    beepRu: 'Тишина',
     stageRu: 'Инициализация CPU не началась',
     meaningRu:
       'Основные напряжения (+12V/+5V/+3.3V) поданы, но процессор не стартует (часто активен RST). Проверьте установку и фиксацию процессора в сокете и питание CPU_PWR (4+4 pin EPS).',
   },
   {
     code: '55',
+    beepRu: '3 длинных сигнала',
     stageRu: 'Оперативная память (DRAM)',
     meaningRu:
       'AMI UEFI: память не обнаружена или ошибка инициализации DIMM. Проверьте наличие модулей ОЗУ, их посадку до щелчка защёлок и совместимость слота.',
   },
   {
     code: 'd6',
+    beepRu: '1 длинный + 3 коротких сигнала',
     stageRu: 'Видеоподсистема (VGA / PCIe)',
     meaningRu:
       'AMI UEFI: не найдено устройство вывода изображения (No Console Output Devices). Проверьте посадку видеокарты в PCIe x16, кабель доп. питания PCIe 6+2 pin или наличие iGPU.',
   },
   {
     code: 'F2',
+    beepRu:
+      '2 коротких (CPU_FAN / не закреплён кулер) или прерывистый (нет кулера)',
     stageRu: 'Остановка POST (Охлаждение CPU)',
     meaningRu:
       'POST остановлен из-за критического предупреждения: отсутствует или не закреплён кулер процессора либо не подключён вентилятор CPU_FAN (0 RPM).',
   },
   {
     code: 'A2',
+    beepRu: '1 короткий сигнал',
     stageRu: 'Определение накопителей / POST OK',
     meaningRu:
       'Оборудование прошло POST (CPU/DRAM/VGA исправны), идёт опрос SATA/M.2 и ожидание загрузки. Если на мониторе чёрный экран при коде A2 — проверьте питание монитора, видеокабель и выбранный вход.',
   },
   {
     code: 'A9',
+    beepRu: '1 короткий сигнал',
     stageRu: 'Настройка UEFI BIOS',
     meaningRu: 'Система находится в интерактивном меню конфигурации UEFI BIOS Setup.',
   },
   {
     code: 'Ab',
+    beepRu: '1 короткий сигнал',
     stageRu: 'Выбор загрузочного устройства / Boot Error',
     meaningRu:
       'Открыто меню Boot Menu либо не найдено загрузочное устройство / ОС. Проверьте подключение SATA Data + SATA Power, M.2 и порядок загрузки в BIOS.',
   },
   {
     code: 'AA',
+    beepRu: '1 короткий сигнал',
     stageRu: 'Загрузка с установочного носителя / ACPI',
     meaningRu: 'Управление передано загрузочной USB-флешке (мастер установки ОС).',
   },
   {
     code: 'A0',
+    beepRu: '1 короткий сигнал',
     stageRu: 'Операционная система запущена',
     meaningRu: 'POST и загрузка завершены успешно, управление передано ОС.',
   },
