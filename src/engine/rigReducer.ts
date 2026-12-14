@@ -54,6 +54,7 @@ import {
 } from './osEngine';
 import {
   computeInitialScreenPhaseAfterPost,
+  computeOsDiagnosticIssues,
   evaluatePost,
   evaluateVideoSignal,
   isRenderablePostErrorCode,
@@ -110,6 +111,11 @@ export type RigAction =
     }
   | { type: 'TOGGLE_MONITOR_POWER'; powerOn?: boolean }
   | { type: 'SET_MONITOR_INPUT'; inputSource: MonitorInput }
+  | { type: 'TOGGLE_ETHERNET'; connected?: boolean }
+  | { type: 'TOGGLE_CMOS_BATTERY'; installed?: boolean }
+  | { type: 'TOGGLE_CPU_SEATED'; seated?: boolean }
+  | { type: 'TOGGLE_THERMAL_PASTE'; applied?: boolean }
+  | { type: 'TOGGLE_COOLER_MOUNTED'; mounted?: boolean }
   | { type: 'TOGGLE_USB_KEYBOARD'; connected?: boolean }
   | { type: 'TOGGLE_USB_MOUSE'; connected?: boolean }
   | { type: 'TOGGLE_BOOTABLE_USB'; connected?: boolean }
@@ -155,6 +161,10 @@ const INTERNAL_MUTATION_ACTIONS = new Set<RigAction['type']>([
   'TOGGLE_GPU_POWER',
   'TOGGLE_SATA_DATA',
   'TOGGLE_SATA_POWER',
+  'TOGGLE_CMOS_BATTERY',
+  'TOGGLE_CPU_SEATED',
+  'TOGGLE_THERMAL_PASTE',
+  'TOGGLE_COOLER_MOUNTED',
 ]);
 
 function computeStandbyFlag(state: RigState): boolean {
@@ -301,6 +311,20 @@ function refreshLiveVideoState(state: RigState): RigState {
   };
 }
 
+function refreshLiveOsIssues(state: RigState): RigState {
+  if (state.powerState !== 'on' || !state.postResult.ok) {
+    return state;
+  }
+  const osIssues = computeOsDiagnosticIssues(state, state.postResult.cpuTempC);
+  return {
+    ...state,
+    postResult: {
+      ...state.postResult,
+      osIssues,
+    },
+  };
+}
+
 function nextDriveInstanceId(drives: InstalledStorageDrive[]): string {
   const used = new Set(drives.map((d) => d.instanceId));
   let idx = 1;
@@ -442,7 +466,11 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
           ...state,
           motherboardId: null,
           cpuId: null,
+          cpuSeated: false,
+          thermalPasteApplied: false,
           coolerId: null,
+          coolerMounted: false,
+          cmosBatteryInstalled: false,
           gpuId: null,
           gpuSeated: false,
           ramSticks: [],
@@ -473,14 +501,19 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
 
       const ejected: string[] = [];
       let nextCpuId = state.cpuId;
+      let nextCpuSeated = state.cpuSeated;
+      let nextThermalPaste = state.thermalPasteApplied;
       const currentCpu = getCpuById(state.cpuId) ?? null;
       if (currentCpu && !checkCpuMotherboardCompatibility(currentCpu, newMb).compatible) {
         ejected.push(currentCpu.name);
         nextCpuId = null;
+        nextCpuSeated = false;
+        nextThermalPaste = false;
       }
 
       const survivingCpu = getCpuById(nextCpuId) ?? null;
       let nextCoolerId = state.coolerId;
+      let nextCoolerMounted = state.coolerMounted;
       let nextCpuFanConnected = state.cables.cpuFanConnected;
       const currentCooler = getCoolerById(state.coolerId) ?? null;
       if (
@@ -489,6 +522,7 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
       ) {
         ejected.push(currentCooler.name);
         nextCoolerId = null;
+        nextCoolerMounted = false;
         nextCpuFanConnected = false;
       }
 
@@ -583,7 +617,12 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
         ...state,
         motherboardId: newMb.id,
         cpuId: nextCpuId,
+        cpuSeated: nextCpuSeated,
+        thermalPasteApplied: nextThermalPaste,
         coolerId: nextCoolerId,
+        coolerMounted: nextCoolerMounted,
+        cmosBatteryInstalled:
+          state.motherboardId === null ? true : state.cmosBatteryInstalled,
         gpuId: nextGpuId,
         gpuSeated: nextGpuSeated,
         ramSticks: nextRamSticks,
@@ -608,6 +647,9 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
         return {
           ...state,
           cpuId: null,
+          cpuSeated: false,
+          thermalPasteApplied: false,
+          coolerMounted: false,
           lastNoticeRu: null,
         };
       }
@@ -642,6 +684,10 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
       return {
         ...state,
         cpuId: cpu.id,
+        cpuSeated: true,
+        thermalPasteApplied:
+          state.coolerId === null ? false : state.thermalPasteApplied,
+        coolerMounted: state.coolerId !== null ? state.coolerMounted : false,
         lastNoticeRu: notice,
       };
     }
@@ -651,6 +697,7 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
         return {
           ...state,
           coolerId: null,
+          coolerMounted: false,
           cables: {
             ...state.cables,
             cpuFanConnected: false,
@@ -681,6 +728,7 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
       return {
         ...state,
         coolerId: cooler.id,
+        coolerMounted: true,
         lastNoticeRu: check.severity === 'warning' ? (check.reasonRu ?? null) : null,
       };
     }
@@ -1273,36 +1321,107 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
       return refreshLiveVideoState(updated);
     }
 
+    case 'TOGGLE_ETHERNET': {
+      const nextConnected =
+        action.connected !== undefined
+          ? action.connected
+          : !state.cables.ethernetConnected;
+      return refreshLiveOsIssues({
+        ...state,
+        cables: {
+          ...state.cables,
+          ethernetConnected: nextConnected,
+        },
+        lastNoticeRu: null,
+      });
+    }
+
+    case 'TOGGLE_CMOS_BATTERY': {
+      if (!state.motherboardId) {
+        return {
+          ...state,
+          lastNoticeRu: 'Сначала установите материнскую плату.',
+        };
+      }
+      const nextInstalled =
+        action.installed !== undefined
+          ? action.installed
+          : !state.cmosBatteryInstalled;
+      return {
+        ...state,
+        cmosBatteryInstalled: nextInstalled,
+        lastNoticeRu: null,
+      };
+    }
+
+    case 'TOGGLE_CPU_SEATED': {
+      if (!state.cpuId) return state;
+      if (state.coolerId && state.coolerMounted) {
+        return {
+          ...state,
+          lastNoticeRu:
+            'Сначала снимите кулер процессора, чтобы открыть сокет CPU.',
+        };
+      }
+      const nextSeated =
+        action.seated !== undefined ? action.seated : !state.cpuSeated;
+      return {
+        ...state,
+        cpuSeated: nextSeated,
+        lastNoticeRu: null,
+      };
+    }
+
+    case 'TOGGLE_THERMAL_PASTE': {
+      if (!state.cpuId || !state.cpuSeated) {
+        return {
+          ...state,
+          lastNoticeRu:
+            'Для нанесения термопасты процессор должен быть установлен и зафиксирован в сокете.',
+        };
+      }
+      if (state.coolerId && state.coolerMounted) {
+        return {
+          ...state,
+          lastNoticeRu:
+            'Сначала снимите кулер процессора, чтобы получить доступ к крышке CPU.',
+        };
+      }
+      const nextApplied =
+        action.applied !== undefined
+          ? action.applied
+          : !state.thermalPasteApplied;
+      return {
+        ...state,
+        thermalPasteApplied: nextApplied,
+        lastNoticeRu: null,
+      };
+    }
+
+    case 'TOGGLE_COOLER_MOUNTED': {
+      if (!state.coolerId) return state;
+      const nextMounted =
+        action.mounted !== undefined ? action.mounted : !state.coolerMounted;
+      return {
+        ...state,
+        coolerMounted: nextMounted,
+        lastNoticeRu: null,
+      };
+    }
+
     case 'TOGGLE_USB_KEYBOARD': {
       const nextConnected =
         action.connected !== undefined
           ? action.connected
           : !state.cables.usbKeyboardConnected;
-      const updated: RigState = {
+      return refreshLiveOsIssues({
         ...state,
         cables: {
           ...state.cables,
           usbKeyboardConnected: nextConnected,
         },
         lastNoticeRu: null,
-      };
-      if (
-        nextConnected &&
-        updated.powerState === 'on' &&
-        updated.postResult.errorCode === 'missing_usb_keyboard'
-      ) {
-        const nextPost = evaluatePost(updated);
-        if (nextPost.fansSpinning) {
-          const nextPhase = computeInitialScreenPhaseAfterPost(updated, nextPost);
-          return {
-            ...updated,
-            postResult: nextPost,
-            screenPhase: nextPhase,
-            resumeScreenPhase: undefined,
-          };
-        }
-      }
-      return updated;
+      });
     }
 
     case 'TOGGLE_USB_MOUSE': {
@@ -1310,31 +1429,14 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
         action.connected !== undefined
           ? action.connected
           : !state.cables.usbMouseConnected;
-      const updated: RigState = {
+      return refreshLiveOsIssues({
         ...state,
         cables: {
           ...state.cables,
           usbMouseConnected: nextConnected,
         },
         lastNoticeRu: null,
-      };
-      if (
-        nextConnected &&
-        updated.powerState === 'on' &&
-        updated.postResult.errorCode === 'missing_usb_mouse'
-      ) {
-        const nextPost = evaluatePost(updated);
-        if (nextPost.fansSpinning) {
-          const nextPhase = computeInitialScreenPhaseAfterPost(updated, nextPost);
-          return {
-            ...updated,
-            postResult: nextPost,
-            screenPhase: nextPhase,
-            resumeScreenPhase: undefined,
-          };
-        }
-      }
-      return updated;
+      });
     }
 
     case 'TOGGLE_BOOTABLE_USB': {
@@ -1403,7 +1505,7 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
       const canEnterBios =
         state.postResult.ok ||
         state.postResult.errorCode === 'cpu_fan_disconnected' ||
-        state.postResult.errorCode === 'missing_usb_mouse';
+        state.postResult.errorCode === 'cooler_unmounted';
       if (!canEnterBios || !state.postResult.videoSignal.hasSignal) {
         return state;
       }

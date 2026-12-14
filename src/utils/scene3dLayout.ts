@@ -26,16 +26,18 @@ export const CASE_CAMERA_PRESETS: Record<ZoomZoneId, CameraPreset> = {
     maxOrbitPitch: 0.22,
   },
   cpu_ram: {
-    position: [0.96, 1.24, 2.52],
-    target: [-0.12, 1.02, -0.42],
-    fov: 37,
+    // Frames CPU socket, exposed IHS/paste, lifted cooler park spot, top AIO radiator, CPU_FAN & all DIMM slots
+    position: [0.84, 1.18, 2.95],
+    target: [-0.26, 0.98, -0.42],
+    fov: 38,
     maxOrbitYaw: 0.35,
     maxOrbitPitch: 0.22,
   },
   power_panel: {
-    position: [1.08, 0.38, 3.52],
-    target: [0.22, 0.35, -0.58],
-    fov: 39,
+    // Frames CPU_PWR1 8-pin, ATX_PWR1 24-pin, JFP1/F_PANEL, BAT1 CR2032 holder & loose coin battery on PSU shroud
+    position: [1.08, 0.24, 3.74],
+    target: [0.14, 0.2, -0.58],
+    fov: 40,
     maxOrbitYaw: 0.34,
     maxOrbitPitch: 0.22,
   },

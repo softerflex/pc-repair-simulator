@@ -5,6 +5,7 @@ import {
   getBiosMainData,
   type RigAction,
 } from '../engine';
+import type { CoolerStyle } from '../types/hardware';
 import type { BiosTab, RigState } from '../types/rig';
 
 interface BiosScreenProps {
@@ -18,6 +19,13 @@ const BIOS_TABS: { id: BiosTab; label: string }[] = [
   { id: 'boot', label: 'Загрузка (Boot)' },
   { id: 'exit', label: 'Выход (Exit)' },
 ];
+
+const COOLER_STYLE_LABELS: Record<CoolerStyle, string> = {
+  box_low_profile: 'Боксовый',
+  tower_single: 'Башня',
+  tower_dual: 'Двойная башня',
+  aio_liquid: 'СЖО 240мм',
+};
 
 export function BiosScreen({ state, dispatch }: BiosScreenProps) {
   const mainData = getBiosMainData(state);
@@ -34,9 +42,7 @@ export function BiosScreen({ state, dispatch }: BiosScreenProps) {
 
       {!state.cables.usbKeyboardConnected && (
         <div className="bios-warning-strip">
-          <span>
-            Внимание: USB-клавиатура не обнаружена. Подключите через заднюю панель ПК (нажмите на БП и Rear I/O в 3D-корпусе).
-          </span>
+          <span>Внимание: USB-клавиатура не обнаружена (Keyboard Not Detected).</span>
         </div>
       )}
 
@@ -62,6 +68,15 @@ export function BiosScreen({ state, dispatch }: BiosScreenProps) {
             <div className="bios-grid">
               <div className="bios-box">
                 <h4>Информация о системе</h4>
+                <div className="bios-kv">
+                  <span>Системная дата / время:</span>
+                  <strong
+                    data-testid="bios-system-datetime"
+                    className={mainData.rtcReset ? 'bios-text-warn' : ''}
+                  >
+                    {mainData.systemDateTimeRu}
+                  </strong>
+                </div>
                 <div className="bios-kv">
                   <span>Системная плата:</span>
                   <strong>{mainData.motherboardName}</strong>
@@ -119,6 +134,11 @@ export function BiosScreen({ state, dispatch }: BiosScreenProps) {
                     <div key={port.slotLabel} className="bios-list-row">
                       <span>{port.slotLabel}</span>
                       <div className="bios-port-status">
+                        {port.detected && port.storageInterfaceLabel && (
+                          <span className="bios-storage-type">
+                            {port.storageInterfaceLabel}
+                          </span>
+                        )}
                         <strong
                           className={
                             port.driveInstanceId && !port.detected
@@ -147,6 +167,7 @@ export function BiosScreen({ state, dispatch }: BiosScreenProps) {
                 <div className="bios-kv">
                   <span>CPU Temperature:</span>
                   <strong
+                    data-testid="bios-cpu-temp"
                     className={
                       hwData.cpuOverheating
                         ? 'bios-text-error'
@@ -160,12 +181,20 @@ export function BiosScreen({ state, dispatch }: BiosScreenProps) {
                       ? '[ПЕРЕГРЕВ]'
                       : hwData.cpuTempWarning
                         ? '[ПОВЫШЕНА]'
-                        : '[OK]'}
+                        : '[НОРМА]'}
                   </strong>
                 </div>
                 <div className="bios-kv">
                   <span>Motherboard Temp:</span>
                   <strong>{hwData.moboTempC} °C</strong>
+                </div>
+                <div className="bios-kv">
+                  <span>Кулер CPU:</span>
+                  <strong>
+                    {hwData.coolerName
+                      ? `${hwData.coolerName}${hwData.coolerStyle ? ` · ${COOLER_STYLE_LABELS[hwData.coolerStyle]}` : ''}`
+                      : 'Не установлен'}
+                  </strong>
                 </div>
                 <div className="bios-kv">
                   <span>CPU_FAN Speed:</span>

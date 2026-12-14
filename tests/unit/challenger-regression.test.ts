@@ -43,6 +43,7 @@ import {
   getHint,
   getRequiredGpuPcieConnectors,
   isFaultConditionFixed,
+  isFaultResolved,
   rigReducer,
   validateRigCompatibility,
   type RigAction,
@@ -194,21 +195,36 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
 
         const afterPower = rigReducer(rig, { type: 'POWER_ON' });
         const afterBoot = rigReducer(afterPower, { type: 'CONTINUE_BOOT' });
-        expect(afterBoot.screenPhase).not.toBe('os_desktop');
+        expect(isFaultResolved(afterBoot)).toBe(false);
+        expect(
+          afterBoot.screenPhase !== 'os_desktop' ||
+            afterBoot.postResult.osIssues.length > 0,
+        ).toBe(true);
 
         const bootEval = evaluateBootTarget(afterPower);
         const sataWiringSig = afterPower.drives
-          .map((d) => `${d.sataDataConnected ? 'D1' : 'D0'}${d.sataPowerConnected ? 'P1' : 'P0'}`)
+          .map(
+            (d) =>
+              `${getStorageById(d.storageId)?.interface ?? ''}:${d.hasOs ? 'OS' : 'DATA'}:${d.sataDataConnected ? 'D1' : 'D0'}${d.sataPowerConnected ? 'P1' : 'P0'}`,
+          )
           .join(';');
         const cableAndSeatSig = [
           afterPower.cables.acCordConnected ? 'AC1' : 'AC0',
           afterPower.cables.psuSwitchOn ? 'SW1' : 'SW0',
           afterPower.cables.atx24Pin ? 'ATX1' : 'ATX0',
           afterPower.cables.epsCpuPower ? 'EPS1' : 'EPS0',
+          afterPower.gpuId ? 'DGPU1' : 'IGPU',
           afterPower.gpuSeated ? 'GS1' : 'GS0',
           afterPower.cables.gpuPowerConnected ? 'GP1' : 'GP0',
           afterPower.cables.usbKeyboardConnected ? 'KB1' : 'KB0',
           afterPower.cables.usbMouseConnected ? 'MS1' : 'MS0',
+          afterPower.cables.ethernetConnected ? 'ETH1' : 'ETH0',
+          afterPower.cmosBatteryInstalled ? 'CMOS1' : 'CMOS0',
+          afterPower.cpuSeated ? 'CPU1' : 'CPU0',
+          afterPower.thermalPasteApplied ? 'TP1' : 'TP0',
+          afterPower.coolerMounted ? 'CLR1' : 'CLR0',
+          `T${afterPower.postResult.cpuTempC}`,
+          afterPower.postResult.osIssues.map((i) => i.code).join('+'),
           `${afterPower.cables.monitorCable.target}:${afterPower.cables.monitorCable.port ?? 'none'}`,
           afterPower.monitor.powerOn ? 'MON1' : 'MON0',
           afterPower.monitor.inputSource,
@@ -247,7 +263,7 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
       assertRigInvariants(s);
       expect(s.cpuId).toBeNull();
       expect(s.ramSticks).toEqual([]);
-      expect(s.drives.length).toBe(1);
+      expect(s.drives.length).toBe(2); // SATA1 SSD + SATA2 HDD remain; M.2 ejected
 
       let seed = 0xdeadbeef;
       const rand = () => {
@@ -260,7 +276,7 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
       const biosTabs = ['main', 'monitor', 'boot', 'exit'] as const;
 
       for (let i = 0; i < 2000; i += 1) {
-        const roll = Math.floor(rand() * 36);
+        const roll = Math.floor(rand() * 41);
         let action: RigAction;
         switch (roll) {
           case 0: action = { type: 'SET_MODE', mode: rand() < 0.5 ? 'free' : 'training' }; break;
@@ -276,6 +292,11 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
           case 10: action = { type: 'TOGGLE_RAM_SEATED', slotIndex: Math.floor(rand() * 4) }; break;
           case 11: action = { type: 'INSTALL_GPU', gpuId: rand() < 0.2 ? null : pick(GPUS).id }; break;
           case 35: action = { type: 'TOGGLE_GPU_SEATED' }; break;
+          case 36: action = { type: 'TOGGLE_ETHERNET' }; break;
+          case 37: action = { type: 'TOGGLE_CMOS_BATTERY' }; break;
+          case 38: action = { type: 'TOGGLE_CPU_SEATED' }; break;
+          case 39: action = { type: 'TOGGLE_THERMAL_PASTE' }; break;
+          case 40: action = { type: 'TOGGLE_COOLER_MOUNTED' }; break;
           case 12: action = { type: 'INSTALL_STORAGE', storageId: pick(STORAGE_DRIVES).id, hasOs: rand() < 0.5 }; break;
           case 13: action = { type: 'REMOVE_STORAGE', instanceId: s.drives.length ? pick(s.drives).instanceId : 'drive-1' }; break;
           case 14: action = { type: 'INSTALL_PSU', psuId: rand() < 0.1 ? null : pick(PSUS).id }; break;
@@ -484,7 +505,10 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
   describe('Milestone C: Audit Regression Probes', () => {
     it('tracks bootedDriveId accurately across skipped bootOrder[0], F12 Boot Menu override, POWER_OFF/RESTART, OS_INSTALL_FINISH_REBOOT, and monitor-blocked boots', () => {
       // 1. Skipped bootOrder[0]: drive-1 is unpowered (not detected), drive-2 has OS -> bootedDriveId is 'drive-2'
-      let s = createWorkingRigState();
+      let s = rigReducer(createWorkingRigState(), {
+        type: 'REMOVE_STORAGE',
+        instanceId: 'drive-2',
+      });
       s = rigReducer(s, {
         type: 'INSTALL_STORAGE',
         storageId: 'ssd-m2-970evo-500',
@@ -586,14 +610,14 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
       installRig = rigReducer(installRig, { type: 'OS_INSTALL_NEXT' });
       installRig = rigReducer(installRig, {
         type: 'OS_INSTALL_SELECT_DRIVE',
-        instanceId: 'drive-2',
+        instanceId: 'drive-3',
       });
       installRig = rigReducer(installRig, { type: 'OS_INSTALL_FORMAT_DRIVE' });
       installRig = rigReducer(installRig, { type: 'OS_INSTALL_START' });
       installRig = rigReducer(installRig, { type: 'OS_INSTALL_NEXT' });
       installRig = rigReducer(installRig, { type: 'OS_INSTALL_FINISH_REBOOT' });
       expect(installRig.screenPhase).toBe('os_desktop');
-      expect(installRig.bootedDriveId).toBe('drive-2');
+      expect(installRig.bootedDriveId).toBe('drive-3');
     });
 
     it('keeps hasStandbyPower false when motherboardId is null in both rigReducer and evaluatePost', () => {

@@ -105,6 +105,43 @@ export const MOTHERBOARD_PORT_LABELS = {
     testId: 'case-tag-sata',
     interactive: false,
   },
+  cmosBattery: {
+    id: 'mb-cmos-battery',
+    area: 'motherboard',
+    zone: 'power_panel',
+    label: 'BAT1 · CR2032 3V',
+    sublabel: 'Батарейка CMOS',
+    silkscreen: 'BAT1 · CR2032 3V',
+    testId: 'svg-cmos-battery',
+    interactive: true,
+  },
+  cpuSocket: {
+    id: 'mb-cpu-socket',
+    area: 'motherboard',
+    zone: 'cpu_ram',
+    label: 'Сокет CPU',
+    silkscreen: 'CPU SOCKET',
+    testId: 'svg-cpu-seat',
+    interactive: true,
+  },
+  thermalPaste: {
+    id: 'mb-thermal-paste',
+    area: 'motherboard',
+    zone: 'cpu_ram',
+    label: 'Термопаста CPU',
+    silkscreen: 'CPU IHS',
+    testId: 'svg-thermal-paste',
+    interactive: true,
+  },
+  coolerMount: {
+    id: 'mb-cooler-mount',
+    area: 'motherboard',
+    zone: 'cpu_ram',
+    label: 'Крепление кулера CPU',
+    silkscreen: 'CPU COOLER',
+    testId: 'svg-cooler-mount',
+    interactive: true,
+  },
 } as const satisfies Record<string, PortLabelEntry>;
 
 export const REAR_IO_PORT_LABELS = {
@@ -180,7 +217,8 @@ export const REAR_IO_PORT_LABELS = {
     label: 'LAN RJ-45',
     sublabel: 'Ethernet 1GbE',
     silkscreen: 'LAN RJ-45',
-    interactive: false,
+    testId: 'svg-ethernet',
+    interactive: true,
   },
   audio35mm: {
     id: 'rear-io-audio',

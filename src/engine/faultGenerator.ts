@@ -1,5 +1,7 @@
 import {
   createRandomWorkingRigState,
+  getCoolerById,
+  getCpuById,
   getGpuById,
   getMotherboardById,
   getPsuById,
@@ -32,7 +34,11 @@ export const ALL_FAULT_IDS: readonly FaultId[] = [
   'sata_no_power',
   'sata_no_data',
   'sata_both_disconnected',
+  'hdd_no_power',
+  'hdd_no_data',
   'monitor_on_mobo_with_dgpu',
+  'igpu_no_dgpu_cable_unplugged',
+  'igpu_no_dgpu_wrong_input',
   'psu_switch_off',
   'ac_cord_unplugged',
   'psu_off_and_ac_unplugged',
@@ -45,8 +51,17 @@ export const ALL_FAULT_IDS: readonly FaultId[] = [
   'ram_unseated',
   'missing_fpanel_power_sw',
   'cpu_fan_disconnected',
+  'cpu_unseated',
+  'cooler_unmounted',
+  'missing_thermal_paste',
+  'underpowered_cooler_overheat',
+  'cmos_battery_missing',
+  'ethernet_disconnected',
   'usb_keyboard_disconnected',
   'usb_mouse_disconnected',
+  'usb_keyboard_and_mouse_disconnected',
+  'ethernet_and_usb_mouse_disconnected',
+  'ethernet_and_cmos_missing',
   'wrong_boot_order',
   'monitor_wrong_input',
   'monitor_off_and_wrong_input',
@@ -119,6 +134,48 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
       'После замены корпуса или профилактики часто забывают подключить оба шлейфа к 2.5" SATA SSD или 3.5" HDD. Для работы SATA-диска обязательны оба подключения: сигнальная линия SATA Data к чипсету платы и питание SATA Power от БП.',
     targetZone: 'storage',
   },
+  hdd_no_power: {
+    id: 'hdd_no_power',
+    titleRu: 'Жёсткий диск 3.5" HDD без питания SATA Power',
+    descriptionRu:
+      'В системе с несколькими накопителями от системного 3.5" SATA HDD отключён кабель питания 15-pin SATA Power.',
+    symptomRu:
+      'ПК проходит POST, второй диск данных виден в UEFI BIOS, но системный 3.5" HDD не обнаружен, и возникает ошибка загрузки Boot Failure.',
+    causeRu:
+      'К 3.5" жёсткому диску SATA HDD подключён только сигнальный кабель 7-pin SATA Data, а 15-pin кабель питания SATA Power от БП отсутствует.',
+    actionRu:
+      'Выключите ПК, откройте зону «Накопители», подключите 15-pin SATA Power к 3.5" HDD и включите ПК.',
+    stepsRu: [
+      'Выключите питание системного блока перед работой внутри корпуса.',
+      'Откройте зону «Накопители» и найдите крупный 3.5" жёсткий диск SATA HDD.',
+      'Подключите к нему широкий 15-pin кабель питания SATA Power от блока питания.',
+      'Включите ПК и убедитесь, что системный 3.5" HDD определился и ОС загрузилась.',
+    ],
+    theoryRu:
+      'Механический 3.5" SATA HDD требует линию +12В (двигатель шпинделя 7200 RPM) и +5В (плата электроники) через 15-pin разъём SATA Power. При его отключении диск полностью обесточен и не отвечает контроллеру чипсета, даже если 7-pin шлейф SATA Data подключён.',
+    targetZone: 'storage',
+  },
+  hdd_no_data: {
+    id: 'hdd_no_data',
+    titleRu: 'Отключён шлейф SATA Data от 3.5" HDD',
+    descriptionRu:
+      'В системе с несколькими накопителями от системного 3.5" SATA HDD отключён 7-pin сигнальный шлейф SATA Data.',
+    symptomRu:
+      'ПК проходит POST, вспомогательный диск определяется в BIOS, но системный 3.5" HDD отсутствует, и загрузка останавливается на Boot Failure.',
+    causeRu:
+      'На 3.5" жёсткий диск подаётся питание SATA Power, но отсутствует 7-pin сигнальный кабель SATA Data до материнской платы.',
+    actionRu:
+      'Выключите ПК, откройте зону «Накопители», подключите 7-pin SATA Data к 3.5" HDD и запустите систему.',
+    stepsRu: [
+      'Выключите системный блок перед работой с внутренними шлейфами.',
+      'Перейдите в зону «Накопители» и осмотрите разъёмы на 3.5" жёстком диске SATA HDD.',
+      'Подключите узкий 7-pin кабель данных SATA Data.',
+      'Включите ПК и подтвердите загрузку рабочего стола ОС.',
+    ],
+    theoryRu:
+      'Даже при поданном питании 15-pin SATA Power (когда шпиндель 3.5" HDD раскручивается) без 7-pin шлейфа SATA Data обмен данными с чипсетом невозможен, поэтому UEFI BIOS не видит накопитель.',
+    targetZone: 'storage',
+  },
   monitor_on_mobo_with_dgpu: {
     id: 'monitor_on_mobo_with_dgpu',
     titleRu: 'Монитор подключён к плате при дискретной GPU',
@@ -138,6 +195,47 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
     ],
     theoryRu:
       'Типичная ошибка на демоэкзамене после сборки ПК: при наличии дискретной видеокарты BIOS по умолчанию переводит первичный графический адаптер (PEG) на слот PCIe x16 и отключает встроенную графику iGPU (а у процессоров Intel F-серии и большинства AMD Ryzen встроенного видеоядра нет вообще).',
+    targetZone: 'psu_io',
+  },
+  igpu_no_dgpu_cable_unplugged: {
+    id: 'igpu_no_dgpu_cable_unplugged',
+    titleRu: 'Система на iGPU без видеокарты: кабель монитора не подключён',
+    descriptionRu:
+      'Установлен процессор со встроенной графикой (iGPU) без дискретной видеокарты, а видеокабель монитора не подключён к Rear I/O платы.',
+    symptomRu:
+      'ПК успешно проходит POST (код A2, 1 короткий сигнал, без дискретной GPU), но на мониторе «НЕТ СИГНАЛА (NO SIGNAL)».',
+    causeRu:
+      'Дискретная видеокарта не установлена — вывод изображения идёт через встроенное видеоядро iGPU процессора, однако видеокабель монитора отсоединён от панели Rear I/O материнской платы.',
+    actionRu:
+      'Откройте зону «БП и задняя панель» в 3D-корпусе и подключите видеокабель к порту HDMI или DisplayPort на панели Rear I/O материнской платы.',
+    stepsRu: [
+      'Откройте зону «БП и задняя панель» в 3D-корпусе (отключённый видеокабель лежит слева от системного блока).',
+      'Обратите внимание: дискретная видеокарта отсутствует, используется встроенная графика iGPU процессора.',
+      'Подключите видеокабель напрямую к порту HDMI или DisplayPort в верхнем блоке Rear I/O материнской платы (совпадающему с видеовходом монитора).',
+      'Дождитесь изображения и загрузите рабочий стол ОС.',
+    ],
+    theoryRu:
+      'Процессоры Intel без индекса F (например, Core i5-12400 / i5-13400) и AMD Ryzen G / Ryzen 7000 оснащены встроенным графическим ядром (iGPU). В сборках без дискретной видеокарты монитор подключается напрямую к видеовыходам HDMI / DisplayPort на задней панели материнской платы (Rear I/O).',
+    targetZone: 'psu_io',
+  },
+  igpu_no_dgpu_wrong_input: {
+    id: 'igpu_no_dgpu_wrong_input',
+    titleRu: 'Система на iGPU: неверный видеовход на мониторе',
+    descriptionRu:
+      'Видеокабель подключён к видеовыходу Rear I/O материнской платы (система на iGPU без дискретной GPU), но на мониторе выбран другой цифровой вход.',
+    symptomRu:
+      'ПК на встроенной графике проходит POST (код A2, 1 короткий сигнал), но монитор отображает OSD «НЕТ СИГНАЛА (NO SIGNAL)».',
+    causeRu:
+      'Кабель подключён к разъёму HDMI или DisplayPort материнской платы (iGPU), а на самом мониторе выбран противоположный цифровой вход.',
+    actionRu:
+      'Поверните 3D-монитор тыльной стороной и переключите видеовход монитора на порт, к которому подключён кабель на Rear I/O платы.',
+    stepsRu: [
+      'Откройте зону «БП и задняя панель» 3D-корпуса и посмотрите, в какой порт Rear I/O материнской платы (HDMI или DisplayPort) вставлен видеокабель.',
+      'Поверните 3D-монитор тыльной стороной и выберите соответствующий видеовход (HDMI или DisplayPort).',
+      'Вернитесь к экрану монитора и завершите загрузку ОС.',
+    ],
+    theoryRu:
+      'Даже при правильном подключении монитора к Rear I/O материнской платы в системе на iGPU изображение появится только при совпадении физического порта кабеля (HDMI / DisplayPort) с выбранным видеовходом монитора.',
     targetZone: 'psu_io',
   },
   psu_switch_off: {
@@ -393,25 +491,151 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
       'Материнская плата считывает импульсы таходатчика (3-й контакт разъёма 4-pin PWM) для контроля работы кулера процессора. Если обороты равны 0 RPM, UEFI BIOS останавливает загрузку с предупреждением «CPU Fan Error!», чтобы предотвратить перегрев процессора.',
     targetZone: 'cpu_ram',
   },
+  cpu_unseated: {
+    id: 'cpu_unseated',
+    titleRu: 'Процессор не зафиксирован в сокете',
+    descriptionRu:
+      'Процессор установлен с перекосом под кулером и не зафиксирован прижимным рычагом сокета CPU.',
+    symptomRu:
+      'Вентиляторы запускаются, горит красный индикатор EZ Debug CPU (код POST 00, активен RST), спикер молчит, изображения нет.',
+    causeRu:
+      'Процессор не до конца установлен в сокет материнской платы — прижимной рычаг сокета (ILM) открыт и контактная группа не замкнута.',
+    actionRu:
+      'Выключите ПК, откройте зону «CPU и ОЗУ», снимите кулер CPU, зафиксируйте процессор в сокете до закрытия рычага, верните кулер на место и включите ПК.',
+    stepsRu: [
+      'Выключите питание системного блока перед работой с узлом CPU.',
+      'Откройте зону «CPU и ОЗУ» и нажмите «Кулер CPU» (или по самому кулеру), чтобы снять его и открыть доступ к процессору.',
+      'Нажмите «Сокет CPU» (или прямо по приподнятому процессору/рычагу), чтобы зафиксировать CPU в сокете.',
+      'Установите кулер обратно на процессор («Кулер CPU») и включите ПК.',
+    ],
+    theoryRu:
+      'Если при проверке POST-карты на коде 00 питание CPU_PWR (8-pin EPS) подключено исправно, следующей причиной является нарушение контакта самого процессора в сокете (перекос, незакрытый рычаг механизма ILM/ZIF). Осмотр сокета всегда выполняется после демонтажа кулера при выключенном питании.',
+    targetZone: 'cpu_ram',
+  },
+  cooler_unmounted: {
+    id: 'cooler_unmounted',
+    titleRu: 'Кулер процессора не закреплён на CPU',
+    descriptionRu:
+      'Кулер процессора находится в корпусе, но не установлен на теплораспределительную крышку CPU.',
+    symptomRu:
+      'При старте появляется ошибка POST «CPU Over Temperature Error!» (код F2, 2 коротких сигнала), в BIOS H/W Monitor температура достигает 99 °C [ПЕРЕГРЕВ].',
+    causeRu:
+      'Радиатор/водоблок процессорного кулера не прижат к крышке CPU — отсутствует теплоотвод от кристалла.',
+    actionRu:
+      'Выключите ПК, откройте зону «CPU и ОЗУ», закрепите кулер на процессоре и перезапустите систему.',
+    stepsRu: [
+      'Выключите питание системного блока.',
+      'Перейдите в зону «CPU и ОЗУ» — кулер отведён в сторону, а крышка CPU открыта.',
+      'Нажмите «Кулер CPU» (или прямо по кулеру), чтобы установить и закрепить его на процессоре.',
+      'Включите ПК, убедитесь в нормальной температуре (38 °C) и загрузите ОС.',
+    ],
+    theoryRu:
+      'Без плотного механического прижима подошвы кулера к теплораспределительной крышке IHS температура современного процессора за секунды поднимается выше 95–100 °C, что вызывает аварийную остановку POST с сообщением «CPU Over Temperature Error!».',
+    targetZone: 'cpu_ram',
+  },
+  missing_thermal_paste: {
+    id: 'missing_thermal_paste',
+    titleRu: 'Отсутствует термопаста под кулером CPU',
+    descriptionRu:
+      'Кулер установлен на сухую крышку процессора без термоинтерфейса (термопасты).',
+    symptomRu:
+      'ПК проходит POST и загружает ОС, но в BIOS H/W Monitor и в ОС фиксируется перегрев процессора 94 °C и термический троттлинг.',
+    causeRu:
+      'Между крышкой процессора (IHS) и подошвой кулера отсутствует слой термопасты, из-за чего микроскопические воздушные зазоры резко ухудшают теплоотвод.',
+    actionRu:
+      'Выключите ПК, откройте зону «CPU и ОЗУ», снимите кулер, нанесите термопасту на крышку CPU, установите кулер обратно и загрузите ОС.',
+    stepsRu: [
+      'Выключите системный блок перед демонтажом системы охлаждения.',
+      'Перейдите в зону «CPU и ОЗУ» и снимите кулер («Кулер CPU») — крышка процессора чистая (без термопасты).',
+      'Нажмите «Термопаста» (или прямо по крышке CPU IHS), чтобы нанести термопасту.',
+      'Закрепите кулер обратно («Кулер CPU»), включите ПК и проверьте, что перегрев исчез (38 °C) и ОС работает без ошибок.',
+    ],
+    theoryRu:
+      'Даже отполированные металлические поверхности крышки CPU и основания радиатора имеют микронеровности, заполненные воздухом с крайне низкой теплопроводностью. Тонкий слой термопасты вытесняет воздух и снижает рабочую температуру процессора на 30–50 °C.',
+    targetZone: 'cpu_ram',
+  },
+  underpowered_cooler_overheat: {
+    id: 'underpowered_cooler_overheat',
+    titleRu: 'Недостаточная мощность кулера CPU (перегрев)',
+    descriptionRu:
+      'На высокопроизводительный процессор с высоким TDP (105–170 Вт) установлен слабый боксовый кулер (65–75 Вт).',
+    symptomRu:
+      'ПК проходит POST и загружает ОС, кулер вращается и термопаста нанесена, но температура CPU достигает 91 °C [ПЕРЕГРЕВ] с включением троттлинга.',
+    causeRu:
+      'Рассеиваемая мощность (Max TDP) установленного боксового кулера ниже тепловыделения (TDP) процессора.',
+    actionRu:
+      'Выключите ПК, откройте «Верстак» → вкладку «Кулер», установите совместимый башенный кулер или СЖО с запасом по TDP, затем включите ПК и загрузите ОС.',
+    stepsRu: [
+      'Выключите системный блок перед заменой комплектующих.',
+      'Откройте «Верстак» и сравните TDP установленного процессора с максимальным TDP текущего кулера.',
+      'На вкладке «Кулер» выберите и установите совместимый кулер большей мощности (башня, двойная башня или СЖО 240мм с Max TDP ≥ TDP процессора).',
+      'Включите ПК, убедитесь, что температура в норме (38 °C) и в ОС нет предупреждения о перегреве.',
+    ],
+    theoryRu:
+      'При подборе системы охлаждения расчётная рассеиваемая мощность кулера (Max TDP) должна быть не ниже теплопакета процессора. Для процессоров с TDP 105–170 Вт боксовых кулеров 65 Вт недостаточно — требуются башенные радиаторы с тепловыми трубками или СЖО.',
+    targetZone: 'cpu_ram',
+  },
+  cmos_battery_missing: {
+    id: 'cmos_battery_missing',
+    titleRu: 'Отсутствует батарейка BIOS (CR2032)',
+    descriptionRu:
+      'Литиевая батарейка CR2032 3V извлечена из держателя BAT1 на материнской плате.',
+    symptomRu:
+      'ПК проходит POST и загружает ОС, но в UEFI BIOS и в системе дата сбита на «01.01.2000 00:00» (ошибка системного времени RTC).',
+    causeRu:
+      'На материнской плате отсутствует батарейка CMOS CR2032 3V, питающая часы реального времени (RTC) и энергонезависимую память настроек BIOS.',
+    actionRu:
+      'Выключите ПК, откройте зону «Питание и F_PANEL», установите батарейку CR2032 в держатель BAT1, включите ПК и загрузите ОС.',
+    stepsRu: [
+      'Выключите системный блок перед работой на материнской плате.',
+      'Откройте зону «Питание и F_PANEL» и осмотрите круглый держатель BAT1 · CR2032 3V (батарейка лежит рядом).',
+      'Нажмите на пустой держатель BAT1 (или кнопку «Батарейка CR2032»), чтобы установить элемент CR2032.',
+      'Включите ПК и загрузите ОС — системное время восстановится и ошибка RTC исчезнет.',
+    ],
+    theoryRu:
+      'Элемент питания CR2032 (3В) поддерживает ход часов реального времени (RTC) и сохраняет конфигурацию CMOS/UEFI при отключённом питании. При его отсутствии или разряде дата при каждом старте сбрасывается на базовую (01.01.2000), что вызывает сбои сертификатов и системного времени в ОС.',
+    targetZone: 'power_panel',
+  },
+  ethernet_disconnected: {
+    id: 'ethernet_disconnected',
+    titleRu: 'Не подключён сетевой кабель Ethernet (RJ-45)',
+    descriptionRu:
+      'Сетевой кабель Cat6 Ethernet отключён от порта LAN RJ-45 на задней панели системного блока.',
+    symptomRu:
+      'ПК проходит POST и загружает рабочий стол ОС, но в системе отображается ошибка «Нет подключения к интернету · Сетевой кабель Ethernet не подключён».',
+    causeRu:
+      'Витая пара с коннектором RJ-45 не вставлена в сетевой порт LAN на задней панели материнской платы (лежит на верстаке рядом с корпусом).',
+    actionRu:
+      'Откройте зону «БП и задняя панель» 3D-корпуса и подключите сетевой кабель Ethernet в порт LAN RJ-45 (можно без выключения ПК).',
+    stepsRu: [
+      'Откройте зону «БП и задняя панель» 3D-корпуса (Ethernet поддерживает горячее подключение).',
+      'Найдите порт «LAN RJ-45» на панели Rear I/O или лежащий рядом синий кабель Ethernet с разъёмом RJ-45.',
+      'Нажмите на порт LAN RJ-45 (или на кабель / кнопку «Ethernet RJ-45»), чтобы подключить сеть.',
+      'Убедитесь на рабочем столе ОС, что статус сети сменился на «Подключено (1 Гбит/с)» и ошибка исчезла.',
+    ],
+    theoryRu:
+      'Проводная сеть Ethernet (1000BASE-T, разъём 8P8C / RJ-45) поддерживает горячее подключение (hot-plug). При отсутствии физического линка индикаторы на порту RJ-45 не горят, а ОС фиксирует разрыв сетевого подключения.',
+    targetZone: 'psu_io',
+  },
   usb_keyboard_disconnected: {
     id: 'usb_keyboard_disconnected',
     titleRu: 'Не подключена USB-клавиатура',
     descriptionRu:
       'USB-клавиатура отключена от разъёма USB на задней панели системного блока (Rear I/O).',
     symptomRu:
-      'ПК запускается и выводит изображение, но POST останавливается на коде 98 с ошибкой «Keyboard Error or No Keyboard Present».',
+      'ПК проходит POST и загружает рабочий стол ОС, но в системе отображается ошибка «Клавиатура не обнаружена · Устройство ввода USB HID отсутствует» (а вход в BIOS недоступен).',
     causeRu:
-      'Кабель USB-клавиатуры не вставлен в разъём USB на задней панели материнской платы (Rear I/O).',
+      'Кабель USB-клавиатуры не вставлен в разъём USB на задней панели материнской платы (лежит рядом с корпусом).',
     actionRu:
-      'Откройте зону «БП и периферия» (задняя панель), подключите USB-клавиатуру в порт USB Клав. и продолжите загрузку ОС.',
+      'Откройте зону «БП и задняя панель», подключите USB-клавиатуру в порт USB Клав. (можно на включённом ПК) и убедитесь, что ошибка в ОС исчезла.',
     stepsRu: [
-      'Откройте зону «БП и периферия» (задняя панель корпуса) — USB-кабель можно подключать без выключения ПК.',
-      'Найдите порт «USB Клав.» на панели Rear I/O (или лежащий рядом кабель USB-клавиатуры).',
+      'Откройте зону «БП и задняя панель» (USB поддерживает горячее подключение без выключения ПК).',
+      'Найдите порт «USB Клав.» на панели Rear I/O или лежащий рядом кабель USB-клавиатуры.',
       'Нажмите на порт «USB Клав.» или на разъём кабеля, чтобы подключить клавиатуру.',
-      'На экране монитора нажмите «Продолжить загрузку →» (или перезапустите ПК) и загрузите ОС.',
+      'Убедитесь, что ПК загружен в ОС и ошибка отсутствия клавиатуры исчезла.',
     ],
     theoryRu:
-      'На этапе DXE инициализации консоли ввода (AMI UEFI POST-код 98 — Console Input Devices Connect) прошивка опрашивает подключённые HID-клавиатуры. При включённой проверке Halt On All Errors отсутствие клавиатуры останавливает POST с сообщением «Keyboard Error or No Keyboard Present».',
+      'Современные ПК с UEFI загружаются в ОС даже при отключённой клавиатуре, однако контроллер USB HID не регистрирует устройство ввода, и на рабочем месте невозможен ввод команд и вход в BIOS/Boot Menu. Подключение USB-клавиатуры в Rear I/O распознаётся системой мгновенно.',
     targetZone: 'psu_io',
   },
   usb_mouse_disconnected: {
@@ -420,20 +644,82 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
     descriptionRu:
       'USB-мышь отключена от разъёма USB на задней панели системного блока (Rear I/O).',
     symptomRu:
-      'ПК запускается и выводит изображение, но POST останавливается на коде 99 с ошибкой «Mouse Error: USB Pointer Device Not Detected».',
+      'ПК проходит POST и загружает рабочий стол ОС, но в системе отображается ошибка «Мышь не обнаружена · USB-манипулятор отсутствует».',
     causeRu:
-      'Кабель USB-мыши не вставлен в разъём USB на задней панели материнской платы (Rear I/O).',
+      'Кабель USB-мыши не вставлен в разъём USB на задней панели материнской платы (лежит рядом с корпусом).',
     actionRu:
-      'Откройте зону «БП и периферия» (задняя панель), подключите USB-мышь в порт USB Мышь и продолжите загрузку ОС.',
+      'Откройте зону «БП и задняя панель», подключите USB-мышь в порт USB Мышь (можно на включённом ПК) и убедитесь, что ошибка в ОС исчезла.',
     stepsRu: [
-      'Откройте зону «БП и периферия» (задняя панель корпуса) — USB-периферию можно подключать без выключения ПК.',
-      'Найдите порт «USB Мышь» на панели Rear I/O (или лежащий рядом кабель USB-мыши).',
+      'Откройте зону «БП и задняя панель» (USB-периферию можно подключать без выключения ПК).',
+      'Найдите порт «USB Мышь» на панели Rear I/O или лежащий рядом кабель USB-мыши.',
       'Нажмите на порт «USB Мышь» или на кабель, чтобы подключить манипулятор.',
-      'На экране монитора нажмите «Продолжить загрузку →» (или перезапустите ПК) и загрузите ОС.',
+      'Убедитесь, что ПК загружен в ОС и ошибка отсутствия мыши исчезла.',
     ],
     theoryRu:
-      'При сборке и приёмке рабочего места на демоэкзамене проверяется подключение всех обязательных устройств ввода HID (клавиатура и мышь) в порты USB Rear I/O. На этапе инициализации устройств ввода (POST-код 99) отсутствие указательного устройства фиксируется как ошибка периферии.',
+      'При приёмке рабочего места на демоэкзамене проверяется работоспособность всех обязательных периферийных устройств ввода USB HID. Интерфейс USB поддерживает Plug-and-Play: после подключения кабеля мыши к Rear I/O устройство определяется ОС без перезагрузки.',
     targetZone: 'psu_io',
+  },
+  usb_keyboard_and_mouse_disconnected: {
+    id: 'usb_keyboard_and_mouse_disconnected',
+    titleRu: 'Отключены USB-клавиатура и USB-мышь',
+    descriptionRu:
+      'Оба устройства ввода — USB-клавиатура и USB-мышь — отключены от задней панели ПК (Rear I/O).',
+    symptomRu:
+      'ПК проходит POST и загружает рабочий стол ОС, но в системе отображаются сразу две ошибки: «Клавиатура не обнаружена» и «Мышь не обнаружена».',
+    causeRu:
+      'Кабели USB-клавиатуры и USB-мыши не подключены к разъёмам USB на панели Rear I/O материнской платы.',
+    actionRu:
+      'Откройте зону «БП и задняя панель» и подключите оба USB-устройства — клавиатуру и мышь — к портам Rear I/O.',
+    stepsRu: [
+      'Откройте зону «БП и задняя панель» 3D-корпуса (USB можно подключать на включённом ПК).',
+      'Подключите кабель USB-клавиатуры («USB Клав.») и кабель USB-мыши («USB Мышь») в разъёмы Rear I/O.',
+      'Убедитесь на рабочем столе ОС, что обе ошибки устройств ввода исчезли.',
+    ],
+    theoryRu:
+      'После перекоммутации системного блока на рабочем месте часто забывают подключить оба USB-манипулятора. Система загружается до рабочего стола, но без устройств HID рабочая станция не готова к сдаче.',
+    targetZone: 'psu_io',
+  },
+  ethernet_and_usb_mouse_disconnected: {
+    id: 'ethernet_and_usb_mouse_disconnected',
+    titleRu: 'Отключены Ethernet и USB-мышь',
+    descriptionRu:
+      'От задней панели ПК отключены сетевой кабель Ethernet (RJ-45) и кабель USB-мыши.',
+    symptomRu:
+      'ПК загружается на рабочий стол ОС, но отображаются сразу две ошибки: «Нет подключения к интернету» и «Мышь не обнаружена».',
+    causeRu:
+      'На панели Rear I/O не подключены одновременно витая пара Ethernet (порт LAN RJ-45) и USB-мышь.',
+    actionRu:
+      'Откройте зону «БП и задняя панель» и подключите кабель Ethernet в LAN RJ-45 и USB-мышь в порт USB Мышь.',
+    stepsRu: [
+      'Откройте зону «БП и задняя панель» 3D-корпуса (оба кабеля поддерживают горячее подключение).',
+      'Подключите синий сетевой кабель Ethernet в порт «LAN RJ-45».',
+      'Подключите кабель USB-мыши в порт «USB Мышь».',
+      'Убедитесь на рабочем столе ОС, что интернет и мышь работают без ошибок.',
+    ],
+    theoryRu:
+      'Комплексная проверка периферии задней панели Rear I/O включает контроль сетевого линка RJ-45 и всех USB-устройств ввода. Оба интерфейса поддерживают горячее подключение Plug-and-Play.',
+    targetZone: 'psu_io',
+  },
+  ethernet_and_cmos_missing: {
+    id: 'ethernet_and_cmos_missing',
+    titleRu: 'Отключён Ethernet и отсутствует батарейка CR2032',
+    descriptionRu:
+      'Комбинированный дефект: сетевой кабель Ethernet отключён от Rear I/O, а батарейка CMOS CR2032 извлечена из материнской платы.',
+    symptomRu:
+      'ПК загружает ОС, но одновременно фиксируются «Нет подключения к интернету» и «Ошибка системного времени (01.01.2000 00:00)».',
+    causeRu:
+      'Отсутствует сетевое подключение Ethernet (LAN RJ-45) и не установлена батарейка CR2032 3V в держателе BAT1 материнской платы.',
+    actionRu:
+      'Подключите Ethernet в зоне «БП и задняя панель», выключите ПК, установите батарейку CR2032 в зоне «Питание и F_PANEL» и снова загрузите ОС.',
+    stepsRu: [
+      'Откройте зону «БП и задняя панель» и подключите сетевой кабель Ethernet в порт LAN RJ-45.',
+      'Выключите системный блок (установка батарейки на плате выполняется при выключенном питании).',
+      'Откройте зону «Питание и F_PANEL» и установите батарейку CR2032 в держатель BAT1.',
+      'Включите ПК и загрузите ОС — обе системные ошибки исчезнут.',
+    ],
+    theoryRu:
+      'Сбитая системная дата RTC (01.01.2000) и отсутствие сетевого подключения — частая пара ошибок после сброса/обслуживания ПК, так как без батарейки время не сохраняется, а без Ethernet невозможна даже синхронизация NTP.',
+    targetZone: 'power_panel',
   },
   wrong_boot_order: {
     id: 'wrong_boot_order',
@@ -602,6 +888,9 @@ function createOffPostResult(state: RigState): PostResult {
     },
     detectedDriveIds: [],
     effectiveRamSpeedMt: null,
+    cpuTempC: 25,
+    rtcReset: Boolean(motherboard) && !state.cmosBatteryInstalled,
+    osIssues: [],
   };
 }
 
@@ -640,9 +929,17 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
     case 'sata_both_disconnected':
       rigOpts.requireSataPrimaryDrive = true;
       break;
+    case 'hdd_no_power':
+    case 'hdd_no_data':
+      rigOpts.requireHddPrimaryDrive = true;
+      break;
     case 'monitor_on_mobo_with_dgpu':
       rigOpts.requireDiscreteGpu = true;
       rigOpts.requireMoboVideoOutput = true;
+      break;
+    case 'igpu_no_dgpu_cable_unplugged':
+    case 'igpu_no_dgpu_wrong_input':
+      rigOpts.requireIgpuNoDgpu = true;
       break;
     case 'missing_gpu_power':
     case 'gpu_unseated_and_no_power':
@@ -652,6 +949,9 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
     case 'gpu_unseated':
     case 'monitor_off_and_wrong_input':
       rigOpts.requireDiscreteGpu = true;
+      break;
+    case 'underpowered_cooler_overheat':
+      rigOpts.requireHighTdpCpuWithLowCooler = true;
       break;
     case 'wrong_boot_order':
       rigOpts.requireTwoDrives = true;
@@ -695,6 +995,22 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       );
       break;
 
+    case 'hdd_no_power':
+      base.drives = base.drives.map((drive, idx) =>
+        idx === 0
+          ? { ...drive, sataDataConnected: true, sataPowerConnected: false }
+          : drive,
+      );
+      break;
+
+    case 'hdd_no_data':
+      base.drives = base.drives.map((drive, idx) =>
+        idx === 0
+          ? { ...drive, sataDataConnected: false, sataPowerConnected: true }
+          : drive,
+      );
+      break;
+
     case 'monitor_on_mobo_with_dgpu': {
       const sharedPort = base.cables.monitorCable.port ?? 'HDMI';
       base.cables.monitorCable = {
@@ -702,6 +1018,23 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
         port: sharedPort,
       };
       base.monitor.inputSource = sharedPort;
+      break;
+    }
+
+    case 'igpu_no_dgpu_cable_unplugged':
+      base.cables.monitorCable = {
+        target: 'none',
+        port: null,
+      };
+      break;
+
+    case 'igpu_no_dgpu_wrong_input': {
+      const cablePort = base.cables.monitorCable.port ?? 'HDMI';
+      base.cables.monitorCable = {
+        target: 'mobo',
+        port: cablePort,
+      };
+      base.monitor.inputSource = cablePort === 'HDMI' ? 'DisplayPort' : 'HDMI';
       break;
     }
 
@@ -762,12 +1095,51 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       base.cables.cpuFanConnected = false;
       break;
 
+    case 'cpu_unseated':
+      base.cpuSeated = false;
+      break;
+
+    case 'cooler_unmounted':
+      base.coolerMounted = false;
+      break;
+
+    case 'missing_thermal_paste':
+      base.thermalPasteApplied = false;
+      break;
+
+    case 'underpowered_cooler_overheat':
+      // Built with high-TDP CPU + weak box_low_profile cooler via requireHighTdpCpuWithLowCooler
+      break;
+
+    case 'cmos_battery_missing':
+      base.cmosBatteryInstalled = false;
+      break;
+
+    case 'ethernet_disconnected':
+      base.cables.ethernetConnected = false;
+      break;
+
     case 'usb_keyboard_disconnected':
       base.cables.usbKeyboardConnected = false;
       break;
 
     case 'usb_mouse_disconnected':
       base.cables.usbMouseConnected = false;
+      break;
+
+    case 'usb_keyboard_and_mouse_disconnected':
+      base.cables.usbKeyboardConnected = false;
+      base.cables.usbMouseConnected = false;
+      break;
+
+    case 'ethernet_and_usb_mouse_disconnected':
+      base.cables.ethernetConnected = false;
+      base.cables.usbMouseConnected = false;
+      break;
+
+    case 'ethernet_and_cmos_missing':
+      base.cables.ethernetConnected = false;
+      base.cmosBatteryInstalled = false;
       break;
 
     case 'wrong_boot_order':
@@ -898,10 +1270,67 @@ export function isFaultConditionFixed(state: RigState): boolean {
       return hasSataOsDetected && !anyUnwiredSata;
     }
 
+    case 'hdd_no_power': {
+      const detectedIds = new Set(getDetectedDriveIds(state));
+      const hasHddOsDetected = state.drives.some((drive) => {
+        const spec = getStorageById(drive.storageId);
+        return (
+          spec?.interface === 'SATA_35_HDD' &&
+          drive.hasOs &&
+          detectedIds.has(drive.instanceId)
+        );
+      });
+      const anyUnpoweredHdd = state.drives.some((drive) => {
+        const spec = getStorageById(drive.storageId);
+        return (
+          spec?.interface === 'SATA_35_HDD' &&
+          drive.sataDataConnected &&
+          !drive.sataPowerConnected
+        );
+      });
+      return hasHddOsDetected && !anyUnpoweredHdd;
+    }
+
+    case 'hdd_no_data': {
+      const detectedIds = new Set(getDetectedDriveIds(state));
+      const hasHddOsDetected = state.drives.some((drive) => {
+        const spec = getStorageById(drive.storageId);
+        return (
+          spec?.interface === 'SATA_35_HDD' &&
+          drive.hasOs &&
+          detectedIds.has(drive.instanceId)
+        );
+      });
+      const anyNoDataHdd = state.drives.some((drive) => {
+        const spec = getStorageById(drive.storageId);
+        return (
+          spec?.interface === 'SATA_35_HDD' &&
+          !drive.sataDataConnected &&
+          drive.sataPowerConnected
+        );
+      });
+      return hasHddOsDetected && !anyNoDataHdd;
+    }
+
     case 'monitor_on_mobo_with_dgpu':
       return (
         state.gpuId !== null &&
         state.cables.monitorCable.target === 'gpu' &&
+        evaluateVideoSignal(state, true).hasSignal
+      );
+
+    case 'igpu_no_dgpu_cable_unplugged':
+      return (
+        state.cables.monitorCable.target !== 'none' &&
+        state.cables.monitorCable.port !== null &&
+        evaluateVideoSignal(state, true).hasSignal
+      );
+
+    case 'igpu_no_dgpu_wrong_input':
+      return (
+        state.monitor.powerOn &&
+        state.cables.monitorCable.port !== null &&
+        state.monitor.inputSource === state.cables.monitorCable.port &&
         evaluateVideoSignal(state, true).hasSignal
       );
 
@@ -951,11 +1380,61 @@ export function isFaultConditionFixed(state: RigState): boolean {
     case 'cpu_fan_disconnected':
       return state.cables.cpuFanConnected;
 
+    case 'cpu_unseated':
+      return (
+        state.cpuId !== null &&
+        state.cpuSeated &&
+        state.coolerId !== null &&
+        state.coolerMounted
+      );
+
+    case 'cooler_unmounted':
+      return state.coolerId !== null && state.coolerMounted;
+
+    case 'missing_thermal_paste':
+      return (
+        state.cpuId !== null &&
+        state.cpuSeated &&
+        state.thermalPasteApplied &&
+        state.coolerId !== null &&
+        state.coolerMounted
+      );
+
+    case 'underpowered_cooler_overheat': {
+      const cpu = getCpuById(state.cpuId);
+      const cooler = getCoolerById(state.coolerId);
+      return Boolean(
+        cpu &&
+          cooler &&
+          state.coolerMounted &&
+          cooler.maxTdpWatts >= cpu.tdpWatts,
+      );
+    }
+
+    case 'cmos_battery_missing':
+      return state.cmosBatteryInstalled;
+
+    case 'ethernet_disconnected':
+      return state.cables.ethernetConnected;
+
     case 'usb_keyboard_disconnected':
       return state.cables.usbKeyboardConnected;
 
     case 'usb_mouse_disconnected':
       return state.cables.usbMouseConnected;
+
+    case 'usb_keyboard_and_mouse_disconnected':
+      return (
+        state.cables.usbKeyboardConnected && state.cables.usbMouseConnected
+      );
+
+    case 'ethernet_and_usb_mouse_disconnected':
+      return (
+        state.cables.ethernetConnected && state.cables.usbMouseConnected
+      );
+
+    case 'ethernet_and_cmos_missing':
+      return state.cables.ethernetConnected && state.cmosBatteryInstalled;
 
     case 'wrong_boot_order':
       return evaluateBootTarget(state).screenPhase === 'os_desktop';
@@ -1008,7 +1487,8 @@ export function isFaultResolved(state: RigState): boolean {
     state.powerState === 'on' &&
     state.screenPhase === 'os_desktop' &&
     state.postResult.ok &&
-    state.postResult.videoSignal.hasSignal
+    state.postResult.videoSignal.hasSignal &&
+    state.postResult.osIssues.length === 0
   );
 }
 
@@ -1017,7 +1497,8 @@ export function getHint(state: RigState): HintInfo {
     if (!isFaultConditionFixed(state)) {
       const entry = FAULT_CATALOG[state.activeFaultId];
       if (
-        state.activeFaultId === 'monitor_wrong_input' &&
+        (state.activeFaultId === 'monitor_wrong_input' ||
+          state.activeFaultId === 'igpu_no_dgpu_wrong_input') &&
         state.cables.monitorCable.port
       ) {
         const cablePort = state.cables.monitorCable.port;
@@ -1094,24 +1575,24 @@ export function getHint(state: RigState): HintInfo {
       };
     }
 
-    if (state.screenPhase !== 'os_desktop') {
+    if (state.screenPhase !== 'os_desktop' || state.postResult.osIssues.length > 0) {
       return {
         titleRu: 'Неисправность конфигурации устранена',
         symptomRu:
-          'Причина неисправности устранена, осталось завершить загрузку.',
+          'Причина неисправности устранена, осталось завершить проверку загрузки.',
         causeRu:
           state.screenPhase === 'post_logo'
             ? 'ПК остановился на экране POST-заставки.'
-            : 'Требуется перезапуск для проверки старта ОС.',
+            : 'Требуется перезапуск для обновления состояния системы в ОС.',
         actionRu:
           state.screenPhase === 'post_logo'
             ? 'Нажмите «Продолжить загрузку →» на экране монитора, чтобы загрузить рабочий стол ОС.'
-            : 'Выключите и снова включите ПК (или нажмите «Перезагрузить ПК» на экране монитора), чтобы загрузить ОС.',
+            : 'Выключите и снова включите ПК (или нажмите «Перезагрузка» на экране монитора), чтобы загрузить ОС без ошибок.',
         stepsRu: [
           state.screenPhase === 'post_logo'
             ? 'Нажмите «Продолжить загрузку →» на экране монитора.'
             : 'Выключите и включите ПК кнопкой питания (либо перезагрузите с экрана монитора).',
-          'Подтвердите успешный выход на рабочий стол ОС.',
+          'Подтвердите успешный выход на рабочий стол ОС без системных ошибок.',
         ],
         theoryRu:
           'Контрольная перезагрузка подтверждает, что конфигурация BIOS и подключения стабильно работают после устранения дефекта.',
@@ -1184,38 +1665,22 @@ export function getHint(state: RigState): HintInfo {
       post.errorCode === 'no_video_outputs'
     ) {
       targetZone = 'gpu_pcie';
-    } else if (
-      post.errorCode === 'missing_usb_keyboard' ||
-      post.errorCode === 'missing_usb_mouse'
-    ) {
-      targetZone = 'psu_io';
     }
-
-    const isUsbError =
-      post.errorCode === 'missing_usb_keyboard' ||
-      post.errorCode === 'missing_usb_mouse';
 
     return {
       titleRu: 'Ошибка прохождения POST',
       symptomRu: post.beepCodeRu ?? 'ПК не завершает POST.',
       causeRu:
         post.errorMessageRu ?? 'Обнаружена аппаратная проблема при старте.',
-      actionRu: isUsbError
-        ? 'Откройте зону «БП и периферия» (задняя панель) и подключите USB-клавиатуру и USB-мышь.'
-        : 'Выключите ПК, устраните указанную проблему в соответствующей зоне 3D-корпуса и снова запустите систему.',
-      stepsRu: isUsbError
-        ? [
-            'Откройте зону «БП и периферия» (задняя панель ПК).',
-            'Подключите недостающий USB-кабель (клавиатуру или мышь) в разъём Rear I/O.',
-            'Продолжите загрузку ОС на экране монитора.',
-          ]
-        : [
-            'Выключите ПК перед изменением внутренних компонентов.',
-            'Перейдите в указанную зону 3D-корпуса и устраните неисправность.',
-            'Включите ПК для повторного прохождения POST.',
-          ],
+      actionRu:
+        'Выключите ПК, устраните указанную проблему в соответствующей зоне 3D-корпуса и снова запустите систему.',
+      stepsRu: [
+        'Выключите ПК перед изменением внутренних компонентов.',
+        'Перейдите в указанную зону 3D-корпуса и устраните неисправность.',
+        'Включите ПК для повторного прохождения POST.',
+      ],
       theoryRu:
-        'Во время POST плата последовательно инициализирует CPU -> DRAM -> VGA -> устройства ввода -> BOOT, отражая этап отказа на индикаторах EZ Debug LED, POST-карте и звуковых сигналах спикера.',
+        'Во время POST плата последовательно инициализирует CPU -> DRAM -> VGA -> охлаждение -> BOOT, отражая этап отказа на индикаторах EZ Debug LED, POST-карте и звуковых сигналах спикера.',
       targetZone,
     };
   }
@@ -1284,14 +1749,50 @@ export function getHint(state: RigState): HintInfo {
     };
   }
 
+  if (post.osIssues.length > 0) {
+    const first = post.osIssues[0];
+    const targetZone: ZoomZoneId =
+      first.code === 'rtc_time_error'
+        ? 'power_panel'
+        : first.code === 'cpu_overheat'
+          ? 'cpu_ram'
+          : 'psu_io';
+    const causeRu =
+      first.code === 'cpu_overheat'
+        ? !state.thermalPasteApplied
+          ? 'Отсутствует термопаста между крышкой CPU и кулером.'
+          : 'Мощность установленного кулера ниже TDP процессора.'
+        : first.code === 'rtc_time_error'
+          ? 'Отсутствует батарейка CMOS CR2032 на материнской плате.'
+          : `${first.titleRu} (${first.detailRu}).`;
+    const actionRu =
+      first.code === 'cpu_overheat'
+        ? !state.thermalPasteApplied
+          ? 'Выключите ПК, в зоне «CPU и ОЗУ» снимите кулер, нанесите термопасту на CPU и закрепите кулер обратно.'
+          : 'Выключите ПК и установите в Верстаке более мощный башенный кулер или СЖО.'
+        : first.code === 'rtc_time_error'
+          ? 'Выключите ПК и установите батарейку CR2032 в держатель BAT1 в зоне «Питание и F_PANEL».'
+          : 'Откройте зону «БП и задняя панель» и подключите отсутствующие кабели (Ethernet / USB-клавиатуру / USB-мышь).';
+    return {
+      titleRu: 'Системные предупреждения в ОС',
+      symptomRu: post.osIssues.map((i) => `${i.titleRu}: ${i.detailRu}`).join('; '),
+      causeRu,
+      actionRu,
+      stepsRu: [actionRu, 'Проверьте отсутствие ошибок на рабочем столе ОС.'],
+      theoryRu:
+        'Даже при успешном POST и загрузке ОС необходимо устранить проблемы периферии (Ethernet, USB HID), сброс часов RTC (батарейка CR2032) и перегрев процессора (термопаста / достаточный TDP кулера).',
+      targetZone,
+    };
+  }
+
   return {
     titleRu: 'Система работает штатно',
     symptomRu: 'POST пройден, критических ошибок не обнаружено.',
     causeRu: 'Комплектующие и кабели подключены правильно.',
     actionRu: 'Вы можете тестировать сборку, зайти в BIOS или работать в ОС.',
     stepsRu: [
-      'Используйте «Случайный» в Верстаке для изучения разных сокетов и типов ОЗУ (DDR3/DDR4/DDR5).',
-      'Или переключитесь в «Тренировка», чтобы отработать поиск 24 неисправностей.',
+      'Используйте «Случайный» в Верстаке для изучения разных сокетов, кулеров, накопителей и типов ОЗУ.',
+      'Или переключитесь в «Тренировка», чтобы отработать поиск 37 неисправностей.',
     ],
     theoryRu:
       'Исправная сборка проходит POST за 1 короткий сигнал спикера без горящих светодиодов EZ Debug и передаёт управление загрузчику ОС.',

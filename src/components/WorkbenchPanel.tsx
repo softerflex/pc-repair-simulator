@@ -25,7 +25,7 @@ import {
   getRequiredGpuPcieConnectors,
   type RigAction,
 } from '../engine';
-import type { HardwareCategory } from '../types/hardware';
+import type { CoolerStyle, HardwareCategory } from '../types/hardware';
 import type { CompatibilityResult, RigState } from '../types/rig';
 import { getDimmSlotNames } from '../utils/portLabels';
 
@@ -33,6 +33,18 @@ interface WorkbenchPanelProps {
   state: RigState;
   dispatch: Dispatch<RigAction>;
 }
+
+interface CatalogTag {
+  label: string;
+  tone: 'info' | 'ok' | 'warn' | 'neutral';
+}
+
+const COOLER_STYLE_LABELS: Record<CoolerStyle, string> = {
+  box_low_profile: 'Боксовый',
+  tower_single: 'Башня',
+  tower_dual: 'Двойная башня',
+  aio_liquid: 'СЖО 240мм',
+};
 
 const CATEGORIES: { id: HardwareCategory; label: string }[] = [
   { id: 'motherboard', label: 'Плата' },
@@ -71,6 +83,7 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
         id: item.id,
         name: item.name,
         installed: state.motherboardId === item.id,
+        tags: [] as CatalogTag[],
         specs: [
           `${item.socket} · ${item.chipset} · ${item.formFactor}`,
           `Память: ${item.memoryType} ×${item.memorySlots} (до ${item.maxMemoryGb} ГБ / ${item.maxMemorySpeedMt} MT/s)`,
@@ -84,7 +97,7 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
 
     if (activeCategory === 'cpu') {
       return CPUS.filter((item) =>
-        `${item.name} ${item.socket} ${item.brand}`
+        `${item.name} ${item.socket} ${item.brand} ${item.integratedGraphics ? `igpu встроенная графика ${item.integratedGraphics}` : 'без igpu'}`
           .toLowerCase()
           .includes(query),
       ).map((item) => {
@@ -95,14 +108,22 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
               severity: 'error',
               reasonRu: 'Сначала установите материнскую плату',
             };
+        const hasIgpu = item.integratedGraphics !== null;
+        const tags: CatalogTag[] = [
+          hasIgpu
+            ? { label: 'iGPU · Встроенная графика', tone: 'info' }
+            : { label: 'Без iGPU', tone: 'neutral' },
+          { label: `TDP ${item.tdpWatts} Вт`, tone: 'neutral' },
+        ];
         return {
           id: item.id,
           name: item.name,
           installed: state.cpuId === item.id,
+          tags,
           specs: [
             `${item.socket} · ${item.cores}C/${item.threads}T · ${item.baseClockGhz}–${item.boostClockGhz} ГГц`,
             `TDP: ${item.tdpWatts} Вт · Память: ${item.supportedMemory.join('/')} (до ${item.maxMemorySpeedMt} MT/s)`,
-            `Графика: ${item.integratedGraphics ?? 'отсутствует (требуется GPU)'}`,
+            `Графика: ${item.integratedGraphics ?? 'отсутствует (требуется дискретная GPU)'}`,
           ],
           compat,
           actionLabel: state.cpuId === item.id ? 'Установлен' : 'Установить',
@@ -112,11 +133,12 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
     }
 
     if (activeCategory === 'cooler') {
-      return COOLERS.filter((item) =>
-        `${item.name} ${item.type} ${item.supportedSockets.join(' ')}`
+      return COOLERS.filter((item) => {
+        const styleLabel = COOLER_STYLE_LABELS[item.coolerStyle];
+        return `${item.name} ${item.type} ${styleLabel} ${item.maxTdpWatts}W ${item.supportedSockets.join(' ')}`
           .toLowerCase()
-          .includes(query),
-      ).map((item) => {
+          .includes(query);
+      }).map((item) => {
         const compat: CompatibilityResult = mb
           ? checkCoolerCompatibility(item, mb, cpu)
           : {
@@ -124,13 +146,31 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
               severity: 'error',
               reasonRu: 'Сначала установите материнскую плату',
             };
+        const styleLabel = COOLER_STYLE_LABELS[item.coolerStyle];
+        const tdpEnough = cpu ? item.maxTdpWatts >= cpu.tdpWatts : true;
+        const tags: CatalogTag[] = [
+          {
+            label: styleLabel,
+            tone: item.coolerStyle === 'aio_liquid' ? 'info' : 'neutral',
+          },
+          {
+            label: `до ${item.maxTdpWatts} Вт`,
+            tone: cpu ? (tdpEnough ? 'ok' : 'warn') : 'neutral',
+          },
+        ];
         return {
           id: item.id,
           name: item.name,
           installed: state.coolerId === item.id,
+          tags,
           specs: [
-            `Тип: ${item.type === 'AIO' ? 'СЖО (AIO)' : 'Воздушный'} · Макс. TDP: ${item.maxTdpWatts} Вт · ${item.fanConnector}`,
-            `Сокеты: ${item.supportedSockets.join(', ')}`,
+            `${styleLabel} · Рассеивание: до ${item.maxTdpWatts} Вт · ${item.fanConnector}`,
+            cpu
+              ? tdpEnough
+                ? `Соответствует TDP установленного CPU (${cpu.tdpWatts} Вт)`
+                : `Ниже TDP установленного CPU (${cpu.tdpWatts} Вт)`
+              : `Сокеты: ${item.supportedSockets.join(', ')}`,
+            ...(cpu ? [`Сокеты: ${item.supportedSockets.join(', ')}`] : []),
           ],
           compat,
           actionLabel: state.coolerId === item.id ? 'Установлен' : 'Установить',
@@ -157,6 +197,7 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
           id: item.id,
           name: item.name,
           installed: installedCount > 0,
+          tags: [] as CatalogTag[],
           specs: [
             `${item.memoryType} · ${item.capacityGb} ГБ · ${item.speedMt} MT/s`,
             `Форм-фактор: ${item.pinCount}-pin DIMM · Ключ: ${item.notchKey}`,
@@ -201,6 +242,7 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
           id: item.id,
           name: item.name,
           installed: state.gpuId === item.id,
+          tags: [] as CatalogTag[],
           specs: [
             `${item.vramGb} ГБ ${item.vramType} · ${item.pcieInterface} · TDP ${item.tdpWatts} Вт`,
             `Питание: ${connLabel} · Рек. БП: ${item.recommendedPsuWatts} Вт`,
@@ -214,11 +256,17 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
     }
 
     if (activeCategory === 'storage') {
-      return STORAGE_DRIVES.filter((item) =>
-        `${item.name} ${item.interface} ${item.capacityGb}`
+      return STORAGE_DRIVES.filter((item) => {
+        const searchIface =
+          item.interface === 'M2_NVME'
+            ? 'm.2 nvme ssd'
+            : item.interface === 'SATA_25_SSD'
+              ? '2.5 sata ssd'
+              : '3.5 sata hdd жёсткий диск';
+        return `${item.name} ${item.interface} ${searchIface} ${item.capacityGb}GB`
           .toLowerCase()
-          .includes(query),
-      ).map((item) => {
+          .includes(query);
+      }).map((item) => {
         const compat: CompatibilityResult = mb
           ? checkStorageCompatibility(item, mb, psu, state.drives)
           : {
@@ -233,11 +281,21 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
             : item.interface === 'SATA_25_SSD'
               ? '2.5" SATA SSD'
               : '3.5" SATA HDD';
+        const ifaceTone: CatalogTag['tone'] =
+          item.interface === 'M2_NVME'
+            ? 'info'
+            : item.interface === 'SATA_25_SSD'
+              ? 'ok'
+              : 'warn';
 
         return {
           id: item.id,
           name: item.name,
           installed: installedCount > 0,
+          tags: [
+            { label: ifaceLabel, tone: ifaceTone },
+            { label: `${item.capacityGb} ГБ`, tone: 'neutral' },
+          ] as CatalogTag[],
           specs: [
             `${ifaceLabel} · ${item.capacityGb} ГБ · Чтение до ${item.readMbps} МБ/с`,
             item.interface === 'M2_NVME'
@@ -307,6 +365,7 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
         id: item.id,
         name: item.name,
         installed: state.psuId === item.id,
+        tags: [] as CatalogTag[],
         specs: [
           `${item.wattage} Вт · ${item.efficiencyRating}`,
           `EPS 8-pin: ${item.eps8PinCount} · PCIe 6+2 pin: ${item.pcie6Plus2Count} · SATA Power: ${item.sataPowerCount}`,
@@ -397,6 +456,9 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
           <div className="installed-chip">
             <span>CPU:</span>
             <strong>{cpu?.name ?? 'Нет'}</strong>
+            {cpu?.integratedGraphics && (
+              <em className="installed-chip-tag">iGPU</em>
+            )}
             {cpu && (
               <button
                 type="button"
@@ -410,7 +472,9 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
           </div>
           <div className="installed-chip">
             <span>Кулер:</span>
-            <strong>{cooler?.name ?? 'Нет'}</strong>
+            <strong>
+              {cooler ? `${cooler.name} (${cooler.maxTdpWatts}Вт)` : 'Нет'}
+            </strong>
             {cooler && (
               <button
                 type="button"
@@ -480,7 +544,12 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
           ) : (
             state.drives.map((drive) => {
               const spec = getStorageById(drive.storageId);
-              const kind = spec?.interface === 'M2_NVME' ? 'NVMe' : 'SATA';
+              const kind =
+                spec?.interface === 'M2_NVME'
+                  ? 'NVMe'
+                  : spec?.interface === 'SATA_25_SSD'
+                    ? '2.5" SSD'
+                    : '3.5" HDD';
               return (
                 <div
                   key={drive.instanceId}
@@ -600,6 +669,15 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
                   <span className="catalog-item-name">{item.name}</span>
                   <span className={`badge ${badgeClass}`}>{badgeLabel}</span>
                 </div>
+                {item.tags.length > 0 && (
+                  <div className="catalog-item-tags">
+                    {item.tags.map((tag, idx) => (
+                      <span key={idx} className={`badge badge-${tag.tone}`}>
+                        {tag.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="catalog-item-specs">
                   {item.specs.map((line, idx) => (
                     <span key={idx}>{line}</span>

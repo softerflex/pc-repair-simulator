@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  COOLERS,
   createEmptyRigState,
   createWorkingRigState,
+  getCpuById,
   getGpuById,
   getMotherboardById,
+  getStorageById,
 } from '../../src/data';
 import {
   ALL_FAULT_IDS,
   POST_CODE_REFERENCE,
+  checkCoolerCompatibility,
   evaluateBootTarget,
   generateFaultRig,
   getBiosBootTargets,
@@ -275,40 +279,78 @@ describe('Simulation Engine (M2)', () => {
       expect(wrongInput.postResult.videoSignal.reasonRu).toContain('DisplayPort');
       expect(wrongInput.screenPhase).toBe('no_signal');
 
-      // Disconnected USB keyboard halts POST on post_error ('98'), blocks BIOS/Boot Menu, and recovers live on plug-in
-      const noKb = dispatchAll(createWorkingRigState(), [
+      // Disconnected USB keyboard, USB mouse, and Ethernet boot to os_desktop with structured OS issues and recover live on hot-plug!
+      const noKb = powerOnAndContinue(
+        rigReducer(createWorkingRigState(), { type: 'TOGGLE_USB_KEYBOARD', connected: false }),
+      );
+      expect(noKb.screenPhase).toBe('os_desktop');
+      expect(noKb.postResult.ok).toBe(true);
+      expect(noKb.postResult.osIssues.map((i) => i.code)).toContain('no_keyboard');
+      // Keyboard still blocks BIOS / Boot Menu entry from post_logo
+      const noKbPost = dispatchAll(createWorkingRigState(), [
         { type: 'TOGGLE_USB_KEYBOARD', connected: false },
         { type: 'POWER_ON' },
       ]);
-      expect(noKb.screenPhase).toBe('post_error');
-      expect(noKb.postResult.errorCode).toBe('missing_usb_keyboard');
-      expect(noKb.postResult.errorMessageRu).toContain('Keyboard Error or No Keyboard Present');
-      expect(getPostCardSnapshot(noKb).code).toBe('98');
-      const tryBios = rigReducer(noKb, { type: 'ENTER_BIOS' });
-      expect(tryBios.screenPhase).toBe('post_error');
-      expect(tryBios.lastNoticeRu).toContain('USB-клавиатура');
-      const tryBootMenu = rigReducer(noKb, { type: 'ENTER_BOOT_MENU' });
-      expect(tryBootMenu.screenPhase).toBe('post_error');
-      expect(tryBootMenu.lastNoticeRu).toContain('USB-клавиатура');
-
+      expect(rigReducer(noKbPost, { type: 'ENTER_BIOS' }).screenPhase).toBe('post_logo');
+      expect(rigReducer(noKbPost, { type: 'ENTER_BOOT_MENU' }).screenPhase).toBe('post_logo');
       const kbRecovered = rigReducer(noKb, { type: 'TOGGLE_USB_KEYBOARD', connected: true });
-      expect(kbRecovered.postResult.ok).toBe(true);
-      expect(kbRecovered.screenPhase).toBe('post_logo');
+      expect(kbRecovered.postResult.osIssues).toEqual([]);
 
-      // Disconnected USB mouse halts POST on post_error ('99'), still allows ENTER_BIOS, and recovers live on plug-in
-      const noMouse = dispatchAll(createWorkingRigState(), [
-        { type: 'TOGGLE_USB_MOUSE', connected: false },
+      const noMouse = powerOnAndContinue(
+        rigReducer(createWorkingRigState(), { type: 'TOGGLE_USB_MOUSE', connected: false }),
+      );
+      expect(noMouse.screenPhase).toBe('os_desktop');
+      expect(noMouse.postResult.osIssues.map((i) => i.code)).toContain('no_mouse');
+      const mouseRecovered = rigReducer(noMouse, { type: 'TOGGLE_USB_MOUSE', connected: true });
+      expect(mouseRecovered.postResult.osIssues).toEqual([]);
+
+      const noEth = powerOnAndContinue(
+        rigReducer(createWorkingRigState(), { type: 'TOGGLE_ETHERNET', connected: false }),
+      );
+      expect(noEth.screenPhase).toBe('os_desktop');
+      expect(noEth.postResult.osIssues.map((i) => i.code)).toContain('no_internet');
+      const ethRecovered = rigReducer(noEth, { type: 'TOGGLE_ETHERNET', connected: true });
+      expect(ethRecovered.postResult.osIssues).toEqual([]);
+
+      // Missing CR2032 CMOS battery resets BIOS date to 01.01.2000 and flags rtc_time_error in OS
+      const noCmos = powerOnAndContinue(
+        rigReducer(createWorkingRigState(), { type: 'TOGGLE_CMOS_BATTERY', installed: false }),
+      );
+      expect(noCmos.screenPhase).toBe('os_desktop');
+      expect(noCmos.postResult.rtcReset).toBe(true);
+      expect(noCmos.postResult.osIssues.map((i) => i.code)).toContain('rtc_time_error');
+      expect(getBiosMainData(noCmos).systemDateTimeRu).toContain('01.01.2000');
+
+      // Missing thermal paste -> 94°C overheat in OS & BIOS; unmounted cooler -> post_error 'cooler_unmounted' (99°C); unseated CPU -> POST '00'
+      const noPaste = powerOnAndContinue(
+        dispatchAll(createWorkingRigState(), [
+          { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+          { type: 'TOGGLE_THERMAL_PASTE', applied: false },
+          { type: 'TOGGLE_COOLER_MOUNTED', mounted: true },
+        ]),
+      );
+      expect(noPaste.screenPhase).toBe('os_desktop');
+      expect(noPaste.postResult.cpuTempC).toBe(94);
+      expect(noPaste.postResult.osIssues.map((i) => i.code)).toContain('cpu_overheat');
+
+      const unmountedCooler = dispatchAll(createWorkingRigState(), [
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
         { type: 'POWER_ON' },
       ]);
-      expect(noMouse.screenPhase).toBe('post_error');
-      expect(noMouse.postResult.errorCode).toBe('missing_usb_mouse');
-      expect(noMouse.postResult.errorMessageRu).toContain('Mouse Error: USB Pointer Device Not Detected');
-      expect(getPostCardSnapshot(noMouse).code).toBe('99');
-      const mouseBios = rigReducer(noMouse, { type: 'ENTER_BIOS' });
-      expect(mouseBios.screenPhase).toBe('bios');
-      const mouseRecovered = rigReducer(noMouse, { type: 'TOGGLE_USB_MOUSE', connected: true });
-      expect(mouseRecovered.postResult.ok).toBe(true);
-      expect(mouseRecovered.screenPhase).toBe('post_logo');
+      expect(unmountedCooler.screenPhase).toBe('post_error');
+      expect(unmountedCooler.postResult.errorCode).toBe('cooler_unmounted');
+      expect(unmountedCooler.postResult.cpuTempC).toBe(99);
+      expect(rigReducer(unmountedCooler, { type: 'ENTER_BIOS', activeTab: 'monitor' }).screenPhase).toBe('bios');
+
+      const unseatedCpu = dispatchAll(createWorkingRigState(), [
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+        { type: 'TOGGLE_CPU_SEATED', seated: false },
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: true },
+        { type: 'POWER_ON' },
+      ]);
+      expect(unseatedCpu.postResult.ledStatus.cpu).toBe(true);
+      expect(unseatedCpu.postResult.errorCode).toBe('cpu_unseated');
+      expect(getPostCardSnapshot(unseatedCpu).code).toBe('00');
     });
   });
 
@@ -320,7 +362,7 @@ describe('Simulation Engine (M2)', () => {
         { type: 'ENTER_BIOS', activeTab: 'main' },
       ]);
 
-      expect(getDetectedDriveIds(noSataPower)).toEqual([]);
+      expect(getDetectedDriveIds(noSataPower)).toEqual(['drive-2']);
       const mainBefore = getBiosMainData(noSataPower);
       const sata1Before = mainBefore.storagePorts.find((p) => p.slotLabel === 'SATA1');
       expect(sata1Before?.detected).toBe(false);
@@ -328,7 +370,7 @@ describe('Simulation Engine (M2)', () => {
       expect(sata1Before?.diagnosticNoteRu).toBeNull();
       expect(sata1Before?.sataDataConnected).toBe(true);
       expect(sata1Before?.sataPowerConnected).toBe(false);
-      expect(getBiosBootTargets(noSataPower)).toEqual([]);
+      expect(getBiosBootTargets(noSataPower).map((t) => t.id)).not.toContain('drive-1');
 
       // Power off, connect SATA power, reboot into BIOS
       const powered = dispatchAll(noSataPower, [
@@ -337,17 +379,22 @@ describe('Simulation Engine (M2)', () => {
         { type: 'POWER_ON' },
         { type: 'ENTER_BIOS', activeTab: 'main' },
       ]);
-      expect(getDetectedDriveIds(powered)).toEqual(['drive-1']);
+      expect(getDetectedDriveIds(powered)).toEqual(['drive-1', 'drive-2']);
       const mainAfter = getBiosMainData(powered);
       const sata1After = mainAfter.storagePorts.find((p) => p.slotLabel === 'SATA1');
       expect(sata1After?.detected).toBe(true);
       expect(sata1After?.statusTextRu).toContain('Crucial MX500');
+      expect(sata1After?.storageInterfaceLabel).toBe('2.5" SATA SSD');
+      const sata2After = mainAfter.storagePorts.find((p) => p.slotLabel === 'SATA2');
+      expect(sata2After?.storageInterfaceLabel).toBe('3.5" SATA HDD');
       expect(getBiosBootTargets(powered).map((t) => t.id)).toContain('drive-1');
     });
 
-    it('shows elevated CPU temperature (~85°C) in H/W Monitor when cooler is undersized', () => {
+    it('shows elevated CPU temperature (91°C) in H/W Monitor when cooler is undersized', () => {
       const hotRig = dispatchAll(createWorkingRigState(), [
         { type: 'INSTALL_CPU', cpuId: 'cpu-i5-13600k' }, // 125W
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+        { type: 'TOGGLE_THERMAL_PASTE', applied: true },
         { type: 'INSTALL_COOLER', coolerId: 'cooler-intel-rm1' }, // 65W
         { type: 'TOGGLE_CPU_FAN', connected: true },
         { type: 'POWER_ON' },
@@ -355,20 +402,13 @@ describe('Simulation Engine (M2)', () => {
       ]);
 
       const hw = getBiosHwMonitorData(hotRig);
-      expect(hw.cpuTempC).toBe(85);
+      expect(hw.cpuTempC).toBe(91);
       expect(hw.cpuOverheating).toBe(true);
       expect(hw.cpuFanRpm).toBe(1250);
     });
 
     it('commits pendingBootOrder on Save & Exit and discards changes on Discard & Exit', () => {
       const twoDrives = dispatchAll(createWorkingRigState(), [
-        {
-          type: 'INSTALL_STORAGE',
-          storageId: 'hdd-sata-wdblue-1000',
-          hasOs: false,
-          sataDataConnected: true,
-          sataPowerConnected: true,
-        },
         { type: 'POWER_ON' },
         { type: 'ENTER_BIOS', activeTab: 'boot' },
       ]);
@@ -409,6 +449,7 @@ describe('Simulation Engine (M2)', () => {
     it('completes the full USB OS installation wizard and promotes installed drive without USB loop', () => {
       const cleanRig = dispatchAll(createWorkingRigState(), [
         { type: 'REMOVE_STORAGE', instanceId: 'drive-1' },
+        { type: 'REMOVE_STORAGE', instanceId: 'drive-2' },
         { type: 'INSTALL_STORAGE', storageId: 'ssd-m2-970evo-500', hasOs: false },
         { type: 'TOGGLE_BOOTABLE_USB', connected: true },
         { type: 'POWER_ON' },
@@ -555,6 +596,10 @@ describe('Simulation Engine (M2)', () => {
         { type: 'REMOVE_RAM', slotIndex: 1 },
         { type: 'TOGGLE_EPS_CPU', connected: false },
         { type: 'TOGGLE_SATA_POWER', instanceId: 'drive-1', connected: false },
+        { type: 'TOGGLE_CMOS_BATTERY', installed: false },
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+        { type: 'TOGGLE_CPU_SEATED', seated: false },
+        { type: 'TOGGLE_THERMAL_PASTE', applied: false },
       ];
 
       for (const action of blockedActions) {
@@ -598,8 +643,8 @@ describe('Simulation Engine (M2)', () => {
       });
       expect(swappedToH61.cpuId).toBeNull();
       expect(swappedToH61.ramSticks).toEqual([]);
-      expect(swappedToH61.drives.length).toBe(1); // only SATA remains
-      expect(swappedToH61.bootOrder).toEqual(['drive-1']);
+      expect(swappedToH61.drives.length).toBe(2); // both SATA1 SSD and SATA2 HDD remain; M.2 ejected
+      expect(swappedToH61.bootOrder).toEqual(['drive-1', 'drive-2']);
       expect(swappedToH61.lastNoticeRu).toContain('Несовместимые узлы сняты');
 
       // Remove GPU -> clears gpuPowerConnected and GPU monitor cable
@@ -610,18 +655,18 @@ describe('Simulation Engine (M2)', () => {
       expect(gpuRemoved.cables.gpuPowerConnected).toBe(false);
       expect(gpuRemoved.cables.monitorCable).toEqual({ target: 'none', port: null });
 
-      // Remove drive -> cleans bootOrder & pendingBootOrder
-      const driveRemoved = rigReducer(createWorkingRigState(), {
-        type: 'REMOVE_STORAGE',
-        instanceId: 'drive-1',
-      });
+      // Remove drives -> cleans bootOrder & pendingBootOrder
+      const driveRemoved = dispatchAll(createWorkingRigState(), [
+        { type: 'REMOVE_STORAGE', instanceId: 'drive-1' },
+        { type: 'REMOVE_STORAGE', instanceId: 'drive-2' },
+      ]);
       expect(driveRemoved.drives).toEqual([]);
       expect(driveRemoved.bootOrder).toEqual([]);
       expect(driveRemoved.bios.pendingBootOrder).toEqual([]);
     });
   });
 
-  describe('5. All 24 Fault Scenarios, Randomized Builds, Hints & Repair Verification', () => {
+  describe('5. All 37 Fault Scenarios, Randomized Builds, Hints & Repair Verification', () => {
     const repairFlows: Record<
       FaultId,
       {
@@ -681,6 +726,42 @@ describe('Simulation Engine (M2)', () => {
             },
           ]),
       },
+      hdd_no_power: {
+        checkSymptom: (rig) => {
+          const osHdd = rig.drives.find((d) => d.hasOs)!;
+          expect(getStorageById(osHdd.storageId)?.interface).toBe('SATA_35_HDD');
+          expect(osHdd.sataPowerConnected).toBe(false);
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('boot_error');
+          expect(getDetectedDriveIds(booted)).not.toContain(osHdd.instanceId);
+        },
+        repair: (rig) => {
+          const osHdd = rig.drives.find((d) => d.hasOs)!;
+          return rigReducer(rig, {
+            type: 'TOGGLE_SATA_POWER',
+            instanceId: osHdd.instanceId,
+            connected: true,
+          });
+        },
+      },
+      hdd_no_data: {
+        checkSymptom: (rig) => {
+          const osHdd = rig.drives.find((d) => d.hasOs)!;
+          expect(getStorageById(osHdd.storageId)?.interface).toBe('SATA_35_HDD');
+          expect(osHdd.sataDataConnected).toBe(false);
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('boot_error');
+          expect(getDetectedDriveIds(booted)).not.toContain(osHdd.instanceId);
+        },
+        repair: (rig) => {
+          const osHdd = rig.drives.find((d) => d.hasOs)!;
+          return rigReducer(rig, {
+            type: 'TOGGLE_SATA_DATA',
+            instanceId: osHdd.instanceId,
+            connected: true,
+          });
+        },
+      },
       monitor_on_mobo_with_dgpu: {
         checkSymptom: (rig) => {
           const on = rigReducer(rig, { type: 'POWER_ON' });
@@ -692,6 +773,42 @@ describe('Simulation Engine (M2)', () => {
             type: 'SET_MONITOR_CABLE',
             target: 'gpu',
             port: rig.monitor.inputSource,
+          }),
+      },
+      igpu_no_dgpu_cable_unplugged: {
+        checkSymptom: (rig) => {
+          expect(rig.gpuId).toBeNull();
+          expect(getCpuById(rig.cpuId)?.integratedGraphics).toBeTruthy();
+          expect(rig.cables.monitorCable.target).toBe('none');
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.postResult.ok).toBe(true);
+          expect(on.screenPhase).toBe('no_signal');
+        },
+        repair: (rig) => {
+          const mb = getMotherboardById(rig.motherboardId)!;
+          const port = mb.onboardVideoOutputs.includes(rig.monitor.inputSource)
+            ? rig.monitor.inputSource
+            : mb.onboardVideoOutputs[0]!;
+          return dispatchAll(rig, [
+            { type: 'SET_MONITOR_CABLE', target: 'mobo', port },
+            { type: 'SET_MONITOR_INPUT', inputSource: port },
+          ]);
+        },
+      },
+      igpu_no_dgpu_wrong_input: {
+        checkSymptom: (rig) => {
+          expect(rig.gpuId).toBeNull();
+          expect(getCpuById(rig.cpuId)?.integratedGraphics).toBeTruthy();
+          expect(rig.cables.monitorCable.target).toBe('mobo');
+          expect(rig.monitor.inputSource).not.toBe(rig.cables.monitorCable.port);
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.postResult.ok).toBe(true);
+          expect(on.screenPhase).toBe('no_signal');
+        },
+        repair: (rig) =>
+          rigReducer(rig, {
+            type: 'SET_MONITOR_INPUT',
+            inputSource: rig.cables.monitorCable.port!,
           }),
       },
       psu_switch_off: {
@@ -878,31 +995,154 @@ describe('Simulation Engine (M2)', () => {
         },
         repair: (rig) => rigReducer(rig, { type: 'TOGGLE_CPU_FAN', connected: true }),
       },
-      usb_keyboard_disconnected: {
+      cpu_unseated: {
+        checkSymptom: (rig) => {
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.postResult.ledStatus.cpu).toBe(true);
+          expect(on.postResult.errorCode).toBe('cpu_unseated');
+          expect(getPostCardSnapshot(on).code).toBe('00');
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+            { type: 'TOGGLE_CPU_SEATED', seated: true },
+            { type: 'TOGGLE_COOLER_MOUNTED', mounted: true },
+          ]),
+      },
+      cooler_unmounted: {
         checkSymptom: (rig) => {
           const on = rigReducer(rig, { type: 'POWER_ON' });
           expect(on.screenPhase).toBe('post_error');
-          expect(on.postResult.errorCode).toBe('missing_usb_keyboard');
-          expect(on.postResult.errorMessageRu).toContain(
-            'Keyboard Error or No Keyboard Present',
-          );
-          expect(getPostCardSnapshot(on).code).toBe('98');
+          expect(on.postResult.errorCode).toBe('cooler_unmounted');
+          expect(on.postResult.cpuTempC).toBe(99);
+          expect(getPostCardSnapshot(on).code).toBe('F2');
+        },
+        repair: (rig) =>
+          rigReducer(rig, { type: 'TOGGLE_COOLER_MOUNTED', mounted: true }),
+      },
+      missing_thermal_paste: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          expect(booted.postResult.cpuTempC).toBe(94);
+          expect(booted.postResult.osIssues.map((i) => i.code)).toContain('cpu_overheat');
+          expect(isFaultResolved(booted)).toBe(false);
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+            { type: 'TOGGLE_THERMAL_PASTE', applied: true },
+            { type: 'TOGGLE_COOLER_MOUNTED', mounted: true },
+          ]),
+      },
+      underpowered_cooler_overheat: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          expect(booted.postResult.cpuTempC).toBe(91);
+          expect(booted.postResult.osIssues.map((i) => i.code)).toContain('cpu_overheat');
+          expect(isFaultResolved(booted)).toBe(false);
+        },
+        repair: (rig) => {
+          const mb = getMotherboardById(rig.motherboardId)!;
+          const cpu = getCpuById(rig.cpuId)!;
+          const strongCooler = COOLERS.find(
+            (c) =>
+              checkCoolerCompatibility(c, mb, cpu).compatible &&
+              c.maxTdpWatts >= cpu.tdpWatts,
+          )!;
+          return rigReducer(rig, {
+            type: 'INSTALL_COOLER',
+            coolerId: strongCooler.id,
+          });
+        },
+      },
+      cmos_battery_missing: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          expect(booted.postResult.rtcReset).toBe(true);
+          expect(booted.postResult.osIssues.map((i) => i.code)).toContain('rtc_time_error');
+          expect(getBiosMainData(booted).systemDateTimeRu).toContain('01.01.2000');
+          expect(isFaultResolved(booted)).toBe(false);
+        },
+        repair: (rig) =>
+          rigReducer(rig, { type: 'TOGGLE_CMOS_BATTERY', installed: true }),
+      },
+      ethernet_disconnected: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          expect(booted.postResult.osIssues.map((i) => i.code)).toContain('no_internet');
+          expect(isFaultResolved(booted)).toBe(false);
+        },
+        repair: (rig) =>
+          rigReducer(rig, { type: 'TOGGLE_ETHERNET', connected: true }),
+      },
+      usb_keyboard_disconnected: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          expect(booted.postResult.osIssues.map((i) => i.code)).toContain('no_keyboard');
+          expect(isFaultResolved(booted)).toBe(false);
         },
         repair: (rig) =>
           rigReducer(rig, { type: 'TOGGLE_USB_KEYBOARD', connected: true }),
       },
       usb_mouse_disconnected: {
         checkSymptom: (rig) => {
-          const on = rigReducer(rig, { type: 'POWER_ON' });
-          expect(on.screenPhase).toBe('post_error');
-          expect(on.postResult.errorCode).toBe('missing_usb_mouse');
-          expect(on.postResult.errorMessageRu).toContain(
-            'Mouse Error: USB Pointer Device Not Detected',
-          );
-          expect(getPostCardSnapshot(on).code).toBe('99');
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          expect(booted.postResult.osIssues.map((i) => i.code)).toContain('no_mouse');
+          expect(isFaultResolved(booted)).toBe(false);
         },
         repair: (rig) =>
           rigReducer(rig, { type: 'TOGGLE_USB_MOUSE', connected: true }),
+      },
+      usb_keyboard_and_mouse_disconnected: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          const codes = booted.postResult.osIssues.map((i) => i.code);
+          expect(codes).toContain('no_keyboard');
+          expect(codes).toContain('no_mouse');
+          expect(isFaultResolved(booted)).toBe(false);
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_USB_KEYBOARD', connected: true },
+            { type: 'TOGGLE_USB_MOUSE', connected: true },
+          ]),
+      },
+      ethernet_and_usb_mouse_disconnected: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          const codes = booted.postResult.osIssues.map((i) => i.code);
+          expect(codes).toContain('no_internet');
+          expect(codes).toContain('no_mouse');
+          expect(isFaultResolved(booted)).toBe(false);
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_ETHERNET', connected: true },
+            { type: 'TOGGLE_USB_MOUSE', connected: true },
+          ]),
+      },
+      ethernet_and_cmos_missing: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('os_desktop');
+          const codes = booted.postResult.osIssues.map((i) => i.code);
+          expect(codes).toContain('no_internet');
+          expect(codes).toContain('rtc_time_error');
+          expect(isFaultResolved(booted)).toBe(false);
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_ETHERNET', connected: true },
+            { type: 'TOGGLE_CMOS_BATTERY', installed: true },
+          ]),
       },
       wrong_boot_order: {
         checkSymptom: (rig) => {
@@ -1017,8 +1257,8 @@ describe('Simulation Engine (M2)', () => {
       },
     };
 
-    it('covers all 24 FaultId scenarios across randomized builds: symptom, Russian hint with theory, repair, and verified OS recovery', () => {
-      expect(ALL_FAULT_IDS).toHaveLength(24);
+    it('covers all 37 FaultId scenarios across randomized builds: symptom, Russian hint with theory, repair, and verified OS recovery', () => {
+      expect(ALL_FAULT_IDS).toHaveLength(37);
 
       let seed = 424242;
       const rng = () => {
@@ -1164,33 +1404,42 @@ describe('Simulation Engine (M2)', () => {
       ]);
       expect(getPostCardSnapshot(noFan).code).toBe('F2');
 
+      const unmounted = dispatchAll(workingOff, [
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+        { type: 'POWER_ON' },
+      ]);
+      expect(getPostCardSnapshot(unmounted).code).toBe('F2');
+      expect(
+        getShortPostBeepLabelRu(
+          unmounted.postResult.errorCode,
+          unmounted.postResult.ok,
+          unmounted.postResult.beepCodeRu,
+        ),
+      ).toBe('2 коротких');
+
+      const unseatedCpu = dispatchAll(workingOff, [
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: false },
+        { type: 'TOGGLE_CPU_SEATED', seated: false },
+        { type: 'TOGGLE_COOLER_MOUNTED', mounted: true },
+        { type: 'POWER_ON' },
+      ]);
+      expect(getPostCardSnapshot(unseatedCpu).code).toBe('00');
+
       const noKbd = dispatchAll(workingOff, [
         { type: 'TOGGLE_USB_KEYBOARD', connected: false },
         { type: 'POWER_ON' },
       ]);
-      expect(getPostCardSnapshot(noKbd).code).toBe('98');
-      expect(
-        getShortPostBeepLabelRu(
-          noKbd.postResult.errorCode,
-          noKbd.postResult.ok,
-          noKbd.postResult.beepCodeRu,
-        ),
-      ).toBe('2 коротких');
+      expect(getPostCardSnapshot(noKbd).code).toBe('A2');
+      expect(noKbd.postResult.osIssues.map((i) => i.code)).toContain('no_keyboard');
 
       const noMouse = dispatchAll(workingOff, [
         { type: 'TOGGLE_USB_MOUSE', connected: false },
         { type: 'POWER_ON' },
       ]);
-      expect(getPostCardSnapshot(noMouse).code).toBe('99');
-      expect(
-        getShortPostBeepLabelRu(
-          noMouse.postResult.errorCode,
-          noMouse.postResult.ok,
-          noMouse.postResult.beepCodeRu,
-        ),
-      ).toBe('2 коротких');
+      expect(getPostCardSnapshot(noMouse).code).toBe('A2');
+      expect(noMouse.postResult.osIssues.map((i) => i.code)).toContain('no_mouse');
       expect(POST_CODE_REFERENCE.map((e) => e.code)).toEqual(
-        expect.arrayContaining(['98', '99']),
+        expect.arrayContaining(['00', '55', 'd6', 'F2', 'A2', 'A0']),
       );
 
       const postLogo = rigReducer(workingOff, { type: 'POWER_ON' });
@@ -1203,7 +1452,7 @@ describe('Simulation Engine (M2)', () => {
       expect(getPostCardSnapshot(desktop).code).toBe('A0');
     });
 
-    it('emits zero coaching directives in Training Mode automatic outputs across all 24 FaultIds while keeping getHint actionable', () => {
+    it('emits zero coaching directives in Training Mode automatic outputs across all 37 FaultIds while keeping getHint actionable', () => {
       const coachingPattern =
         /Проверьте|Убедитесь|Сделайте|каталоге|в зоне|перейдите|Boot Priority|Boot Menu/i;
 

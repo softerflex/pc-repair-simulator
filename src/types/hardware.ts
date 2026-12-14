@@ -136,10 +136,17 @@ export interface PsuSpec {
   sataPowerCount: number;
 }
 
+export type CoolerStyle =
+  | 'box_low_profile'
+  | 'tower_single'
+  | 'tower_dual'
+  | 'aio_liquid';
+
 export interface CoolerSpec {
   id: string;
   name: string;
   type: 'Air' | 'AIO';
+  coolerStyle: CoolerStyle;
   supportedSockets: SocketType[];
   maxTdpWatts: number;
   fanConnector: '4-pin PWM';

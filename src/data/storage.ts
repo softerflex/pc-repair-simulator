@@ -47,6 +47,13 @@ export const STORAGE_DRIVES: StorageSpec[] = [
     readMbps: 560,
   },
   {
+    id: 'ssd-sata-wdblue-1000',
+    name: 'WD Blue SA510 1TB 2.5" SATA SSD',
+    interface: 'SATA_25_SSD',
+    capacityGb: 1000,
+    readMbps: 560,
+  },
+  {
     id: 'ssd-sata-870evo-1000',
     name: 'Samsung 870 EVO 1TB 2.5" SATA SSD',
     interface: 'SATA_25_SSD',
@@ -54,19 +61,33 @@ export const STORAGE_DRIVES: StorageSpec[] = [
     readMbps: 560,
   },
 
-  // 3.5" SATA HDD
+  // 3.5" SATA HDD (7200 RPM)
   {
     id: 'hdd-sata-wdblue-1000',
-    name: 'WD Blue 1TB 3.5" SATA HDD',
+    name: 'WD Blue 1TB 7200 RPM 3.5" SATA HDD',
     interface: 'SATA_35_HDD',
     capacityGb: 1000,
     readMbps: 150,
   },
   {
+    id: 'hdd-sata-toshiba-p300-1000',
+    name: 'Toshiba P300 1TB 7200 RPM 3.5" SATA HDD',
+    interface: 'SATA_35_HDD',
+    capacityGb: 1000,
+    readMbps: 190,
+  },
+  {
     id: 'hdd-sata-barracuda-2000',
-    name: 'Seagate BarraCuda 2TB 3.5" SATA HDD',
+    name: 'Seagate BarraCuda 2TB 7200 RPM 3.5" SATA HDD',
     interface: 'SATA_35_HDD',
     capacityGb: 2000,
     readMbps: 220,
+  },
+  {
+    id: 'hdd-sata-wdblack-4000',
+    name: 'WD Black 4TB 7200 RPM 3.5" SATA HDD',
+    interface: 'SATA_35_HDD',
+    capacityGb: 4000,
+    readMbps: 240,
   },
 ];

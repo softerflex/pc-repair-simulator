@@ -325,7 +325,7 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
   expect(issues, `3D scene issues in ${zoneLabel}`).toEqual([]);
 }
 
-test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All 24 Fault Repairs', () => {
+test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All 37 Fault Repairs', () => {
   test('keeps mystery fault & 3D case overview spoiler-free, removes deprecated controls, verifies non-repeating random scenarios & Hint+Theory', async ({
     page,
   }) => {
@@ -343,7 +343,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await expect(page.getByTestId('restart-btn')).toHaveCount(0);
     await expect(page.locator('.overview-status-bar')).toHaveCount(0);
     await expect(page.locator('[data-testid^="closeup-strip-"]')).toHaveCount(0);
-    await expect(page.locator('[data-testid="fault-select"] option')).toHaveCount(25);
+    await expect(page.locator('[data-testid="fault-select"] option')).toHaveCount(38);
 
     // Explicit spoiler-free 3D overview verification on key hardware/cable/USB faults
     await selectFault(page, 'ram_unseated');
@@ -370,6 +370,18 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await selectFault(page, 'sata_both_disconnected');
     await assertOverviewSpoilerFree(page);
     await expect(page.getByTestId('case-node-storage')).toContainText('SATA');
+
+    for (const v4Fault of [
+      'ethernet_disconnected',
+      'cmos_battery_missing',
+      'missing_thermal_paste',
+      'cpu_unseated',
+      'cooler_unmounted',
+      'igpu_no_dgpu_cable_unplugged',
+    ] as const) {
+      await selectFault(page, v4Fault);
+      await assertOverviewSpoilerFree(page);
+    }
 
     // Click Random Fault -> mystery scenario must NOT be leaked in fault-select or 3D overview
     await page.getByTestId('random-fault-btn').click();
@@ -556,7 +568,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await expect(atxBanner).not.toContainText(
       /Проверьте|Убедитесь|Сделайте|ATX 24-pin|5VSB|разъёмы/i,
     );
-    await openHintAndVerifyTarget(page, /ATX 24-pin/i, /Питание \/ F_PANEL/i);
+    await openHintAndVerifyTarget(page, /ATX 24-pin/i, /Питание, F_PANEL и CMOS/i);
     await openCaseNode(page, 'case-node-power-panel', 'power_panel');
     await page.getByTestId('svg-atx-24pin-plug').click();
     await page.getByTestId('power-btn').click();
@@ -577,7 +589,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await expect(page.getByTestId('post-rail-v12')).toHaveClass(/on-green/);
     await expect(page.getByTestId('post-rail-rst')).toHaveClass(/on-red/);
     await expect(page.getByTestId('ez-led-cpu')).toHaveClass(/led-error/);
-    await openHintAndVerifyTarget(page, /CPU_PWR/i, /Питание \/ F_PANEL/i);
+    await openHintAndVerifyTarget(page, /CPU_PWR/i, /Питание, F_PANEL и CMOS/i);
     await openCaseNode(page, 'case-node-power-panel', 'power_panel');
     await page.getByTestId('power-btn').click();
     await page.getByTestId('svg-eps-cpu-plug').click();
@@ -673,7 +685,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await expect(fpanelBanner).not.toContainText(
       /Проверьте|Убедитесь|Сделайте|PWR_SW|5VSB|разъёмы/i,
     );
-    await openHintAndVerifyTarget(page, /PWR_SW/i, /Питание \/ F_PANEL/i);
+    await openHintAndVerifyTarget(page, /PWR_SW/i, /Питание, F_PANEL и CMOS/i);
     await openCaseNode(page, 'case-node-power-panel', 'power_panel');
     await page.getByTestId('svg-fpanel-pwr-plug').click();
     await page.getByTestId('power-btn').click();
@@ -823,7 +835,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     expect(errors).toEqual([]);
   });
 
-  test('diagnoses and repairs all 7 new fault scenarios (USB Keyboard/Mouse POST 98/99, compound power/SATA/GPU faults, and monitor off + wrong digital input)', async ({
+  test('diagnoses and repairs 7 peripheral, compound & digital-input faults (USB Keyboard/Mouse OS alerts, compound power/SATA/GPU, monitor off + wrong input)', async ({
     page,
   }) => {
     test.setTimeout(60_000);
@@ -831,38 +843,37 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
-    // 18. usb_keyboard_disconnected (AMI POST 98, live hot-plug recovery in psu_io)
+    // 18. usb_keyboard_disconnected (boots to OS Desktop with missing-keyboard alert, live hot-plug recovery in psu_io)
     await selectFault(page, 'usb_keyboard_disconnected');
     await page.getByTestId('power-btn').click();
-    const kbdPostErr = page.getByTestId('monitor-phase-post_error');
-    await expect(kbdPostErr).toBeVisible();
-    await expect(kbdPostErr).toContainText('Keyboard Error or No Keyboard Present');
-    await expect(kbdPostErr).not.toContainText(/Проверьте|Убедитесь/i);
-    await expect(page.getByTestId('post-card-code')).toHaveAttribute('data-final-code', '98');
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
+    await expect(page.getByTestId('os-error-no_keyboard')).toBeVisible();
+    await expect(page.getByTestId('os-error-no_keyboard')).not.toContainText(/Проверьте|Подключите/i);
+    await expect(page.getByTestId('repair-success-banner')).toHaveCount(0);
     await openHintAndVerifyTarget(page, /клавиатур/i, /БП, Rear I\/O/i);
     await openCaseNode(page, 'case-node-psu-io', 'psu_io');
     await expect(page.getByTestId('svg-usb-keyboard')).toHaveAttribute('data-connected', 'false');
     await page.getByTestId('svg-usb-keyboard').click();
     await expect(page.getByTestId('svg-usb-keyboard')).toHaveAttribute('data-connected', 'true');
-    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
-    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-no_keyboard')).toHaveCount(0);
     await verifyRecoveredOs(page);
 
-    // 19. usb_mouse_disconnected (AMI POST 99, live hot-plug recovery in psu_io)
+    // 19. usb_mouse_disconnected (boots to OS Desktop with missing-mouse alert, live hot-plug recovery in psu_io)
     await selectFault(page, 'usb_mouse_disconnected');
     await page.getByTestId('power-btn').click();
-    const mousePostErr = page.getByTestId('monitor-phase-post_error');
-    await expect(mousePostErr).toBeVisible();
-    await expect(mousePostErr).toContainText('Mouse Error: USB Pointer Device Not Detected');
-    await expect(mousePostErr).not.toContainText(/Проверьте|Убедитесь/i);
-    await expect(page.getByTestId('post-card-code')).toHaveAttribute('data-final-code', '99');
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
+    await expect(page.getByTestId('os-error-no_mouse')).toBeVisible();
+    await expect(page.getByTestId('os-error-no_mouse')).not.toContainText(/Проверьте|Подключите/i);
+    await expect(page.getByTestId('repair-success-banner')).toHaveCount(0);
     await openHintAndVerifyTarget(page, /мыш/i, /БП, Rear I\/O/i);
     await openCaseNode(page, 'case-node-psu-io', 'psu_io');
     await expect(page.getByTestId('svg-usb-mouse')).toHaveAttribute('data-connected', 'false');
     await page.getByTestId('svg-usb-mouse').click();
     await expect(page.getByTestId('svg-usb-mouse')).toHaveAttribute('data-connected', 'true');
-    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
-    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-no_mouse')).toHaveCount(0);
     await verifyRecoveredOs(page);
 
     // 20. sata_both_disconnected
@@ -926,6 +937,222 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await switchMonitorToOppositeDigitalInput(page);
     await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('diagnoses and repairs all 13 new v4 scenarios (Ethernet, CMOS CR2032, CPU seating/thermal paste/cooler mount/TDP, iGPU no-dGPU, and 3.5" HDD SATA)', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const errors = trackRuntimeErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+
+    // 25. ethernet_disconnected (OS Desktop "Нет подключения к интернету" -> hot-plug RJ-45 in psu_io)
+    await selectFault(page, 'ethernet_disconnected');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
+    await expect(page.getByTestId('os-error-no_internet')).toBeVisible();
+    await expect(page.getByTestId('os-taskbar-net')).toContainText('Нет сети');
+    await expect(page.getByTestId('repair-success-banner')).toHaveCount(0);
+    await openHintAndVerifyTarget(page, /Ethernet|RJ-45/i, /БП, Rear I\/O/i);
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await assert3DSceneClean(page, 'psu_io (ethernet_disconnected)');
+    await expect(page.getByTestId('svg-ethernet')).toHaveAttribute('data-connected', 'false');
+    await page.getByTestId('svg-ethernet').click();
+    await expect(page.getByTestId('svg-ethernet')).toHaveAttribute('data-connected', 'true');
+    await expect(page.getByTestId('os-error-no_internet')).toHaveCount(0);
+    await verifyRecoveredOs(page);
+
+    // 26. usb_keyboard_and_mouse_disconnected
+    await selectFault(page, 'usb_keyboard_and_mouse_disconnected');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-no_keyboard')).toBeVisible();
+    await expect(page.getByTestId('os-error-no_mouse')).toBeVisible();
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await page.getByTestId('svg-usb-keyboard').click();
+    await page.getByTestId('svg-usb-mouse').click();
+    await verifyRecoveredOs(page);
+
+    // 27. ethernet_and_usb_mouse_disconnected
+    await selectFault(page, 'ethernet_and_usb_mouse_disconnected');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-no_internet')).toBeVisible();
+    await expect(page.getByTestId('os-error-no_mouse')).toBeVisible();
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await page.getByTestId('svg-ethernet').click();
+    await page.getByTestId('svg-usb-mouse').click();
+    await verifyRecoveredOs(page);
+
+    // 28. cmos_battery_missing (BIOS 01.01.2000 [Сброс CMOS] + OS RTC time error -> install CR2032 in power_panel)
+    await selectFault(page, 'cmos_battery_missing');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-bios-btn').click();
+    await expect(page.getByTestId('bios-system-datetime')).toContainText('01.01.2000');
+    await page.getByTestId('bios-tab-exit').click();
+    await page.getByTestId('bios-discard-exit-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-rtc_time_error')).toBeVisible();
+    await expect(page.getByTestId('os-error-rtc_time_error')).not.toContainText(/CR2032|Вставьте/i);
+    await expect(page.getByTestId('os-taskbar-clock')).toContainText('01.01.2000');
+    await openHintAndVerifyTarget(page, /CR2032/i, /Питание, F_PANEL и CMOS/i);
+    await openCaseNode(page, 'case-node-power-panel', 'power_panel');
+    await assert3DSceneClean(page, 'power_panel (cmos_battery_missing)');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('svg-cmos-battery')).toHaveAttribute('data-installed', 'false');
+    await page.getByTestId('svg-cmos-battery').click();
+    await expect(page.getByTestId('svg-cmos-battery')).toHaveAttribute('data-installed', 'true');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 29. ethernet_and_cmos_missing
+    await selectFault(page, 'ethernet_and_cmos_missing');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-no_internet')).toBeVisible();
+    await expect(page.getByTestId('os-error-rtc_time_error')).toBeVisible();
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await page.getByTestId('svg-ethernet').click();
+    await page.getByTestId('power-btn').click();
+    await openCaseNode(page, 'case-node-power-panel', 'power_panel');
+    await page.getByTestId('svg-cmos-battery').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 30. cpu_unseated (POST '00', CPU LED -> lift cooler, seat CPU, remount cooler)
+    await selectFault(page, 'cpu_unseated');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute('data-final-code', '00');
+    await expect(page.getByTestId('ez-led-cpu')).toHaveClass(/led-error/);
+    await openCaseNode(page, 'case-node-cpu-ram', 'cpu_ram');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('svg-cooler-mount').click();
+    await expect(page.getByTestId('svg-cpu-seat')).toHaveAttribute('data-seated', 'false');
+    await page.getByTestId('svg-cpu-seat').click();
+    await expect(page.getByTestId('svg-cpu-seat')).toHaveAttribute('data-seated', 'true');
+    await page.getByTestId('svg-cooler-mount').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 31. cooler_unmounted (POST error 'CPU Over Temperature Error!', BIOS 99°C -> mount cooler)
+    await selectFault(page, 'cooler_unmounted');
+    await page.getByTestId('power-btn').click();
+    const overTempErr = page.getByTestId('monitor-phase-post_error');
+    await expect(overTempErr).toBeVisible();
+    await expect(overTempErr).toContainText('CPU Over Temperature Error');
+    await page.getByTestId('post-f1-bios-btn').click();
+    await expect(page.getByTestId('bios-cpu-temp')).toContainText('99 °C');
+    await openCaseNode(page, 'case-node-cpu-ram', 'cpu_ram');
+    await assert3DSceneClean(page, 'cpu_ram (cooler_unmounted)');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('svg-cooler-mount')).toHaveAttribute('data-mounted', 'false');
+    await page.getByTestId('svg-cooler-mount').click();
+    await expect(page.getByTestId('svg-cooler-mount')).toHaveAttribute('data-mounted', 'true');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 32. missing_thermal_paste (OS 94°C overheat, zero spoiler -> unmount cooler, apply 3D paste, remount cooler)
+    await selectFault(page, 'missing_thermal_paste');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-cpu_overheat')).toBeVisible();
+    await expect(page.getByTestId('os-error-cpu_overheat')).toContainText('94 °C');
+    await expect(page.getByTestId('os-error-cpu_overheat')).not.toContainText(/термопаст/i);
+    await openCaseNode(page, 'case-node-cpu-ram', 'cpu_ram');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('svg-cooler-mount').click();
+    await assert3DSceneClean(page, 'cpu_ram (lifted cooler + dry IHS)');
+    await expect(page.getByTestId('svg-thermal-paste')).toHaveAttribute('data-applied', 'false');
+    await page.getByTestId('svg-thermal-paste').click();
+    await expect(page.getByTestId('svg-thermal-paste')).toHaveAttribute('data-applied', 'true');
+    await page.getByTestId('svg-cooler-mount').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 33. underpowered_cooler_overheat (OS 91°C overheat -> replace cooler with 260W dual-tower / AIO in Workbench)
+    await selectFault(page, 'underpowered_cooler_overheat');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('os-error-cpu_overheat')).toBeVisible();
+    await expect(page.getByTestId('os-error-cpu_overheat')).toContainText('91 °C');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('catalog-category-cooler').click();
+    await expect(page.getByTestId('catalog-item-cooler-deepcool-ls520')).toContainText('СЖО 240мм');
+    // Pick compatible high-TDP dual-tower/AIO cooler (AK620 supports all 9 sockets at 260W)
+    for (const coolerId of [
+      'cooler-deepcool-ak620',
+      'cooler-deepcool-ls520',
+      'cooler-noctua-nhd15',
+      'cooler-arctic-lf3-240',
+    ]) {
+      const btn = page.getByTestId(`catalog-item-${coolerId}`);
+      if (await btn.isVisible()) {
+        await btn.click();
+        const errCount = await page.getByTestId('compatibility-error-banner').count();
+        if (errCount === 0) break;
+      }
+    }
+    await page.getByTestId('workbench-close-btn').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 34. igpu_no_dgpu_cable_unplugged (iGPU CPU, no dGPU -> connect loose video cable on desk to mobo Rear I/O)
+    await selectFault(page, 'igpu_no_dgpu_cable_unplugged');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-no_signal')).toBeVisible();
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute('data-final-code', 'A2');
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await clickLooseVideoCableOnDesk(page);
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 35. igpu_no_dgpu_wrong_input (iGPU CPU, no dGPU -> switch monitor input HDMI <-> DisplayPort)
+    await selectFault(page, 'igpu_no_dgpu_wrong_input');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-no_signal')).toBeVisible();
+    await rotateMonitorByDrag(page, 'rear', 'right');
+    await switchMonitorToOppositeDigitalInput(page);
+    await rotateMonitorByDrag(page, 'front', 'left');
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 36. hdd_no_power (3.5" SATA HDD missing 15-pin SATA Power in multi-drive build)
+    await selectFault(page, 'hdd_no_power');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-boot_error')).toBeVisible();
+    await openCaseNode(page, 'case-node-storage', 'storage');
+    await assert3DSceneClean(page, 'storage (hdd_no_power)');
+    await page.getByTestId('power-btn').click();
+    await page.locator('[data-testid^="svg-sata-power-"][data-connected="false"]').first().click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 37. hdd_no_data (3.5" SATA HDD missing 7-pin SATA Data in multi-drive build)
+    await selectFault(page, 'hdd_no_data');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-boot_error')).toBeVisible();
+    await openCaseNode(page, 'case-node-storage', 'storage');
+    await page.getByTestId('power-btn').click();
+    await page.locator('[data-testid^="svg-sata-data-"][data-connected="false"]').first().click();
+    await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 

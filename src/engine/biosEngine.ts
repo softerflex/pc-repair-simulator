@@ -5,10 +5,10 @@ import {
   getRamById,
   getStorageById,
 } from '../data';
-import type { MemoryType } from '../types/hardware';
+import type { CoolerStyle, MemoryType } from '../types/hardware';
 import type { BiosState, BiosTab, InstalledStorageDrive, RigState } from '../types/rig';
 import { getEffectiveRamSpeedMt } from './compatibility';
-import { getDetectedDriveIds } from './postEngine';
+import { computeCpuTemperatureC, getDetectedDriveIds } from './postEngine';
 
 export interface BiosRamSlotInfo {
   slotIndex: number;
@@ -24,6 +24,7 @@ export interface BiosRamSlotInfo {
 export interface BiosStoragePortInfo {
   slotLabel: string;
   interfaceType: 'M2' | 'SATA';
+  storageInterfaceLabel: 'M.2 NVMe' | '2.5" SATA SSD' | '3.5" SATA HDD' | null;
   driveInstanceId: string | null;
   driveName: string | null;
   capacityGb: number | null;
@@ -37,6 +38,8 @@ export interface BiosStoragePortInfo {
 export interface BiosMainData {
   biosVendorLabel: string;
   biosVersion: string;
+  systemDateTimeRu: string;
+  rtcReset: boolean;
   motherboardName: string;
   chipset: string;
   cpuName: string;
@@ -54,6 +57,8 @@ export interface BiosHwMonitorData {
   cpuOverheating: boolean;
   cpuTempWarning: boolean;
   moboTempC: number;
+  coolerStyle: CoolerStyle | null;
+  coolerName: string | null;
   cpuFanConnected: boolean;
   cpuFanRpm: number;
   cpuFanStatusRu: string;
@@ -162,6 +167,7 @@ export function getBiosMainData(state: RigState): BiosMainData {
         storagePorts.push({
           slotLabel,
           interfaceType: 'M2',
+          storageInterfaceLabel: null,
           driveInstanceId: null,
           driveName: null,
           capacityGb: null,
@@ -179,6 +185,7 @@ export function getBiosMainData(state: RigState): BiosMainData {
       storagePorts.push({
         slotLabel,
         interfaceType: 'M2',
+        storageInterfaceLabel: spec ? 'M.2 NVMe' : null,
         driveInstanceId: drive.instanceId,
         driveName: spec?.name ?? null,
         capacityGb: spec?.capacityGb ?? null,
@@ -186,7 +193,7 @@ export function getBiosMainData(state: RigState): BiosMainData {
         sataDataConnected: true,
         sataPowerConnected: true,
         statusTextRu: spec
-          ? `${spec.name} (${spec.capacityGb} ГБ)`
+          ? `${spec.name} (${spec.capacityGb} ГБ · M.2 NVMe)`
           : '[Не обнаружен]',
         diagnosticNoteRu: null,
       });
@@ -222,6 +229,7 @@ export function getBiosMainData(state: RigState): BiosMainData {
         storagePorts.push({
           slotLabel,
           interfaceType: 'SATA',
+          storageInterfaceLabel: null,
           driveInstanceId: null,
           driveName: null,
           capacityGb: null,
@@ -236,12 +244,19 @@ export function getBiosMainData(state: RigState): BiosMainData {
 
       const spec = getStorageById(drive.storageId);
       const detected = drive.sataDataConnected && drive.sataPowerConnected;
+      const ifaceLabel =
+        spec?.interface === 'SATA_35_HDD'
+          ? '3.5" SATA HDD'
+          : spec?.interface === 'SATA_25_SSD'
+            ? '2.5" SATA SSD'
+            : null;
 
       // Authentic UEFI BIOS cannot inspect physical SATA power/data cables individually:
       // an unpowered or unlinked drive simply appears as [Не обнаружен].
       storagePorts.push({
         slotLabel,
         interfaceType: 'SATA',
+        storageInterfaceLabel: detected ? ifaceLabel : null,
         driveInstanceId: drive.instanceId,
         driveName: spec?.name ?? null,
         capacityGb: spec?.capacityGb ?? null,
@@ -250,16 +265,22 @@ export function getBiosMainData(state: RigState): BiosMainData {
         sataPowerConnected: drive.sataPowerConnected,
         statusTextRu:
           detected && spec
-            ? `${spec.name} (${spec.capacityGb} ГБ)`
+            ? `${spec.name} (${spec.capacityGb} ГБ${ifaceLabel ? ` · ${ifaceLabel}` : ''})`
             : '[Не обнаружен]',
         diagnosticNoteRu: null,
       });
     }
   }
 
+  const rtcReset = Boolean(motherboard) && !state.cmosBatteryInstalled;
+
   return {
     biosVendorLabel: motherboard?.biosVendorLabel ?? 'UEFI BIOS Setup Utility',
     biosVersion: 'v2.40 UEFI',
+    systemDateTimeRu: rtcReset
+      ? '01.01.2000 00:00:00 [Сброс CMOS]'
+      : '14.12.2026 12:00:00',
+    rtcReset,
     motherboardName: motherboard?.name ?? 'Не установлена',
     chipset: motherboard?.chipset ?? '—',
     cpuName: cpu?.name ?? 'Не установлен',
@@ -277,35 +298,27 @@ export function getBiosHwMonitorData(state: RigState): BiosHwMonitorData {
   const cpu = getCpuById(state.cpuId) ?? null;
   const cooler = getCoolerById(state.coolerId) ?? null;
 
-  let cpuTempC = 38;
-  let cpuOverheating = false;
-  let cpuTempWarning = false;
-
+  const cpuTempC = computeCpuTemperatureC(state);
+  const cpuOverheating = cpuTempC >= 90;
+  const cpuTempWarning = !cpuOverheating && cpuTempC >= 60;
   const cpuFanConnected = state.cables.cpuFanConnected;
-
-  if (!cooler) {
-    cpuTempC = 95;
-    cpuOverheating = true;
-  } else if (cpu && cpu.tdpWatts > cooler.maxTdpWatts) {
-    cpuTempC = 85;
-    cpuOverheating = true;
-  } else if (!cpuFanConnected) {
-    cpuTempC = 64;
-    cpuTempWarning = true;
-  } else if (cpu) {
-    cpuTempC = 40;
-  }
-
-  const cpuFanRpm = cpuFanConnected ? 1250 : 0;
+  const cpuFanRpm =
+    cooler && cpuFanConnected
+      ? cooler.coolerStyle === 'aio_liquid'
+        ? 1650
+        : 1250
+      : 0;
 
   return {
     cpuTempC,
     cpuOverheating,
     cpuTempWarning,
     moboTempC: 32,
+    coolerStyle: cooler?.coolerStyle ?? null,
+    coolerName: cooler?.name ?? null,
     cpuFanConnected,
     cpuFanRpm,
-    cpuFanStatusRu: cpuFanConnected ? '1250 RPM' : '0 RPM [ERROR]',
+    cpuFanStatusRu: cooler && cpuFanConnected ? `${cpuFanRpm} RPM` : '0 RPM [ERROR]',
     voltages: {
       v12: '12.096 V',
       v5: '5.040 V',

@@ -7,6 +7,7 @@ import {
   getStorageById,
 } from '../data';
 import type {
+  OsDiagnosticIssue,
   PostCardSnapshot,
   PostLedStatus,
   PostResult,
@@ -43,6 +44,82 @@ export function getDetectedDriveIds(state: RigState): string[] {
     }
   }
   return detected;
+}
+
+export function computeCpuTemperatureC(state: RigState): number {
+  const cpu = getCpuById(state.cpuId) ?? null;
+  if (!cpu) {
+    return 25;
+  }
+  const cooler = getCoolerById(state.coolerId) ?? null;
+  if (!cooler || !state.coolerMounted) {
+    return 99;
+  }
+  if (!state.thermalPasteApplied) {
+    return 94;
+  }
+  if (cpu.tdpWatts > cooler.maxTdpWatts) {
+    return 91;
+  }
+  if (!state.cables.cpuFanConnected) {
+    return 64;
+  }
+  return 38;
+}
+
+export function computeOsDiagnosticIssues(
+  state: RigState,
+  cpuTempOverride?: number,
+): OsDiagnosticIssue[] {
+  const issues: OsDiagnosticIssue[] = [];
+  const cpuTempC = cpuTempOverride ?? computeCpuTemperatureC(state);
+
+  if (!state.cables.ethernetConnected) {
+    issues.push({
+      code: 'no_internet',
+      severity: 'error',
+      titleRu: 'Нет подключения к интернету',
+      detailRu: 'Сетевой кабель Ethernet не подключён',
+    });
+  }
+
+  if (!state.cables.usbKeyboardConnected) {
+    issues.push({
+      code: 'no_keyboard',
+      severity: 'error',
+      titleRu: 'Клавиатура не обнаружена',
+      detailRu: 'Устройство ввода USB HID отсутствует',
+    });
+  }
+
+  if (!state.cables.usbMouseConnected) {
+    issues.push({
+      code: 'no_mouse',
+      severity: 'error',
+      titleRu: 'Мышь не обнаружена',
+      detailRu: 'USB-манипулятор отсутствует',
+    });
+  }
+
+  if (!state.cmosBatteryInstalled) {
+    issues.push({
+      code: 'rtc_time_error',
+      severity: 'error',
+      titleRu: 'Ошибка системного времени',
+      detailRu: '01.01.2000 · 00:00 (сброс часов реального времени RTC)',
+    });
+  }
+
+  if (cpuTempC >= 90) {
+    issues.push({
+      code: 'cpu_overheat',
+      severity: 'error',
+      titleRu: 'Перегрев процессора',
+      detailRu: `${cpuTempC} °C · Включён термический троттлинг`,
+    });
+  }
+
+  return issues;
 }
 
 export function evaluateVideoSignal(
@@ -150,6 +227,8 @@ export function evaluatePost(state: RigState): PostResult {
     state.ramSticks,
   );
   const detectedDriveIds = getDetectedDriveIds(state);
+  const rtcReset = Boolean(motherboard) && !state.cmosBatteryInstalled;
+  const cpuTempC = computeCpuTemperatureC(state);
 
   const hasStandbyPower = Boolean(
     psu &&
@@ -174,6 +253,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -192,6 +274,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -211,6 +296,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -230,6 +318,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -248,6 +339,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset: false,
+      osIssues: [],
     };
   }
 
@@ -267,6 +361,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -288,6 +385,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -319,10 +419,13 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
-  // CPU presence and EPS power checks
+  // CPU presence, seating, and EPS power checks
   if (!cpu) {
     return {
       ok: false,
@@ -339,6 +442,31 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds,
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
+    };
+  }
+
+  if (!state.cpuSeated) {
+    return {
+      ok: false,
+      fansSpinning: true,
+      hasStandbyPower: true,
+      ledStatus: { cpu: true, dram: false, vga: false, boot: false },
+      beepCodeRu: null,
+      errorCode: 'cpu_unseated',
+      errorMessageRu:
+        'Процессор не зафиксирован в сокете — горит диагностический индикатор CPU',
+      videoSignal: {
+        hasSignal: false,
+        reasonRu: 'Нет сигнала (Ошибка CPU: процессор не зафиксирован в сокете)',
+      },
+      detectedDriveIds,
+      effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -358,6 +486,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds,
       effectiveRamSpeedMt,
+      cpuTempC: 25,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -378,6 +509,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds,
       effectiveRamSpeedMt,
+      cpuTempC,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -397,6 +531,9 @@ export function evaluatePost(state: RigState): PostResult {
       },
       detectedDriveIds,
       effectiveRamSpeedMt,
+      cpuTempC,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -419,6 +556,9 @@ export function evaluatePost(state: RigState): PostResult {
         },
         detectedDriveIds,
         effectiveRamSpeedMt,
+        cpuTempC,
+        rtcReset,
+        osIssues: [],
       };
     }
 
@@ -437,6 +577,9 @@ export function evaluatePost(state: RigState): PostResult {
         videoSignal,
         detectedDriveIds,
         effectiveRamSpeedMt,
+        cpuTempC,
+        rtcReset,
+        osIssues: [],
       };
     }
   } else {
@@ -455,6 +598,9 @@ export function evaluatePost(state: RigState): PostResult {
         },
         detectedDriveIds,
         effectiveRamSpeedMt,
+        cpuTempC,
+        rtcReset,
+        osIssues: [],
       };
     }
 
@@ -473,6 +619,9 @@ export function evaluatePost(state: RigState): PostResult {
         },
         detectedDriveIds,
         effectiveRamSpeedMt,
+        cpuTempC,
+        rtcReset,
+        osIssues: [],
       };
     }
   }
@@ -494,6 +643,27 @@ export function evaluatePost(state: RigState): PostResult {
       videoSignal,
       detectedDriveIds,
       effectiveRamSpeedMt,
+      cpuTempC: 99,
+      rtcReset,
+      osIssues: [],
+    };
+  }
+
+  if (!state.coolerMounted) {
+    return {
+      ok: false,
+      fansSpinning: true,
+      hasStandbyPower: true,
+      ledStatus: { cpu: true, dram: false, vga: false, boot: false },
+      beepCodeRu: '2 коротких сигнала (ошибка охлаждения CPU)',
+      errorCode: 'cooler_unmounted',
+      errorMessageRu: 'CPU Over Temperature Error! Press F1 to Run SETUP.',
+      videoSignal,
+      detectedDriveIds,
+      effectiveRamSpeedMt,
+      cpuTempC: 99,
+      rtcReset,
+      osIssues: [],
     };
   }
 
@@ -510,39 +680,14 @@ export function evaluatePost(state: RigState): PostResult {
       videoSignal,
       detectedDriveIds,
       effectiveRamSpeedMt,
+      cpuTempC: 64,
+      rtcReset,
+      osIssues: [],
     };
   }
 
-  // USB console input device checks (AMI UEFI DXE codes 98 / 99)
-  if (!state.cables.usbKeyboardConnected) {
-    return {
-      ok: false,
-      fansSpinning: true,
-      hasStandbyPower: true,
-      ledStatus: { ...EMPTY_LEDS },
-      beepCodeRu: '2 коротких сигнала (ошибка USB-клавиатуры)',
-      errorCode: 'missing_usb_keyboard',
-      errorMessageRu: 'Keyboard Error or No Keyboard Present. System Halted.',
-      videoSignal,
-      detectedDriveIds,
-      effectiveRamSpeedMt,
-    };
-  }
-
-  if (!state.cables.usbMouseConnected) {
-    return {
-      ok: false,
-      fansSpinning: true,
-      hasStandbyPower: true,
-      ledStatus: { ...EMPTY_LEDS },
-      beepCodeRu: '2 коротких сигнала (ошибка USB-мыши)',
-      errorCode: 'missing_usb_mouse',
-      errorMessageRu: 'Mouse Error: USB Pointer Device Not Detected. System Halted.',
-      videoSignal,
-      detectedDriveIds,
-      effectiveRamSpeedMt,
-    };
-  }
+  // POST passed! Ethernet, USB HID, CMOS RTC, thermal paste, and weak-cooler issues surface cleanly in BIOS / OS Desktop.
+  const osIssues = computeOsDiagnosticIssues(state, cpuTempC);
 
   return {
     ok: true,
@@ -555,16 +700,18 @@ export function evaluatePost(state: RigState): PostResult {
     videoSignal,
     detectedDriveIds,
     effectiveRamSpeedMt,
+    cpuTempC,
+    rtcReset,
+    osIssues,
   };
 }
 
 export function isRenderablePostErrorCode(errorCode: string | null): boolean {
   return (
     errorCode === 'no_cooler' ||
+    errorCode === 'cooler_unmounted' ||
     errorCode === 'cpu_fan_disconnected' ||
-    errorCode === 'missing_gpu_power' ||
-    errorCode === 'missing_usb_keyboard' ||
-    errorCode === 'missing_usb_mouse'
+    errorCode === 'missing_gpu_power'
   );
 }
 
@@ -608,7 +755,7 @@ export const POST_CODE_REFERENCE: readonly PostCodeReferenceEntry[] = [
     code: '00',
     stageRu: 'Инициализация CPU не началась',
     meaningRu:
-      'Основные напряжения (+12V/+5V/+3.3V) поданы, но процессор не стартует (часто активен RST). Проверьте установку процессора и питание CPU_PWR (4+4 pin EPS).',
+      'Основные напряжения (+12V/+5V/+3.3V) поданы, но процессор не стартует (часто активен RST). Проверьте установку и фиксацию процессора в сокете и питание CPU_PWR (4+4 pin EPS).',
   },
   {
     code: '55',
@@ -624,21 +771,9 @@ export const POST_CODE_REFERENCE: readonly PostCodeReferenceEntry[] = [
   },
   {
     code: 'F2',
-    stageRu: 'Остановка POST (Охлаждение)',
+    stageRu: 'Остановка POST (Охлаждение CPU)',
     meaningRu:
-      'POST остановлен из-за критического предупреждения: отсутствует кулер процессора или не подключён вентилятор CPU_FAN (0 RPM).',
-  },
-  {
-    code: '98',
-    stageRu: 'Консоль ввода (USB-клавиатура)',
-    meaningRu:
-      'AMI UEFI: ошибка инициализации устройств ввода (Console Input Devices Connect) — USB-клавиатура не обнаружена на задней панели Rear I/O.',
-  },
-  {
-    code: '99',
-    stageRu: 'Указательное устройство (USB-мышь)',
-    meaningRu:
-      'AMI UEFI: ошибка инициализации указательного устройства — USB-мышь не обнаружена на задней панели Rear I/O.',
+      'POST остановлен из-за критического предупреждения: отсутствует или не закреплён кулер процессора либо не подключён вентилятор CPU_FAN (0 RPM).',
   },
   {
     code: 'A2',
@@ -689,7 +824,11 @@ export function getPostCardSnapshot(state: RigState): PostCardSnapshot {
 
   const err = state.postResult.errorCode;
 
-  if (err === 'no_cpu' || err === 'missing_cpu_power') {
+  if (
+    err === 'no_cpu' ||
+    err === 'cpu_unseated' ||
+    err === 'missing_cpu_power'
+  ) {
     return {
       code: '00',
       sequence: ['00'],
@@ -739,40 +878,14 @@ export function getPostCardSnapshot(state: RigState): PostCardSnapshot {
     };
   }
 
-  if (err === 'no_cooler' || err === 'cpu_fan_disconnected') {
+  if (
+    err === 'no_cooler' ||
+    err === 'cooler_unmounted' ||
+    err === 'cpu_fan_disconnected'
+  ) {
     return {
       code: 'F2',
       sequence: ['00', '10', '55', 'd6', 'F2'],
-      rails: {
-        sb3v3: true,
-        v12: true,
-        v5: true,
-        v33: true,
-        clk: true,
-        rst: false,
-      },
-    };
-  }
-
-  if (err === 'missing_usb_keyboard') {
-    return {
-      code: '98',
-      sequence: ['00', '10', '55', 'd6', '98'],
-      rails: {
-        sb3v3: true,
-        v12: true,
-        v5: true,
-        v33: true,
-        clk: true,
-        rst: false,
-      },
-    };
-  }
-
-  if (err === 'missing_usb_mouse') {
-    return {
-      code: '99',
-      sequence: ['00', '10', '55', 'd6', '98', '99'],
       rails: {
         sb3v3: true,
         v12: true,

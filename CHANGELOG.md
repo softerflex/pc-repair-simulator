@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Ethernet RJ-45, съёмная батарейка CR2032, 3D-термопаста и 4 вида кулеров, iGPU-сборки, 3.5" HDD и 37 сценариев / Ethernet RJ-45, Removable CR2032 Battery, 3D Thermal Paste & 4 Cooler Styles, iGPU Builds, 3.5" HDD & 37 Scenarios
+
+### 🇷🇺 Русский
+- **Добавлено:**
+  - **Сетевой кабель Ethernet (RJ-45) и диагностика на рабочем столе ОС:** интерактивный 3D-порт `LAN RJ-45` с индикаторами линка и синим кабелем Cat6 (подключён или лежит на верстаке рядом с ПК, поддерживает горячее подключение). При отключении Ethernet, USB-клавиатуры или USB-мыши ПК загружается в ОС и выводит реалистичные неспойлерные системные оповещения («Нет подключения к интернету», «Клавиатура не обнаружена», «Мышь не обнаружена»), панель «Состояние системы» и индикаторы в трее (горячее подключение сразу снимает ошибку).
+  - **Съёмная 3D-батарейка BIOS `CR2032 3V` (`BAT1`) в зоне «Питание и F_PANEL»:** при извлечении виден пустой держатель с золотым контактом и снятая серебристая батарейка рядом; в UEFI BIOS и в ОС дата сбрасывается на `01.01.2000 00:00` с ошибкой системного времени RTC.
+  - **4 реалистичных 3D-типа кулеров (`box_low_profile`, `tower_single`, `tower_dual`, `aio_liquid`) и расширенный каталог:** 14 моделей кулеров (от боксовых 65 Вт до двойных башен и СЖО 240 мм с помпой, шлангами и верхним радиатором), автоматический подбор кулера по TDP процессора в случайных сборках, 36 моделей процессоров с широким выбором `iGPU` (с бейджами «iGPU · Встроенная графика» в Верстаке) и 12 накопителей (4× `M.2 NVMe`, 4× `2.5" SATA SSD`, 4× `3.5" SATA HDD`).
+  - **Интерактивный сокет CPU, 3D-термопаста и съёмный кулер (`cpu_ram`):** кулер можно снять/отвести в сторону, осмотреть открытую крышку процессора (IHS) и рычаг сокета, нанести или стереть реалистичную серебристую 3D-термопасту и установить кулер обратно. Отсутствие термопасты (`94 °C`) и слабый кулер (`91 °C`) вызывают перегрев и троттлинг в BIOS и ОС, незакреплённый кулер — ошибку POST `CPU Over Temperature Error!` (`99 °C`), незафиксированный процессор — остановку POST на коде `00`.
+  - **Детализированный 3.5" SATA HDD и смешанные накопители:** новый рабочий пресет сразу включает `2.5" SATA SSD` + `3.5" SATA HDD` (штампованная алюминиевая крышка, шпиндель, винты Torx), наглядно отличающиеся от `M.2 NVMe` в 3D и в BIOS.
+  - **Расширен пул сценариев неисправностей с 24 до 37:** добавлены `ethernet_disconnected`, `usb_keyboard_and_mouse_disconnected`, `ethernet_and_usb_mouse_disconnected`, `cmos_battery_missing`, `ethernet_and_cmos_missing`, `cpu_unseated`, `cooler_unmounted`, `missing_thermal_paste`, `underpowered_cooler_overheat`, `igpu_no_dgpu_cable_unplugged`, `igpu_no_dgpu_wrong_input`, `hdd_no_power`, `hdd_no_data` (все с 100% отсутствием спойлеров на обзоре, в BIOS и в ОС).
+- **Проверено:**
+  - Пройдены все **168/168** unit-тестов Vitest (`tsc --noEmit` 0 ошибок, `vite build` чистый) и **12/12** E2E-тестов Playwright в Chrome (покрыты все **37/37** сценариев неисправностей, 0 ошибок консоли/страницы), визуально проверены все новые 3D-модели, ошибки ОС и живой деплой.
+
+### 🇬🇧 English
+- **Added:**
+  - **Interactive Ethernet RJ-45 & Live OS Desktop Diagnostics:** interactive 3D `LAN RJ-45` port with link LEDs and blue Cat6 cable (plugged or lying loose on the workbench desk, hot-pluggable). Unplugged Ethernet, USB keyboard, or USB mouse now boot into OS Desktop displaying authentic spoiler-free system alerts («Нет подключения к интернету», «Клавиатура не обнаружена», «Мышь не обнаружена»), a 6-item live «Состояние системы» status grid, and taskbar status tray (hot-plugging clears alerts live).
+  - **Removable 3D `CR2032 3V` BIOS Battery (`BAT1`) in `power_panel`:** removing the battery exposes the empty socket's gold center contact with the loose silver coin cell resting beside it, resetting UEFI BIOS & OS Desktop clocks to `01.01.2000 00:00` (`rtc_time_error`).
+  - **4 Distinct 3D Cooler Styles (`box_low_profile`, `tower_single`, `tower_dual`, `aio_liquid`) & Expanded Catalogs:** 14 CPU coolers (65W box to 300W 240mm AIO liquid with pump block, braided hoses, and top-mounted radiator), TDP-appropriate cooler pairing in random builds, 36 CPUs with rich `iGPU` selection and Workbench badges, and 12 storage drives (4× `M.2 NVMe`, 4× `2.5" SATA SSD`, 4× `3.5" SATA HDD`).
+  - **Interactive CPU Socket, 3D Thermal Paste & Liftable Cooler (`cpu_ram`):** unmount/park the cooler to inspect the laser-etched CPU IHS & retention lever, apply/wipe realistic metallic silver 3D thermal paste, and remount. Dry IHS (`94 °C`) and undersized cooler (`91 °C`) trigger CPU overheat/throttling alerts in BIOS & OS; unmounted cooler halts on `CPU Over Temperature Error!` (`99 °C`); unseated CPU halts POST at code `00`.
+  - **Distinct Realistic 3.5" SATA HDD & Mixed Storage:** default working build now ships with both a `2.5" SATA SSD` and a detailed `3.5" SATA HDD` (brushed aluminum cover, spindle hub, Torx screws), clearly distinct from `M.2 NVMe` across 3D views, BIOS, and Workbench.
+  - **Expanded Fault Scenarios from 24 → 37:** added `ethernet_disconnected`, `usb_keyboard_and_mouse_disconnected`, `ethernet_and_usb_mouse_disconnected`, `cmos_battery_missing`, `ethernet_and_cmos_missing`, `cpu_unseated`, `cooler_unmounted`, `missing_thermal_paste`, `underpowered_cooler_overheat`, `igpu_no_dgpu_cable_unplugged`, `igpu_no_dgpu_wrong_input`, `hdd_no_power`, and `hdd_no_data` (100% spoiler-free Overview, BIOS & OS Desktop).
+- **Verified:**
+  - All **168/168** Vitest unit tests (`tsc --noEmit` 0 errors, clean `vite build`) and **12/12** Playwright Chrome E2E specs (full coverage of all **37/37** fault scenarios, 0 console/page errors) passed, with visual verification across all new 3D hardware models, OS Desktop error states, and live Vercel production.
+
+---
+
 ## [2026-12-14] — Упрощение панели монитора и съёмный 3D-кабель питания 220V IEC C14 / Streamlined Monitor UI & Pluggable 3D 220V IEC C14 Power Cord
 
 ### 🇷🇺 Русский

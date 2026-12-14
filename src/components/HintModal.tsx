@@ -11,7 +11,7 @@ interface HintModalProps {
 const ZONE_LABELS: Record<ZoomZoneId, string> = {
   overview: 'Обзор 3D-корпуса',
   cpu_ram: 'CPU и ОЗУ',
-  power_panel: 'Питание / F_PANEL',
+  power_panel: 'Питание, F_PANEL и CMOS',
   gpu_pcie: 'Видеокарта (PCIe)',
   storage: 'Накопители (M.2 / SATA)',
   psu_io: 'БП, Rear I/O и монитор',

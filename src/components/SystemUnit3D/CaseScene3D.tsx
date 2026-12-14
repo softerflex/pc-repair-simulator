@@ -537,8 +537,20 @@ export function CaseScene3D({
       if (renderer && scene && webglReadyRef.current) {
         // Spin 3D CPU & GPU cooling fans smoothly when powered and connected
         if (built) {
-          if (built.cpuFanRotor && summaryRef.current.cpuFanSpinning) {
-            built.cpuFanRotor.rotation.z -= dt * 11.5;
+          if (summaryRef.current.cpuFanSpinning) {
+            if (built.cpuFanRotors.length > 0) {
+              for (const entry of built.cpuFanRotors) {
+                if (entry.axis === 'x') {
+                  entry.rotor.rotation.x -= dt * 11.5;
+                } else if (entry.axis === 'y') {
+                  entry.rotor.rotation.y -= dt * 11.5;
+                } else {
+                  entry.rotor.rotation.z -= dt * 11.5;
+                }
+              }
+            } else if (built.cpuFanRotor) {
+              built.cpuFanRotor.rotation.z -= dt * 11.5;
+            }
           }
           if (summaryRef.current.gpuFansSpinning) {
             for (const rotor of built.gpuFanRotors) {
@@ -693,7 +705,11 @@ export function CaseScene3D({
     state.activeZoomZone,
     state.motherboardId,
     state.cpuId,
+    state.cpuSeated,
+    state.thermalPasteApplied,
     state.coolerId,
+    state.coolerMounted,
+    state.cmosBatteryInstalled,
     state.gpuId,
     state.gpuSeated,
     state.psuId,

@@ -9,7 +9,7 @@ import {
   getStorageById,
 } from '../../data';
 import { getRequiredGpuPcieConnectors, type RigAction } from '../../engine';
-import type { MonitorInput, ZoomZoneId } from '../../types/hardware';
+import type { CoolerStyle, MonitorInput, ZoomZoneId } from '../../types/hardware';
 import type { RigState } from '../../types/rig';
 import {
   CASE_NODE_DESCRIPTORS,
@@ -56,9 +56,15 @@ export interface ScenePortTagAnchor {
   anchorWorldPos?: THREE.Vector3;
 }
 
+export interface CpuFanRotorEntry {
+  rotor: THREE.Object3D;
+  axis: 'x' | 'y' | 'z';
+}
+
 export interface BuiltPcScene {
   root: THREE.Group;
   cpuFanRotor: THREE.Object3D | null;
+  cpuFanRotors: CpuFanRotorEntry[];
   gpuFanRotors: THREE.Object3D[];
   standbyLedMat: THREE.MeshStandardMaterial | null;
   standbyLedWorldPos: THREE.Vector3;
@@ -293,10 +299,16 @@ function createMotherboardTexture(
     );
     ctx.restore();
 
+    // 9) CPU SOCKET silkscreen cleanly below socket retention frame (y=0.54)
+    drawSilkBadge('CPU SOCKET', mbXToPx(-0.88), mbYToPy(0.54), 28);
+
+    // 10) BAT1 · CR2032 3V silkscreen cleanly below circular CMOS battery holder (x=-0.52, y=-0.82)
+    drawSilkBadge('BAT1 · CR2032 3V', mbXToPx(-0.52), mbYToPy(-1.015), 24);
+
     if (mbName) {
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 54px "Segoe UI", sans-serif';
-      ctx.fillText(truncateText(mbName.toUpperCase(), 24), 124, h - 98);
+      ctx.font = '800 44px "Segoe UI", sans-serif';
+      ctx.fillText(truncateText(mbName.toUpperCase(), 20), 116, h - 88);
     }
   });
 }
@@ -420,6 +432,296 @@ function createLabelTexture(
     ctx.fillStyle = isDarkBg ? '#e2e8f0' : '#334155';
     ctx.font = '700 54px Consolas, monospace';
     ctx.fillText(truncateText(subtitle, 28), 54, 244);
+  });
+}
+
+function createCpuIhsTexture(cpuName: string | null): THREE.CanvasTexture {
+  return createCanvasTexture(512, 512, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#d8dfe7');
+    grad.addColorStop(0.5, '#c7d0da');
+    grad.addColorStop(1, '#bcc6d2');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle brushed nickel horizontal micro-grain
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    for (let y = 0; y < h; y += 8) {
+      ctx.fillRect(0, y, w, 2);
+    }
+
+    // Chamfered IHS rim border
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, w - 48, h - 48);
+
+    // Laser-etched brand & model inscription
+    const isAmd = Boolean(cpuName && /amd|ryzen|fx/i.test(cpuName));
+    const brand = isAmd ? 'AMD RYZEN' : 'INTEL CORE';
+    const shortModel = cpuName ? truncateText(shortCpuName(cpuName), 12) : 'CPU';
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '800 42px Consolas, monospace';
+    ctx.fillText(brand, w / 2, h * 0.34);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '800 56px "Segoe UI", sans-serif';
+    ctx.fillText(shortModel, w / 2, h * 0.52);
+
+    ctx.fillStyle = '#475569';
+    ctx.font = '700 28px Consolas, monospace';
+    ctx.fillText('IHS · NICKEL-PLATED', w / 2, h * 0.68);
+
+    // Gleaming gold Pin-1 alignment triangle in bottom-left corner
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.moveTo(42, h - 42);
+    ctx.lineTo(106, h - 42);
+    ctx.lineTo(42, h - 106);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+function createLgaSocketPadTexture(): THREE.CanvasTexture {
+  return createCanvasTexture(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#14181f';
+    ctx.fillRect(0, 0, w, h);
+
+    // Gleaming LGA gold pin matrix with central SMD capacitor island
+    ctx.fillStyle = '#d49d2a';
+    for (let row = 28; row < h - 28; row += 16) {
+      for (let col = 28; col < w - 28; col += 16) {
+        if (col > 168 && col < w - 168 && row > 168 && row < h - 168) {
+          continue;
+        }
+        ctx.fillRect(col, row, 9, 9);
+      }
+    }
+
+    // Center dark green SMD die cavity
+    ctx.fillStyle = '#173728';
+    ctx.fillRect(172, 172, w - 344, h - 344);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(172, 172, w - 344, h - 344);
+
+    // Subtle micro SMD caps in center island
+    ctx.fillStyle = '#b45309';
+    for (let r = 0; r < 4; r += 1) {
+      for (let c = 0; c < 4; c += 1) {
+        ctx.fillRect(198 + c * 32, 198 + r * 32, 16, 10);
+      }
+    }
+  });
+}
+
+function createCmosBatteryTexture(): THREE.CanvasTexture {
+  return createCanvasTexture(512, 512, (ctx, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    const grad = ctx.createRadialGradient(cx - 48, cy - 48, 24, cx, cy, w * 0.52);
+    grad.addColorStop(0, '#f8fafc');
+    grad.addColorStop(0.55, '#d5dde7');
+    grad.addColorStop(0.88, '#b8c3d0');
+    grad.addColorStop(1, '#8c99a8');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Concentric machined coin rim
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, w * 0.44, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, w * 0.37, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rotate canvas -90° so the CylinderGeometry top cap reads upright when rotated x = +PI/2 toward +Z!
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '800 92px Consolas, monospace';
+    ctx.fillText('+', 0, -118);
+
+    ctx.font = '800 84px "Segoe UI", sans-serif';
+    ctx.fillText('CR2032', 0, 6);
+
+    ctx.fillStyle = '#1e293b';
+    ctx.font = '800 44px Consolas, monospace';
+    ctx.fillText('LITHIUM 3V', 0, 92);
+
+    ctx.fillStyle = '#334155';
+    ctx.font = '700 30px Consolas, monospace';
+    ctx.fillText('CMOS · BIOS', 0, 148);
+    ctx.restore();
+  });
+}
+
+function createHddTopCoverTexture(
+  slotLabel: string,
+  name: string,
+  capacityGb: number,
+): THREE.CanvasTexture {
+  return createCanvasTexture(1024, 1024, (ctx, w, h) => {
+    // Die-cast dark graphite outer frame
+    ctx.fillStyle = '#1d2229';
+    ctx.fillRect(0, 0, w, h);
+
+    // Stamped brushed-aluminum recessed top cover plate
+    const coverGrad = ctx.createLinearGradient(0, 0, w, h);
+    coverGrad.addColorStop(0, '#dde3ea');
+    coverGrad.addColorStop(0.5, '#c7d0da');
+    coverGrad.addColorStop(1, '#b6c0cc');
+    ctx.fillStyle = coverGrad;
+    ctx.fillRect(46, 46, w - 92, h - 92);
+
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(46, 46, w - 92, h - 92);
+
+    // Embossed circular platter housing contour (upper-right area)
+    const platterX = w * 0.56;
+    const platterY = h * 0.44;
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(platterX, platterY, 315, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(platterX, platterY, 304, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Subtle concentric spun-platter sheen inside recess
+    ctx.strokeStyle = 'rgba(71, 85, 105, 0.22)';
+    ctx.lineWidth = 4;
+    for (let r = 135; r <= 275; r += 35) {
+      ctx.beginPath();
+      ctx.arc(platterX, platterY, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Dark spindle motor hub outline & silver screw collar
+    ctx.fillStyle = '#1f2630';
+    ctx.beginPath();
+    ctx.arc(platterX, platterY, 96, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(platterX, platterY, 46, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Curved voice-coil actuator arm & pivot bearing contour (lower-left)
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(224, 580, 92, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.arc(224, 580, 38, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 18;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(248, 558);
+    ctx.quadraticCurveTo(370, 510, 446, 462);
+    ctx.stroke();
+
+    // High-contrast factory specification sticker along bottom edge
+    ctx.fillStyle = '#0f141b';
+    ctx.fillRect(88, 728, w - 176, 210);
+    ctx.fillStyle = '#2563eb';
+    ctx.fillRect(88, 728, 28, 210);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(88, 728, w - 176, 210);
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 54px "Segoe UI", sans-serif';
+    ctx.fillText(
+      `[${slotLabel}] ${truncateText(name, 19)}`,
+      138,
+      798,
+    );
+    ctx.fillStyle = '#93c5fd';
+    ctx.font = '800 44px Consolas, monospace';
+    ctx.fillText(`3.5" SATA HDD · 7200 RPM · ${capacityGb} GB`, 138, 882);
+
+    // 4 machined corner Torx screws
+    const screws: Array<[number, number]> = [
+      [88, 88],
+      [w - 88, 88],
+      [88, h - 88],
+      [w - 88, h - 88],
+    ];
+    for (const [sx, sy] of screws) {
+      ctx.fillStyle = '#64748b';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 24, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+}
+
+function createRj45PortFaceTexture(connected: boolean): THREE.CanvasTexture {
+  return createCanvasTexture(256, 256, (ctx, w, h) => {
+    // Metallic EMI shield surround
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, w - 10, h - 10);
+
+    // Top-left green Link LED & Top-right amber Activity LED windows
+    ctx.fillStyle = connected ? '#22c55e' : '#334155';
+    ctx.fillRect(22, 22, 48, 32);
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(22, 22, 48, 32);
+
+    ctx.fillStyle = connected ? '#f59e0b' : '#334155';
+    ctx.fillRect(w - 70, 22, 48, 32);
+    ctx.strokeRect(w - 70, 22, 48, 32);
+
+    // Authentic stepped inverted-T RJ-45 dark socket cavity
+    ctx.fillStyle = '#070a0f';
+    ctx.fillRect(40, 74, w - 80, 114);
+    ctx.fillRect(78, 184, w - 156, 36);
+    ctx.fillRect(96, 214, w - 192, 20);
+
+    // 8 gleaming vertical gold spring pins across top of cavity
+    ctx.fillStyle = '#f5be36';
+    for (let i = 0; i < 8; i += 1) {
+      ctx.fillRect(58 + i * 19, 86, 9, 44);
+    }
   });
 }
 
@@ -1494,21 +1796,142 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     addBox(mbGroup, 0.36, 0.36, 0.11, matDarkHeatsink, 0.58, -0.44, -0.595);
     addBox(mbGroup, 0.32, 0.04, 0.12, matBrushedAlum, 0.58, -0.34, -0.59);
     addBox(mbGroup, 0.32, 0.04, 0.12, matBrushedAlum, 0.58, -0.54, -0.59);
-    // CR2032 Silver CMOS Battery
+    // BAT1 · CR2032 3V BIOS CMOS Battery Holder & Removable Lithium Coin Cell
+    // Spoiler-free: ALWAYS show neutral seated CR2032 coin on overview; reveal removed state ONLY in power_panel!
+    const cmosPos = new THREE.Vector3(-0.52, -0.82, -0.63);
+    const showCmosRemoved = zone === 'power_panel' && !state.cmosBatteryInstalled;
+    const cmosGroup = new THREE.Group();
+    mbGroup.add(cmosGroup);
+
+    // Detailed black circular CR2032 battery socket + outer rim
     const cmosSocket = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.14, 0.14, 0.05, 20)),
+      trackGeom(new THREE.CylinderGeometry(0.16, 0.16, 0.055, 24)),
       matPlasticBlack,
     );
     cmosSocket.rotation.x = Math.PI / 2;
-    cmosSocket.position.set(-0.42, -0.74, -0.63);
-    mbGroup.add(cmosSocket);
-    const cmosCoin = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.115, 0.115, 0.04, 20)),
-      matBrushedAlum,
+    cmosSocket.position.copy(cmosPos);
+    cmosGroup.add(cmosSocket);
+
+    const cmosRim = new THREE.Mesh(
+      trackGeom(new THREE.TorusGeometry(0.145, 0.018, 10, 24)),
+      matCaseTrim,
     );
-    cmosCoin.rotation.x = Math.PI / 2;
-    cmosCoin.position.set(-0.42, -0.74, -0.61);
-    mbGroup.add(cmosCoin);
+    cmosRim.position.set(cmosPos.x, cmosPos.y, cmosPos.z + 0.024);
+    cmosGroup.add(cmosRim);
+
+    // Metallic positive side retention spring clip
+    addBox(
+      cmosGroup,
+      0.06,
+      0.11,
+      0.04,
+      matChrome,
+      cmosPos.x + 0.135,
+      cmosPos.y,
+      cmosPos.z + 0.032,
+    );
+
+    const cmosCoinTex = trackTex(createCmosBatteryTexture());
+    const cmosCoinTopMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: cmosCoinTex,
+        roughness: 0.34,
+        metalness: 0.62,
+      }),
+    );
+
+    if (!showCmosRemoved) {
+      // Seated gleaming silver CR2032 3V coin cell inside holder
+      const cmosCoin = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.128, 0.128, 0.038, 24)),
+        [matChrome, cmosCoinTopMat, matBrushedAlum],
+      );
+      cmosCoin.rotation.x = Math.PI / 2;
+      cmosCoin.position.set(cmosPos.x, cmosPos.y, cmosPos.z + 0.022);
+      cmosGroup.add(cmosCoin);
+    } else {
+      // EMPTY CR2032 HOLDER: unmistakable gleaming gold center contact pad & angled spring terminal!
+      const goldPad = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.058, 0.058, 0.016, 18)),
+        matGold,
+      );
+      goldPad.rotation.x = Math.PI / 2;
+      goldPad.position.set(cmosPos.x, cmosPos.y, cmosPos.z + 0.018);
+      cmosGroup.add(goldPad);
+
+      const springTab = addBox(
+        cmosGroup,
+        0.09,
+        0.026,
+        0.028,
+        matGold,
+        cmosPos.x - 0.04,
+        cmosPos.y + 0.02,
+        cmosPos.z + 0.026,
+      );
+      springTab.rotation.z = 0.25;
+
+      // Removed silver CR2032 3V lithium coin resting visibly on the upper PSU shroud / lower edge well above bottom HUD!
+      const looseCoinPos = new THREE.Vector3(-0.92, -0.82, -0.36);
+      const looseCoin = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.138, 0.138, 0.038, 24)),
+        [matChrome, cmosCoinTopMat, matBrushedAlum],
+      );
+      // Tilt cleanly toward the power_panel camera so the upright 'CR2032 3V' engraving gleams clearly!
+      looseCoin.rotation.set(1.22, 0, -0.18);
+      looseCoin.position.copy(looseCoinPos);
+      cmosGroup.add(looseCoin);
+
+      // Generous invisible click hitbox over the removed coin beside the empty holder
+      addBox(
+        cmosGroup,
+        0.38,
+        0.36,
+        0.34,
+        matHitProxy,
+        looseCoinPos.x,
+        looseCoinPos.y,
+        looseCoinPos.z,
+      );
+    }
+
+    if (zone === 'power_panel') {
+      const cmosAction: RigAction = { type: 'TOGGLE_CMOS_BATTERY' };
+      const cmosTooltip = state.cmosBatteryInstalled
+        ? 'Батарейка BIOS CR2032 3V (установлена) — нажмите, чтобы извлечь'
+        : 'Батарейка BIOS CR2032 3V (извлечена, лежит рядом с держателем) — нажмите, чтобы вставить в BAT1';
+      addBox(
+        cmosGroup,
+        0.44,
+        0.44,
+        0.28,
+        matHitProxy,
+        cmosPos.x,
+        cmosPos.y,
+        cmosPos.z + 0.08,
+      );
+      tagInteractive(cmosGroup, 'svg-cmos-battery', cmosAction, undefined, cmosTooltip);
+      interactiveMeshes.push(cmosGroup);
+
+      hotspots.push({
+        id: 'cmos-battery',
+        testId: 'svg-cmos-battery',
+        label: 'Батарейка CR2032',
+        sublabel: 'BAT1 · 3V',
+        ariaLabel: 'Батарейка BIOS CR2032 3V — нажмите, чтобы извлечь или установить',
+        tooltipRu: cmosTooltip,
+        worldPos: new THREE.Vector3(-1.62, -0.94, -0.24),
+        anchorWorldPos: showCmosRemoved
+          ? new THREE.Vector3(-0.92, -0.82, -0.34)
+          : new THREE.Vector3(cmosPos.x, cmosPos.y, cmosPos.z + 0.06),
+        action: cmosAction,
+        kind: 'connector',
+        stateAttr: {
+          name: 'data-installed',
+          value: String(state.cmosBatteryInstalled),
+        },
+      });
+    }
 
     // Physical 5VSB Standby SMD LED
     standbyLedMat = trackMat(
@@ -1550,30 +1973,315 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
   }
 
-  // ==================== 3. CPU, COOLER, CPU_FAN & DIMM RAM ====================
+  // ==================== 3. CPU SOCKET, THERMAL PASTE, 4 COOLER STYLES, CPU_FAN & DIMM RAM ====================
   let cpuFanRotor: THREE.Object3D | null = null;
+  const cpuFanRotors: CpuFanRotorEntry[] = [];
   const cpuRamGroup = new THREE.Group();
   root.add(cpuRamGroup);
 
-  // CPU Socket & Processor / Cooler (only render socket when a motherboard is installed!)
   const cpuCenterX = -0.88;
   const cpuCenterY = 1.02;
   const cpuZoneAction: RigAction = { type: 'SET_ZOOM_ZONE', zone: 'cpu_ram' };
 
-  if (mb) {
-    const socketBase = addBox(
-      cpuRamGroup,
-      0.76,
-      0.76,
-      0.06,
-      matDarkHeatsink,
-      cpuCenterX,
-      cpuCenterY,
-      -0.62,
+  // Spoiler-free: NEVER reveal lifted cooler, unseated CPU, or missing paste on Overview!
+  const showCoolerUnmounted = zone === 'cpu_ram' && Boolean(cooler && !state.coolerMounted);
+  const showCpuUnseated = zone === 'cpu_ram' && Boolean(cpu && !state.cpuSeated);
+  const showCpuExposed = !cooler || showCoolerUnmounted;
+  const showPaste =
+    zone === 'cpu_ram' &&
+    Boolean(cpu && state.cpuSeated && state.thermalPasteApplied && showCpuExposed);
+
+  const matThermalPaste = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x9aa4b2,
+      roughness: 0.36,
+      metalness: 0.44,
+    }),
+  );
+  const matAioHose = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1e242d,
+      roughness: 0.64,
+      metalness: 0.14,
+    }),
+  );
+
+  // Helper: realistic 7-blade spinning fan unit along +Z, +X, or -Y local axis
+  const createAxialFanUnit = (
+    parent: THREE.Object3D,
+    size: number,
+    depth: number,
+    axis: 'x' | 'y' | 'z',
+    cx: number,
+    cy: number,
+    cz: number,
+  ): THREE.Object3D => {
+    const fanGroup = new THREE.Group();
+    fanGroup.position.set(cx, cy, cz);
+    parent.add(fanGroup);
+
+    const frameW = axis === 'x' ? depth : size;
+    const frameH = axis === 'y' ? depth : size;
+    const frameD = axis === 'z' ? depth : size;
+    addBox(fanGroup, frameW, frameH, frameD, matPlasticBlack, 0, 0, 0);
+
+    const ringRadius = size * 0.42;
+    const fanRing = new THREE.Mesh(
+      trackGeom(new THREE.TorusGeometry(ringRadius, size * 0.04, 10, 24)),
+      matCaseTrim,
     );
+    if (axis === 'x') {
+      fanRing.rotation.y = Math.PI / 2;
+      fanRing.position.x = depth * 0.45;
+    } else if (axis === 'y') {
+      fanRing.rotation.x = Math.PI / 2;
+      fanRing.position.y = -depth * 0.45;
+    } else {
+      fanRing.position.z = depth * 0.45;
+    }
+    fanGroup.add(fanRing);
+
+    const rotor = new THREE.Group();
+    if (axis === 'x') rotor.position.x = depth * 0.32;
+    else if (axis === 'y') rotor.position.y = -depth * 0.32;
+    else rotor.position.z = depth * 0.32;
+
+    const hub = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(size * 0.13, size * 0.13, depth * 0.55, 16)),
+      matCaseTrim,
+    );
+    if (axis === 'x') hub.rotation.z = Math.PI / 2;
+    else if (axis === 'z') hub.rotation.x = Math.PI / 2;
+    rotor.add(hub);
+
+    const bladeLen = size * 0.29;
+    for (let b = 0; b < 7; b += 1) {
+      const angle = (b / 7) * Math.PI * 2;
+      const bWrap = new THREE.Group();
+      if (axis === 'x') {
+        bWrap.rotation.x = angle;
+        const blade = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.02, bladeLen, size * 0.095)),
+          matFanBlade,
+        );
+        blade.position.set(0, size * 0.21, 0.02);
+        blade.rotation.z = 0.34;
+        bWrap.add(blade);
+      } else if (axis === 'y') {
+        bWrap.rotation.y = angle;
+        const blade = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(size * 0.095, 0.02, bladeLen)),
+          matFanBlade,
+        );
+        blade.position.set(0.02, 0, size * 0.21);
+        blade.rotation.z = 0.34;
+        bWrap.add(blade);
+      } else {
+        bWrap.rotation.z = angle;
+        const blade = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(size * 0.095, bladeLen, 0.02)),
+          matFanBlade,
+        );
+        blade.position.set(0.02, size * 0.21, 0);
+        blade.rotation.y = 0.34;
+        bWrap.add(blade);
+      }
+      rotor.add(bWrap);
+    }
+
+    fanGroup.add(rotor);
+    cpuFanRotors.push({ rotor, axis });
+    if (!cpuFanRotor) {
+      cpuFanRotor = rotor;
+    }
+    return rotor;
+  };
+
+  if (mb) {
+    // Detailed CPU Socket + Metallic ILM Frame + Gleaming LGA Gold Pad Cavity + Hinged Side Retention Lever
+    const socketGroup = new THREE.Group();
+    socketGroup.position.set(cpuCenterX, cpuCenterY, -0.62);
+    cpuRamGroup.add(socketGroup);
+
+    // Outer metallic ILM retention surround
+    addBox(socketGroup, 0.78, 0.78, 0.055, matDarkHeatsink, 0, 0, 0);
+    // Silver stainless ILM clamping frame border (4 rails)
+    addBox(socketGroup, 0.72, 0.055, 0.068, matBrushedAlum, 0, 0.34, 0.01);
+    addBox(socketGroup, 0.72, 0.055, 0.068, matBrushedAlum, 0, -0.34, 0.01);
+    addBox(socketGroup, 0.055, 0.72, 0.068, matBrushedAlum, -0.34, 0, 0.01);
+    addBox(socketGroup, 0.055, 0.72, 0.068, matBrushedAlum, 0.34, 0, 0.01);
+
+    // Inner recessed gold LGA pad array (clearly visible when empty or CPU tilted/unseated!)
+    const lgaTex = trackTex(createLgaSocketPadTexture());
+    const lgaMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: lgaTex,
+        roughness: 0.42,
+        metalness: 0.48,
+      }),
+    );
+    const padPlane = new THREE.Mesh(
+      trackGeom(new THREE.PlaneGeometry(0.58, 0.58)),
+      lgaMat,
+    );
+    padPlane.position.set(0, 0, 0.032);
+    socketGroup.add(padPlane);
+
+    // Hinged chrome ILM loading retention lever along right edge (opens wide when !cpuSeated!)
+    const leverPivot = new THREE.Group();
+    leverPivot.position.set(0.42, -0.32, 0.03);
+    leverPivot.rotation.x = showCpuUnseated ? -1.12 : 0;
+    leverPivot.rotation.z = showCpuUnseated ? -0.22 : 0;
+    socketGroup.add(leverPivot);
+
+    const leverShaft = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(0.016, 0.016, 0.66, 10)),
+      matChrome,
+    );
+    leverShaft.position.set(0, 0.33, 0.015);
+    leverPivot.add(leverShaft);
+    // Bent thumb tip at top of lever
+    const leverTip = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(0.018, 0.018, 0.12, 10)),
+      matChrome,
+    );
+    leverTip.rotation.z = Math.PI / 2;
+    leverTip.position.set(0.05, 0.65, 0.015);
+    leverPivot.add(leverTip);
+
     if (isOverview) {
-      tagInteractive(socketBase, 'case-node-cpu-ram', cpuZoneAction, 'cpu_ram');
-      interactiveMeshes.push(socketBase);
+      tagInteractive(socketGroup, 'case-node-cpu-ram', cpuZoneAction, 'cpu_ram');
+      interactiveMeshes.push(socketGroup);
+    }
+
+    // Exposed CPU IHS (always built when cpu installed and either no cooler or cooler unmounted in cpu_ram)
+    if (cpu && showCpuExposed) {
+      const cpuGroup = new THREE.Group();
+      cpuGroup.position.set(
+        cpuCenterX,
+        cpuCenterY + (showCpuUnseated ? 0.05 : 0),
+        showCpuUnseated ? -0.45 : -0.58,
+      );
+      cpuGroup.rotation.x = showCpuUnseated ? 0.3 : 0;
+      cpuGroup.rotation.y = showCpuUnseated ? -0.18 : 0;
+      cpuRamGroup.add(cpuGroup);
+
+      // Organic green CPU PCB substrate
+      addBox(cpuGroup, 0.58, 0.58, 0.038, matRamPcb, 0, 0, 0);
+
+      // Brushed nickel-silver IHS with crisp engraved model inscription & gold Pin-1 triangle
+      const ihsTex = trackTex(createCpuIhsTexture(cpu.name));
+      const ihsTopMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: ihsTex,
+          roughness: 0.44,
+          metalness: 0.42,
+        }),
+      );
+      const ihsMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.49, 0.49, 0.044)),
+        [
+          matBrushedAlum,
+          matBrushedAlum,
+          matBrushedAlum,
+          matBrushedAlum,
+          ihsTopMat,
+          matBrushedAlum,
+        ],
+      );
+      ihsMesh.position.set(0, 0, 0.038);
+      cpuGroup.add(ihsMesh);
+
+      // Realistic 3D metallic silver-grey thermal paste (center pea + subtle X-pattern) on IHS!
+      if (showPaste) {
+        const pasteGroup = new THREE.Group();
+        pasteGroup.position.set(0, 0, 0.062);
+        cpuGroup.add(pasteGroup);
+
+        const pea = new THREE.Mesh(
+          trackGeom(new THREE.SphereGeometry(0.088, 16, 12)),
+          matThermalPaste,
+        );
+        pea.scale.set(1.08, 1.0, 0.34);
+        pasteGroup.add(pea);
+
+        // Subtle X-pattern thermal compound beads radiating neatly across IHS
+        const xAngles = [Math.PI / 4, -Math.PI / 4];
+        for (const ang of xAngles) {
+          const bead = new THREE.Mesh(
+            trackGeom(new THREE.CapsuleGeometry(0.022, 0.24, 6, 12)),
+            matThermalPaste,
+          );
+          bead.rotation.z = ang;
+          bead.scale.set(1, 1, 0.48);
+          pasteGroup.add(bead);
+        }
+      }
+
+      if (isOverview) {
+        tagInteractive(cpuGroup, 'case-node-cpu-ram', cpuZoneAction, 'cpu_ram');
+        interactiveMeshes.push(cpuGroup);
+      } else if (zone === 'cpu_ram') {
+        const seatAction: RigAction = { type: 'TOGGLE_CPU_SEATED' };
+        const seatTooltip = state.cpuSeated
+          ? `Сокет CPU · ${shortCpuName(cpu.name)} (зафиксирован) — нажмите, чтобы открыть защёлку сокета`
+          : `Сокет CPU · ${shortCpuName(cpu.name)} (не зафиксирован в сокете) — нажмите, чтобы установить и закрыть защёлку`;
+
+        if (!state.cpuSeated) {
+          // When CPU is unseated, clicking anywhere on the tilted CPU or open lever seats it immediately!
+          addBox(cpuGroup, 0.72, 0.72, 0.22, matHitProxy, 0, 0, 0.06);
+          tagInteractive(cpuGroup, 'svg-cpu-seat', seatAction, undefined, seatTooltip);
+          interactiveMeshes.push(cpuGroup);
+        } else {
+          // When CPU is seated and exposed, clicking directly on the CPU IHS applies/wipes thermal paste!
+          const pasteAction: RigAction = { type: 'TOGGLE_THERMAL_PASTE' };
+          const pasteTooltip = state.thermalPasteApplied
+            ? 'Термопаста на крышке CPU (нанесена) — нажмите, чтобы очистить'
+            : 'Термопаста на крышке CPU (отсутствует, крышка сухая) — нажмите, чтобы нанести';
+          addBox(cpuGroup, 0.56, 0.56, 0.16, matHitProxy, 0, 0, 0.06);
+          tagInteractive(cpuGroup, 'svg-thermal-paste', pasteAction, undefined, pasteTooltip);
+          interactiveMeshes.push(cpuGroup);
+
+          hotspots.push({
+            id: 'thermal-paste',
+            testId: 'svg-thermal-paste',
+            label: 'Термопаста',
+            sublabel: 'IHS CPU',
+            ariaLabel: 'Термопаста на крышке процессора — нажмите, чтобы нанести или очистить',
+            tooltipRu: pasteTooltip,
+            worldPos: new THREE.Vector3(-1.58, 0.64, -0.34),
+            anchorWorldPos: new THREE.Vector3(cpuCenterX, cpuCenterY, -0.5),
+            action: pasteAction,
+            kind: 'connector',
+            stateAttr: {
+              name: 'data-applied',
+              value: String(state.thermalPasteApplied),
+            },
+          });
+        }
+
+        // Socket frame & hinged lever always clickable for TOGGLE_CPU_SEATED when CPU is exposed!
+        addBox(socketGroup, 0.22, 0.84, 0.22, matHitProxy, 0.42, 0, 0.08);
+        tagInteractive(socketGroup, 'svg-cpu-seat', seatAction, undefined, seatTooltip);
+        interactiveMeshes.push(socketGroup);
+
+        hotspots.push({
+          id: 'cpu-seat',
+          testId: 'svg-cpu-seat',
+          label: 'Сокет CPU',
+          sublabel: shortCpuName(cpu.name),
+          ariaLabel: 'Сокет и фиксатор процессора — нажмите для проверки посадки CPU',
+          tooltipRu: seatTooltip,
+          worldPos: new THREE.Vector3(-1.62, 1.06, -0.34),
+          anchorWorldPos: new THREE.Vector3(cpuCenterX + 0.42, cpuCenterY + 0.08, -0.56),
+          action: seatAction,
+          kind: 'connector',
+          stateAttr: {
+            name: 'data-seated',
+            value: String(state.cpuSeated),
+          },
+        });
+      }
     }
   } else if (isOverview) {
     // Invisible clickable tray area for empty-case overview clicks
@@ -1591,80 +2299,259 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     interactiveMeshes.push(emptyCpuHit);
   }
 
+  // Track cooler anchor position for PWM fan cable routing (updates cleanly if cooler is lifted!)
+  let coolerWireOrigin = new THREE.Vector3(cpuCenterX + 0.36, cpuCenterY + 0.38, -0.04);
+
   if (cooler) {
+    const coolerStyle: CoolerStyle = cooler.coolerStyle ?? 'tower_single';
     const coolerAssembly = new THREE.Group();
-    coolerAssembly.position.set(cpuCenterX, cpuCenterY, -0.58);
+    if (showCoolerUnmounted) {
+      // Park lifted cooler cleanly aside in lower-left foreground so exposed CPU IHS + paste are 100% visible!
+      coolerAssembly.position.set(-1.58, 0.16, 0.04);
+      coolerAssembly.rotation.set(-0.22, 0.42, 0.06);
+    } else {
+      coolerAssembly.position.set(cpuCenterX, cpuCenterY, -0.58);
+    }
     cpuRamGroup.add(coolerAssembly);
 
-    // Copper baseplate
-    addBox(coolerAssembly, 0.52, 0.52, 0.08, matCopper, 0, 0, 0.04);
-    // Stacked aluminum heatsink fin plates (gives crisp 3D depth)
-    for (let f = 0; f < 7; f += 1) {
-      addBox(
-        coolerAssembly,
-        0.84,
-        0.04,
-        0.48,
-        matBrushedAlum,
-        0,
-        -0.36 + f * 0.12,
-        0.3,
-      );
-    }
-    // Top anodized cap + 4 copper heatpipe tips
-    addBox(coolerAssembly, 0.86, 0.86, 0.05, matDarkHeatsink, 0, 0, 0.56);
-    for (const hx of [-0.24, -0.08, 0.08, 0.24]) {
-      const tip = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.028, 0.028, 0.06, 10)),
+    if (coolerStyle === 'box_low_profile') {
+      // 1) Compact circular radial brushed-aluminum fin ring + copper slug + low-profile top-down 92mm fan
+      const copperCore = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.18, 0.18, 0.09, 20)),
         matCopper,
       );
-      tip.rotation.x = Math.PI / 2;
-      tip.position.set(hx, 0.32, 0.58);
-      coolerAssembly.add(tip);
-    }
+      copperCore.rotation.x = Math.PI / 2;
+      copperCore.position.set(0, 0, 0.045);
+      coolerAssembly.add(copperCore);
 
-    // Front 120mm Fan Shroud & 7-blade Spinning Rotor
-    const fanFrame = addBox(
-      coolerAssembly,
-      0.82,
-      0.82,
-      0.1,
-      matPlasticBlack,
-      0,
-      0,
-      0.64,
-    );
-    fanFrame.name = 'cpu-fan-frame';
-    const fanRing = new THREE.Mesh(
-      trackGeom(new THREE.TorusGeometry(0.35, 0.035, 10, 28)),
-      matCaseTrim,
-    );
-    fanRing.position.set(0, 0, 0.69);
-    coolerAssembly.add(fanRing);
-
-    const rotor = new THREE.Group();
-    rotor.position.set(0, 0, 0.68);
-    const hub = new THREE.Mesh(
-      trackGeom(new THREE.CylinderGeometry(0.11, 0.11, 0.06, 18)),
-      matCaseTrim,
-    );
-    hub.rotation.x = Math.PI / 2;
-    rotor.add(hub);
-    for (let b = 0; b < 7; b += 1) {
-      const angle = (b / 7) * Math.PI * 2;
-      const bladeWrap = new THREE.Group();
-      bladeWrap.rotation.z = angle;
-      const blade = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.075, 0.24, 0.02)),
-        matFanBlade,
+      const radialBody = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.4, 0.42, 0.18, 28)),
+        matBrushedAlum,
       );
-      blade.position.set(0.03, 0.18, 0);
-      blade.rotation.y = 0.35;
-      bladeWrap.add(blade);
-      rotor.add(bladeWrap);
+      radialBody.rotation.x = Math.PI / 2;
+      radialBody.position.set(0, 0, 0.13);
+      coolerAssembly.add(radialBody);
+
+      // 16 sculpted radial aluminum fin slots around circumference
+      for (let rf = 0; rf < 16; rf += 1) {
+        const ang = (rf / 16) * Math.PI * 2;
+        const fin = new THREE.Mesh(
+          trackGeom(new THREE.BoxGeometry(0.022, 0.17, 0.19)),
+          matDarkHeatsink,
+        );
+        fin.position.set(Math.cos(ang) * 0.34, Math.sin(ang) * 0.34, 0.135);
+        fin.rotation.z = ang + Math.PI / 2;
+        coolerAssembly.add(fin);
+      }
+
+      // 4 push-pin mounting legs
+      for (const mx of [-0.36, 0.36]) {
+        for (const my of [-0.36, 0.36]) {
+          addBox(coolerAssembly, 0.08, 0.08, 0.07, matPlasticBlack, mx, my, 0.05);
+        }
+      }
+
+      // Compact circular low-profile 92mm top-down fan shroud & spinning rotor
+      const shroud = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.39, 0.39, 0.09, 28, 1, true)),
+        matPlasticBlack,
+      );
+      shroud.rotation.x = Math.PI / 2;
+      shroud.position.set(0, 0, 0.25);
+      coolerAssembly.add(shroud);
+      createAxialFanUnit(coolerAssembly, 0.68, 0.08, 'z', 0, 0, 0.26);
+      coolerWireOrigin = coolerAssembly.position.clone().add(new THREE.Vector3(0.28, 0.28, 0.22));
+    } else if (coolerStyle === 'tower_single') {
+      // 2) Classic single vertical aluminum fin tower + 4 copper heatpipes + side-clipped 120mm intake fan!
+      addBox(coolerAssembly, 0.48, 0.48, 0.08, matCopper, 0, 0, 0.04);
+
+      // 4 copper heatpipes sweeping from coldplate through fin stack to top tips
+      for (const hy of [-0.24, -0.08, 0.08, 0.24]) {
+        const pipe = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.024, 0.024, 0.72, 10)),
+          matCopper,
+        );
+        pipe.rotation.x = Math.PI / 2;
+        pipe.position.set(-0.04, hy, 0.38);
+        coolerAssembly.add(pipe);
+
+        // Gleaming domed copper tip protruding on top cap (+Z)
+        const capTip = new THREE.Mesh(
+          trackGeom(new THREE.SphereGeometry(0.028, 10, 8)),
+          matCopper,
+        );
+        capTip.position.set(-0.04, hy, 0.74);
+        coolerAssembly.add(capTip);
+      }
+
+      // 11 thin stacked silver aluminum cooling fins
+      for (let f = 0; f < 11; f += 1) {
+        addBox(
+          coolerAssembly,
+          0.48,
+          0.026,
+          0.6,
+          matBrushedAlum,
+          -0.05,
+          -0.42 + f * 0.084,
+          0.4,
+        );
+      }
+      // Satin dark-anodized top cover cap facing open side (+Z)
+      addBox(coolerAssembly, 0.5, 0.9, 0.042, matDarkHeatsink, -0.05, 0, 0.71);
+      addBox(coolerAssembly, 0.06, 0.86, 0.046, matBrushedAlum, -0.26, 0, 0.712);
+
+      // Side-clipped black 120mm intake fan on +X right face of fin tower (blowing air left toward rear exhaust)
+      createAxialFanUnit(coolerAssembly, 0.8, 0.14, 'x', 0.28, 0, 0.4);
+      // Silver wire fan retention clips
+      addBox(coolerAssembly, 0.18, 0.018, 0.018, matChrome, 0.24, 0.36, 0.72);
+      addBox(coolerAssembly, 0.18, 0.018, 0.018, matChrome, 0.24, -0.36, 0.72);
+      coolerWireOrigin = coolerAssembly.position.clone().add(new THREE.Vector3(0.32, 0.42, 0.4));
+    } else if (coolerStyle === 'tower_dual') {
+      // 3) Massive wide dual-tower split aluminum heatsink + 12 copper heatpipe caps + DUAL 120mm fans!
+      addBox(coolerAssembly, 0.54, 0.54, 0.09, matCopper, 0, 0, 0.045);
+
+      // Left tower (-0.30) & Right tower (+0.20) with unmistakable central split channel
+      const towerOffsets = [-0.3, 0.2];
+      for (const tx of towerOffsets) {
+        for (let f = 0; f < 12; f += 1) {
+          addBox(
+            coolerAssembly,
+            0.32,
+            0.025,
+            0.66,
+            matBrushedAlum,
+            tx,
+            -0.44 + f * 0.08,
+            0.44,
+          );
+        }
+        // Brushed dark-slate dual top caps
+        addBox(coolerAssembly, 0.34, 0.96, 0.044, matDarkHeatsink, tx, 0, 0.78);
+        // 6 gleaming copper heatpipe tips per tower (12 total!)
+        for (const hy of [-0.35, -0.21, -0.07, 0.07, 0.21, 0.35]) {
+          const pipeTip = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 10)),
+            matCopper,
+          );
+          pipeTip.rotation.x = Math.PI / 2;
+          pipeTip.position.set(tx, hy, 0.8);
+          coolerAssembly.add(pipeTip);
+        }
+      }
+
+      // Twin 120mm fans: one wedged inside the center split gap + one clipped on right +X intake side!
+      createAxialFanUnit(coolerAssembly, 0.84, 0.14, 'x', -0.05, 0, 0.44);
+      createAxialFanUnit(coolerAssembly, 0.84, 0.14, 'x', 0.45, 0, 0.44);
+      coolerWireOrigin = coolerAssembly.position.clone().add(new THREE.Vector3(0.46, 0.44, 0.44));
+    } else {
+      // 4) 'aio_liquid': Sleek circular copper-base pump waterblock + twin curved braided hoses + top 240mm radiator!
+      const copperPlate = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.28, 0.3, 0.06, 28)),
+        matCopper,
+      );
+      copperPlate.rotation.x = Math.PI / 2;
+      copperPlate.position.set(0, 0, 0.03);
+      coolerAssembly.add(copperPlate);
+
+      const pumpBody = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.32, 0.34, 0.22, 28)),
+        matPlugDark,
+      );
+      pumpBody.rotation.x = Math.PI / 2;
+      pumpBody.position.set(0, 0, 0.16);
+      coolerAssembly.add(pumpBody);
+
+      // Satin brushed aluminum outer bezel ring + subtle glowing cyan-slate infinity accent ring
+      const pumpBezel = new THREE.Mesh(
+        trackGeom(new THREE.TorusGeometry(0.31, 0.024, 10, 28)),
+        matBrushedAlum,
+      );
+      pumpBezel.position.set(0, 0, 0.27);
+      coolerAssembly.add(pumpBezel);
+
+      const pumpRing = new THREE.Mesh(
+        trackGeom(new THREE.TorusGeometry(0.18, 0.015, 10, 28)),
+        matCyanLed,
+      );
+      pumpRing.position.set(0, 0, 0.278);
+      coolerAssembly.add(pumpRing);
+
+      // Subtle spinning micro-impeller emblem on waterblock center
+      const pumpEmblem = new THREE.Group();
+      pumpEmblem.position.set(0, 0, 0.28);
+      addBox(pumpEmblem, 0.14, 0.024, 0.01, matChrome, 0, 0, 0);
+      addBox(pumpEmblem, 0.024, 0.14, 0.01, matChrome, 0, 0, 0);
+      coolerAssembly.add(pumpEmblem);
+      cpuFanRotors.push({ rotor: pumpEmblem, axis: 'z' });
+      if (!cpuFanRotor) cpuFanRotor = pumpEmblem;
+
+      // Twin right-angle metallic swivel fittings on right edge of waterblock
+      for (const fy of [-0.08, 0.08]) {
+        const fitting = new THREE.Mesh(
+          trackGeom(new THREE.CylinderGeometry(0.038, 0.038, 0.11, 12)),
+          matCaseTrim,
+        );
+        fitting.rotation.z = Math.PI / 2;
+        fitting.position.set(0.34, fy, 0.18);
+        coolerAssembly.add(fitting);
+      }
+
+      // Stationary top-mounted 240mm radiator + twin downward-facing 120mm fans along case roof!
+      const radGroup = new THREE.Group();
+      radGroup.position.set(-0.35, 2.08, 0.02);
+      cpuRamGroup.add(radGroup);
+      // Dark radiator fin core + aluminum end tanks + top mounting rail
+      addBox(radGroup, 2.24, 0.18, 0.88, matPlasticBlack, 0, 0, 0);
+      addBox(radGroup, 2.28, 0.04, 0.9, matCaseTrim, 0, 0.08, 0);
+      addBox(radGroup, 0.18, 0.2, 0.9, matDarkHeatsink, 1.04, -0.01, 0);
+      addBox(radGroup, 0.14, 0.2, 0.9, matDarkHeatsink, -1.06, -0.01, 0);
+      // Subtle fin louver lines along front radiator side
+      for (let rf = 0; rf < 18; rf += 1) {
+        addBox(radGroup, 0.02, 0.12, 0.02, matDarkHeatsink, -0.88 + rf * 0.1, 0, 0.445);
+      }
+
+      // Two 120mm black fans mounted underneath the 240mm radiator spinning around Y!
+      createAxialFanUnit(radGroup, 0.84, 0.13, 'y', -0.5, -0.16, 0);
+      createAxialFanUnit(radGroup, 0.84, 0.13, 'y', 0.48, -0.16, 0);
+
+      // Twin curved black braided coolant hoses connecting swivel barbs on waterblock -> top radiator end tank!
+      coolerAssembly.updateMatrixWorld(true);
+      const barb1 = new THREE.Vector3(0.38, 0.08, 0.18).applyMatrix4(coolerAssembly.matrixWorld);
+      const barb2 = new THREE.Vector3(0.38, -0.08, 0.18).applyMatrix4(coolerAssembly.matrixWorld);
+      const radInlet1 = new THREE.Vector3(0.68, 1.98, 0.14);
+      const radInlet2 = new THREE.Vector3(0.76, 1.98, -0.02);
+
+      const hose1 = createTube(
+        [
+          barb1,
+          new THREE.Vector3(barb1.x + 0.44, barb1.y + 0.18, barb1.z + 0.34),
+          new THREE.Vector3(0.74, 1.38, 0.32),
+          radInlet1,
+        ],
+        0.04,
+        matAioHose,
+        trackGeom,
+      );
+      const hose2 = createTube(
+        [
+          barb2,
+          new THREE.Vector3(barb2.x + 0.52, barb2.y + 0.04, barb2.z + 0.28),
+          new THREE.Vector3(0.84, 1.24, 0.18),
+          radInlet2,
+        ],
+        0.04,
+        matAioHose,
+        trackGeom,
+      );
+      cpuRamGroup.add(hose1, hose2);
+
+      if (isOverview) {
+        tagInteractive(radGroup, 'case-node-cpu-ram', cpuZoneAction, 'cpu_ram');
+        interactiveMeshes.push(radGroup);
+      }
+      coolerWireOrigin = coolerAssembly.position.clone().add(new THREE.Vector3(0.18, 0.32, 0.22));
     }
-    coolerAssembly.add(rotor);
-    cpuFanRotor = rotor;
 
     if (isOverview) {
       tagInteractive(
@@ -1674,25 +2561,42 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         'cpu_ram',
       );
       interactiveMeshes.push(coolerAssembly);
-    }
-  } else if (cpu) {
-    // Exposed CPU silver IHS with gold Pin-1 triangle
-    const cpuGroup = new THREE.Group();
-    cpuGroup.position.set(cpuCenterX, cpuCenterY, -0.58);
-    addBox(cpuGroup, 0.56, 0.56, 0.04, matRamPcb, 0, 0, 0);
-    addBox(cpuGroup, 0.46, 0.46, 0.04, matBrushedAlum, 0, 0, 0.035);
-    const pin1 = new THREE.Mesh(
-      trackGeom(new THREE.ConeGeometry(0.045, 0.02, 3)),
-      matGold,
-    );
-    pin1.rotation.x = Math.PI / 2;
-    pin1.position.set(-0.21, -0.21, 0.055);
-    cpuGroup.add(pin1);
-    cpuRamGroup.add(cpuGroup);
+    } else if (zone === 'cpu_ram') {
+      const mountAction: RigAction = { type: 'TOGGLE_COOLER_MOUNTED' };
+      const mountTooltip = state.coolerMounted
+        ? `Кулер CPU (${truncateText(cooler.name, 26)}, установлен) — нажмите, чтобы снять с процессора`
+        : `Кулер CPU (${truncateText(cooler.name, 26)}, снят) — нажмите, чтобы установить на процессор`;
+      addBox(coolerAssembly, 0.96, 0.96, 0.88, matHitProxy, 0, 0, 0.38);
+      tagInteractive(coolerAssembly, 'svg-cooler-mount', mountAction, undefined, mountTooltip);
+      interactiveMeshes.push(coolerAssembly);
 
-    if (isOverview) {
-      tagInteractive(cpuGroup, 'case-node-cpu-ram', cpuZoneAction, 'cpu_ram');
-      interactiveMeshes.push(cpuGroup);
+      hotspots.push({
+        id: 'cooler-mount',
+        testId: 'svg-cooler-mount',
+        label: 'Кулер CPU',
+        sublabel:
+          coolerStyle === 'aio_liquid'
+            ? 'СЖО 240мм'
+            : coolerStyle === 'tower_dual'
+              ? 'Двойная башня'
+              : coolerStyle === 'tower_single'
+                ? 'Башня'
+                : 'Боксовый',
+        ariaLabel: 'Крепление кулера процессора — нажмите, чтобы снять или установить кулер',
+        tooltipRu: mountTooltip,
+        worldPos: showCoolerUnmounted
+          ? new THREE.Vector3(-1.66, 0.04, 0.18)
+          : new THREE.Vector3(-1.58, 1.48, -0.22),
+        anchorWorldPos: coolerAssembly.position
+          .clone()
+          .add(new THREE.Vector3(0, 0.14, 0.36)),
+        action: mountAction,
+        kind: 'connector',
+        stateAttr: {
+          name: 'data-mounted',
+          value: String(state.coolerMounted),
+        },
+      });
     }
   }
 
@@ -1756,12 +2660,11 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         const dy = (wi - 1) * 0.025;
         const wire = createTube(
           [
-            new THREE.Vector3(cpuCenterX + 0.36, cpuCenterY + 0.38 + dy, -0.04),
-            new THREE.Vector3(cpuCenterX + 0.56, cpuCenterY + 0.55 + dy, -0.2),
+            new THREE.Vector3(coolerWireOrigin.x, coolerWireOrigin.y + dy, coolerWireOrigin.z),
             new THREE.Vector3(
-              (cpuCenterX + 0.56 + plugPos.x) / 2,
-              plugPos.y + 0.04 + dy,
-              plugPos.z + 0.08,
+              (coolerWireOrigin.x + plugPos.x) / 2,
+              Math.max(coolerWireOrigin.y, plugPos.y) + 0.14 + dy,
+              (coolerWireOrigin.z + plugPos.z) / 2 + 0.08,
             ),
             new THREE.Vector3(plugPos.x, plugPos.y + dy, plugPos.z + 0.06),
           ],
@@ -1795,7 +2698,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         label: MOTHERBOARD_PORT_LABELS.cpuFan4Pin.label,
         ariaLabel: 'Разъём вентилятора CPU_FAN 4-pin — нажмите для подключения или снятия',
         tooltipRu: fanTooltip,
-        worldPos: new THREE.Vector3(-1.12, 1.88, -0.42),
+        worldPos: new THREE.Vector3(-0.34, 1.98, -0.42),
         anchorWorldPos: plugPos.clone(),
         action: fanAction,
         kind: 'connector',
@@ -1921,8 +2824,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
             ariaLabel: `Слот ОЗУ ${slotNames[idx]} (${spec.name}) — нажмите для проверки посадки`,
             tooltipRu: ramTooltip,
             worldPos: new THREE.Vector3(
-              sx + (idx < 2 ? -0.18 : 0.24),
-              0.12 - (idx % 2) * 0.18,
+              sx + (idx < 2 ? -0.14 : 0.24),
+              0.24 - (idx % 2) * 0.14,
               -0.28,
             ),
             anchorWorldPos: new THREE.Vector3(
@@ -2349,8 +3252,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         sublabel: 'PWR_SW (пины 6-8)',
         ariaLabel: 'Фишка кнопки питания POWER SW на колодке JFP1 / F_PANEL (пины 6 и 8) — нажмите для подключения или снятия',
         tooltipRu: fpTooltip,
-        // Offset cleanly to the left of JFP1 with leader line pointing directly to PWR_SW!
-        worldPos: new THREE.Vector3(fpPos.x - 0.92, fpPos.y + 0.12, fpPos.z + 0.08),
+        // Offset cleanly to the right open margin so JFP1 and BAT1 CR2032 occupy clean opposite quadrants!
+        worldPos: new THREE.Vector3(1.38, -0.78, -0.35),
         anchorWorldPos: swPos.clone(),
         action: fpAction,
         kind: 'connector',
@@ -2814,9 +3717,12 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       continue;
     }
 
-    // 2.5" SATA SSD or 3.5" SATA HDD resting flush on matching 4-bay shelf
+    // 2.5" SATA SSD (slim anodized chassis) vs 3.5" SATA HDD (chunky die-cast desktop drive with brushed platter cover!)
     const bayY = 0.96 - sataRenderIdx * 0.56;
-    const driveH = isHdd ? 0.24 : 0.2;
+    const driveW = isHdd ? 0.94 : 0.78;
+    const driveH = isHdd ? 0.27 : 0.165;
+    const driveD = isHdd ? 1.02 : 0.84;
+    const halfDriveW = driveW / 2;
     const driveCenterY = bayY - 0.12 + driveH / 2;
     sataRenderIdx += 1;
 
@@ -2825,23 +3731,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     // Slight angle toward open side so L-keyed 7-pin/15-pin connector edge faces cleanly toward viewer!
     driveUnit.rotation.y = -0.34;
     storageGroup.add(driveUnit);
-    const driveLabelTex = trackTex(
-      createLabelTexture(
-        `[${drive.slotLabel}] ${truncateText(spec?.name ?? drive.storageId, 16)}`,
-        `${isHdd ? '3.5" HDD' : '2.5" SSD'} · ${spec?.capacityGb ?? 0} GB`,
-        isHdd ? '#e2e6ec' : '#353e4a',
-        isHdd ? '#1a1e24' : '#f8fafc',
-        isHdd ? '#475569' : '#d99626',
-      ),
-    );
-    const driveFaceMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: driveLabelTex,
-        roughness: 0.68,
-        metalness: isHdd ? 0.2 : 0.1,
-      }),
-    );
-    const driveBodyMat = isHdd ? matBrushedAlum : matSsdChassis;
+
     const sataSideTex = trackTex(createSataSideSilkscreenTexture());
     const sataSideMat = trackMat(
       new THREE.MeshStandardMaterial({
@@ -2850,29 +3740,145 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         metalness: 0.08,
       }),
     );
-    const bodyMesh = new THREE.Mesh(
-      trackGeom(new THREE.BoxGeometry(0.84, driveH, 0.92)),
-      [
-        driveBodyMat,
-        sataSideMat,
-        driveFaceMat,
-        driveBodyMat,
-        driveFaceMat,
-        driveBodyMat,
-      ],
-    );
-    driveUnit.add(bodyMesh);
-    // Chamfered brushed aluminum edge trim along front & top so drive contour reads sharply
-    addBox(driveUnit, 0.85, 0.02, 0.93, matBrushedAlum, 0, driveH / 2 - 0.008, 0);
 
     if (isHdd) {
-      // Iconic HDD spindle platter hub boss + corner Torx screws
-      const platter = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.19, 0.19, 0.032, 20)),
+      // Die-cast black aluminum lower chassis casting + stamped brushed-aluminum top cover!
+      const hddTopTex = trackTex(
+        createHddTopCoverTexture(
+          drive.slotLabel,
+          spec?.name ?? drive.storageId,
+          spec?.capacityGb ?? 0,
+        ),
+      );
+      const hddTopMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: hddTopTex,
+          roughness: 0.56,
+          metalness: 0.26,
+        }),
+      );
+      const hddFrontTex = trackTex(
+        createLabelTexture(
+          `[${drive.slotLabel}] ${truncateText(spec?.name ?? drive.storageId, 16)}`,
+          `3.5" HDD · 7200 RPM · ${spec?.capacityGb ?? 0} GB`,
+          '#e2e8f0',
+          '#0f172a',
+          '#2563eb',
+        ),
+      );
+      const hddFrontMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: hddFrontTex,
+          roughness: 0.66,
+          metalness: 0.16,
+        }),
+      );
+
+      // Lower die-cast black aluminum housing (bottom 70% of height)
+      const lowerH = driveH * 0.68;
+      const lowerMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(driveW, lowerH, driveD)),
+        [
+          matPlasticBlack,
+          sataSideMat,
+          matPlasticBlack,
+          matPlasticBlack,
+          hddFrontMat,
+          matPlasticBlack,
+        ],
+      );
+      lowerMesh.position.set(0, -driveH / 2 + lowerH / 2, 0);
+      driveUnit.add(lowerMesh);
+
+      // Stamped brushed-aluminum top lid cover (upper 32% of height)
+      const lidH = driveH - lowerH;
+      const lidMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(driveW - 0.03, lidH, driveD - 0.03)),
+        [
+          matBrushedAlum,
+          matBrushedAlum,
+          hddTopMat,
+          matBrushedAlum,
+          matBrushedAlum,
+          matBrushedAlum,
+        ],
+      );
+      lidMesh.position.set(0, driveH / 2 - lidH / 2, 0);
+      driveUnit.add(lidMesh);
+
+      // Physical 3D spindle motor boss + gleaming silver hub cap + actuator pivot + 4 corner Torx screws!
+      const spindleBase = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.16, 0.18, 0.022, 24)),
+        matDarkHeatsink,
+      );
+      spindleBase.position.set(0.06, driveH / 2 + 0.011, -0.06);
+      driveUnit.add(spindleBase);
+
+      const spindleCap = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.068, 0.068, 0.03, 18)),
         matChrome,
       );
-      platter.position.set(0.08, driveH / 2 + 0.016, 0);
-      driveUnit.add(platter);
+      spindleCap.position.set(0.06, driveH / 2 + 0.015, -0.06);
+      driveUnit.add(spindleCap);
+
+      const actuatorPivot = new THREE.Mesh(
+        trackGeom(new THREE.CylinderGeometry(0.055, 0.06, 0.02, 16)),
+        matCaseTrim,
+      );
+      actuatorPivot.position.set(-0.24, driveH / 2 + 0.01, 0.08);
+      driveUnit.add(actuatorPivot);
+
+      for (const sx of [-driveW * 0.41, driveW * 0.41]) {
+        for (const sz of [-driveD * 0.41, driveD * 0.41]) {
+          const torx = new THREE.Mesh(
+            trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.02, 8)),
+            matChrome,
+          );
+          torx.position.set(sx, driveH / 2 + 0.008, sz);
+          driveUnit.add(torx);
+        }
+      }
+    } else {
+      // Sleek, slim anodized dark-gunmetal 2.5" SATA SSD
+      const ssdLabelTex = trackTex(
+        createLabelTexture(
+          `[${drive.slotLabel}] ${truncateText(spec?.name ?? drive.storageId, 16)}`,
+          `2.5" SATA SSD · ${spec?.capacityGb ?? 0} GB`,
+          '#27303c',
+          '#f8fafc',
+          '#d99626',
+        ),
+      );
+      const ssdFaceMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: ssdLabelTex,
+          roughness: 0.68,
+          metalness: 0.14,
+        }),
+      );
+      const bodyMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(driveW, driveH, driveD)),
+        [
+          matSsdChassis,
+          sataSideMat,
+          ssdFaceMat,
+          matSsdChassis,
+          ssdFaceMat,
+          matSsdChassis,
+        ],
+      );
+      driveUnit.add(bodyMesh);
+      // Slim chamfered silver edge highlight around 2.5" SSD body
+      addBox(
+        driveUnit,
+        driveW + 0.012,
+        0.016,
+        driveD + 0.012,
+        matBrushedAlum,
+        0,
+        driveH / 2 - 0.006,
+        0,
+      );
     }
 
     // Physical SATA Data (7-pin) & SATA Power (15-pin) Cables ONLY in storage close-up!
@@ -2882,17 +3888,21 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         driveUnit.quaternion,
         driveUnit.scale,
       );
+      const portEdgeX = -halfDriveW - 0.01;
+      const bladeEdgeX = -halfDriveW - 0.03;
 
       // 1) Upper/Front Narrow 7-pin L-Keyed SATA Data Port (z = +0.22)
       const dataGroup = new THREE.Group();
       driveUnit.add(dataGroup);
       // Black plastic L-shroud + gleaming 7-pin gold contact blade
-      addBox(dataGroup, 0.07, 0.075, 0.19, matPlasticBlack, -0.43, 0, 0.22);
-      addBox(dataGroup, 0.095, 0.032, 0.14, matGold, -0.45, 0, 0.22);
+      addBox(dataGroup, 0.07, 0.075, 0.19, matPlasticBlack, portEdgeX, 0, 0.22);
+      addBox(dataGroup, 0.095, 0.032, 0.14, matGold, bladeEdgeX, 0, 0.22);
       // L-key vertical alignment tab
-      addBox(dataGroup, 0.095, 0.055, 0.022, matGold, -0.45, 0.012, 0.29);
+      addBox(dataGroup, 0.095, 0.055, 0.022, matGold, bladeEdgeX, 0.012, 0.29);
 
-      const dataPlugX = drive.sataDataConnected ? -0.49 : -0.84;
+      const dataPlugX = drive.sataDataConnected
+        ? -halfDriveW - 0.07
+        : -halfDriveW - 0.42;
       addBox(dataGroup, 0.17, 0.09, 0.21, matPlugDark, dataPlugX, 0, 0.22);
       // Gleaming silver spring-steel locking clip on SATA Data plug
       addBox(dataGroup, 0.08, 0.1, 0.09, matChrome, dataPlugX + 0.02, 0.012, 0.22);
@@ -2917,7 +3927,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       const dataTooltip = drive.sataDataConnected
         ? `${drive.slotLabel} · 7-pin SATA Data (подключён) — нажмите, чтобы отключить шлейф`
         : `${drive.slotLabel} · 7-pin SATA Data (отключён) — нажмите, чтобы подключить шлейф`;
-      addBox(dataGroup, 0.56, 0.22, 0.28, matHitProxy, (dataPlugX - 0.44) / 2, 0, 0.22);
+      addBox(
+        dataGroup,
+        0.56,
+        0.22,
+        0.28,
+        matHitProxy,
+        (dataPlugX + portEdgeX) / 2,
+        0,
+        0.22,
+      );
       tagInteractive(
         dataGroup,
         `svg-sata-data-${drive.instanceId}`,
@@ -2958,12 +3977,14 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       // 2) Lower/Rear Wide 15-pin L-Keyed SATA Power Port (z = -0.14)
       const pwrGroup = new THREE.Group();
       driveUnit.add(pwrGroup);
-      addBox(pwrGroup, 0.07, 0.08, 0.35, matPlasticBlack, -0.43, 0, -0.14);
-      addBox(pwrGroup, 0.095, 0.032, 0.29, matGold, -0.45, 0, -0.14);
+      addBox(pwrGroup, 0.07, 0.08, 0.35, matPlasticBlack, portEdgeX, 0, -0.14);
+      addBox(pwrGroup, 0.095, 0.032, 0.29, matGold, bladeEdgeX, 0, -0.14);
       // L-key vertical alignment tab
-      addBox(pwrGroup, 0.095, 0.055, 0.024, matGold, -0.45, 0.012, -0.28);
+      addBox(pwrGroup, 0.095, 0.055, 0.024, matGold, bladeEdgeX, 0.012, -0.28);
 
-      const pwrPlugX = drive.sataPowerConnected ? -0.49 : -0.84;
+      const pwrPlugX = drive.sataPowerConnected
+        ? -halfDriveW - 0.07
+        : -halfDriveW - 0.42;
       addBox(pwrGroup, 0.17, 0.095, 0.37, matPlugDark, pwrPlugX, 0, -0.14);
 
       // Authentic 5-wire SATA Power harness (orange 3.3V, black GND, red 5V, black GND, yellow 12V)
@@ -2996,7 +4017,16 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       const pwrTooltip = drive.sataPowerConnected
         ? `${drive.slotLabel} · 15-pin SATA Power (подключён) — нажмите, чтобы отключить питание`
         : `${drive.slotLabel} · 15-pin SATA Power (отключён) — нажмите, чтобы подключить питание`;
-      addBox(pwrGroup, 0.56, 0.22, 0.44, matHitProxy, (pwrPlugX - 0.44) / 2, 0, -0.14);
+      addBox(
+        pwrGroup,
+        0.56,
+        0.22,
+        0.44,
+        matHitProxy,
+        (pwrPlugX + portEdgeX) / 2,
+        0,
+        -0.14,
+      );
       tagInteractive(
         pwrGroup,
         `svg-sata-power-${drive.instanceId}`,
@@ -3269,7 +4299,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tooltipConnected: 'USB 2.0 Клавиатура (подключена) — нажмите, чтобы отключить',
       tooltipDisconnected: 'USB 2.0 Клавиатура (отключена) — нажмите, чтобы подключить клавиатуру',
       y: 1.65,
-      pinY: 1.48,
+      pinY: 1.68,
       connected: state.cables.usbKeyboardConnected,
       action: { type: 'TOGGLE_USB_KEYBOARD' },
     },
@@ -3282,7 +4312,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tooltipConnected: 'USB 2.0 Мышь (подключена) — нажмите, чтобы отключить',
       tooltipDisconnected: 'USB 2.0 Мышь (отключена) — нажмите, чтобы подключить мышь',
       y: 1.32,
-      pinY: 0.78,
+      pinY: 1.08,
       connected: state.cables.usbMouseConnected,
       action: { type: 'TOGGLE_USB_MOUSE' },
     },
@@ -3295,7 +4325,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tooltipConnected: 'USB 3.0 Загрузочная флешка (вставлена) — нажмите, чтобы извлечь',
       tooltipDisconnected: 'USB 3.0 Загрузочная флешка (не вставлена) — нажмите, чтобы вставить флешку',
       y: 0.99,
-      pinY: 0.08,
+      pinY: 0.48,
       connected: state.cables.bootableUsbConnected,
       isFlashDrive: true,
       action: { type: 'TOGGLE_BOOTABLE_USB' },
@@ -3375,12 +4405,139 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
   }
 
-  // Decorative RJ-45 Ethernet Port + 3 Color-Coded 3.5mm Audio Jacks (Green Line-Out, Pink Mic, Blue Line-In)
-  addBox(rearWall, 0.07, 0.17, 0.17, matChrome, -0.025, 0.76, -0.16);
-  addBox(rearWall, 0.08, 0.11, 0.12, matPlasticBlack, -0.032, 0.76, -0.16);
-  addBox(rearWall, 0.085, 0.028, 0.035, matWireGreen, -0.035, 0.82, -0.21);
-  addBox(rearWall, 0.085, 0.028, 0.035, matWireOrange, -0.035, 0.82, -0.11);
+  // Interactive Ethernet RJ-45 Port + Plugged Blue-Slate Cat6 Cable (spoiler-free neutral on overview!)
+  const matCat6Blue = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b6ea5,
+      roughness: 0.46,
+      metalness: 0.14,
+    }),
+  );
+  const matRj45Crystal = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.22,
+      metalness: 0.28,
+      transparent: true,
+      opacity: 0.84,
+    }),
+  );
+  const matLinkGreenLed = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x16a34a,
+      emissiveIntensity: 1.2,
+      roughness: 0.25,
+    }),
+  );
+  const matLinkAmberLed = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xd97706,
+      emissiveIntensity: 1.1,
+      roughness: 0.25,
+    }),
+  );
 
+  const showEthPlugged = zone === 'psu_io' && state.cables.ethernetConnected;
+  const ethGroup = new THREE.Group();
+  rearWall.add(ethGroup);
+
+  const rj45Tex = trackTex(createRj45PortFaceTexture(showEthPlugged));
+  const rj45FaceMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: rj45Tex,
+      roughness: 0.36,
+      metalness: 0.34,
+    }),
+  );
+  const rj45Body = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.08, 0.18, 0.18)),
+    [matChrome, rj45FaceMat, matChrome, matChrome, matChrome, matChrome],
+  );
+  rj45Body.position.set(-0.025, 0.76, -0.16);
+  ethGroup.add(rj45Body);
+
+  // Physical glowing green + amber Ethernet link/activity LED pips when plugged in psu_io
+  addBox(
+    ethGroup,
+    0.09,
+    0.028,
+    0.036,
+    showEthPlugged ? matLinkGreenLed : matCaseTrim,
+    -0.035,
+    0.822,
+    -0.21,
+  );
+  addBox(
+    ethGroup,
+    0.09,
+    0.028,
+    0.036,
+    showEthPlugged ? matLinkAmberLed : matCaseTrim,
+    -0.035,
+    0.822,
+    -0.11,
+  );
+
+  if (showEthPlugged) {
+    // Sculpted clear RJ-45 plug head + blue-slate Cat6 snagless boot + curved Ethernet cable!
+    addBox(ethGroup, 0.11, 0.115, 0.135, matRj45Crystal, -0.09, 0.76, -0.16);
+    addBox(ethGroup, 0.04, 0.04, 0.085, matGold, -0.06, 0.785, -0.16);
+    addBox(ethGroup, 0.19, 0.125, 0.15, matCat6Blue, -0.22, 0.76, -0.16);
+    addBox(ethGroup, 0.09, 0.08, 0.095, matCaseTrim, -0.34, 0.76, -0.16);
+
+    const ethCord = createTube(
+      [
+        new THREE.Vector3(-0.37, 0.76, -0.16),
+        new THREE.Vector3(-0.62, 0.62, 0.18),
+        new THREE.Vector3(-0.84, 0.24, 0.64),
+      ],
+      0.024,
+      matCat6Blue,
+      trackGeom,
+    );
+    ethGroup.add(ethCord);
+  }
+
+  if (zone === 'psu_io') {
+    const ethAction: RigAction = { type: 'TOGGLE_ETHERNET' };
+    const ethTooltip = state.cables.ethernetConnected
+      ? 'Ethernet LAN RJ-45 (сетевой кабель подключён) — нажмите, чтобы отключить'
+      : 'Ethernet LAN RJ-45 (кабель отключён) — нажмите, чтобы подключить сетевой кабель';
+    addBox(
+      ethGroup,
+      showEthPlugged ? 0.44 : 0.24,
+      0.24,
+      0.28,
+      matHitProxy,
+      showEthPlugged ? -0.18 : -0.05,
+      0.76,
+      -0.16,
+    );
+    tagInteractive(ethGroup, 'svg-ethernet', ethAction, undefined, ethTooltip);
+    interactiveMeshes.push(ethGroup);
+
+    // Clean clickable margin pin on the right workbench margin monotonically ordered below USB Flash!
+    hotspots.push({
+      id: 'ethernet-rj45',
+      testId: 'svg-ethernet',
+      label: 'Ethernet RJ-45',
+      sublabel: 'LAN 1 Гбит/с',
+      ariaLabel: 'Сетевой порт Ethernet LAN RJ-45 — нажмите для подключения или отключения кабеля',
+      tooltipRu: ethTooltip,
+      worldPos: new THREE.Vector3(-2.35, -0.14, 2.02),
+      anchorWorldPos: new THREE.Vector3(-2.36, 0.76, -0.16),
+      action: ethAction,
+      kind: 'connector',
+      stateAttr: {
+        name: 'data-connected',
+        value: String(state.cables.ethernetConnected),
+      },
+    });
+  }
+
+  // 3 Color-Coded 3.5mm Audio Jacks (Green Line-Out, Pink Mic, Blue Line-In)
   const audioColors = [matWireGreen, matAudioPink, matWireBlue];
   audioColors.forEach((aMat, ai) => {
     const jz = -0.58 + ai * 0.12;
@@ -3665,14 +4822,69 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       interactiveMeshes.push(videoCableGroup);
     }
 
+    // Disconnected Blue-Slate Cat6 Ethernet RJ-45 Cable lying visibly on the workbench right beside the PC tower!
+    if (!state.cables.ethernetConnected) {
+      const looseEthGroup = new THREE.Group();
+      root.add(looseEthGroup);
+
+      const ethPlug = new THREE.Group();
+      ethPlug.position.set(-2.62, -2.345, 0.94);
+      ethPlug.rotation.y = -0.44;
+      looseEthGroup.add(ethPlug);
+
+      const ethBadgeTex = trackTex(createCableBadgeTexture('LAN', '#38bdf8', '#1e3a5f'));
+      const ethBadgeMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: ethBadgeTex,
+          roughness: 0.62,
+          metalness: 0.1,
+        }),
+      );
+      // Blue-slate Cat6 snagless boot with crisp 'LAN' top/side markings
+      const bootMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.26, 0.12, 0.175)),
+        [matCat6Blue, matCat6Blue, ethBadgeMat, matCat6Blue, matCat6Blue, ethBadgeMat],
+      );
+      ethPlug.add(bootMesh);
+      // Translucent RJ-45 crystal head + gleaming gold contact pins + top retention clip (-X local -> pointing toward camera & PC)
+      addBox(ethPlug, 0.145, 0.095, 0.145, matRj45Crystal, -0.2, 0, 0);
+      addBox(ethPlug, 0.055, 0.035, 0.105, matGold, -0.235, 0.03, 0);
+      addBox(ethPlug, 0.12, 0.024, 0.055, matRj45Crystal, -0.19, 0.06, 0);
+      // Tapered strain-relief sleeve (+X local -> into Cat6 cord)
+      addBox(ethPlug, 0.12, 0.08, 0.1, matCat6Blue, 0.185, 0, 0);
+
+      const looseEthCord = createTube(
+        [
+          new THREE.Vector3(-2.42, -2.355, 1.1),
+          new THREE.Vector3(-2.12, -2.39, 1.32),
+          new THREE.Vector3(-1.74, -2.39, 1.46),
+          new THREE.Vector3(-1.26, -2.39, 1.36),
+        ],
+        0.026,
+        matCat6Blue,
+        trackGeom,
+      );
+      looseEthGroup.add(looseEthCord);
+      addDeskShadow(looseEthGroup, -2.62, 0.94, 0.68, 0.42);
+      addBox(looseEthGroup, 0.72, 0.34, 0.56, matHitProxy, -2.6, -2.28, 0.96);
+      tagInteractive(
+        looseEthGroup,
+        'svg-ethernet',
+        { type: 'TOGGLE_ETHERNET' },
+        undefined,
+        'Сетевой кабель Ethernet Cat6 RJ-45 (отключён, лежит рядом на столе) — нажмите, чтобы подключить в LAN RJ-45',
+      );
+      interactiveMeshes.push(looseEthGroup);
+    }
+
     // Disconnected USB Flash Drive lying neatly on the workbench right beside the PC tower!
     if (!state.cables.bootableUsbConnected) {
       const looseFlashGroup = new THREE.Group();
       root.add(looseFlashGroup);
 
       const flashBody = new THREE.Group();
-      flashBody.position.set(-2.38, -2.36, 1.12);
-      flashBody.rotation.y = -0.52;
+      flashBody.position.set(-2.34, -2.36, 1.48);
+      flashBody.rotation.y = -0.5;
       looseFlashGroup.add(flashBody);
 
       const flashTex = trackTex(
@@ -3705,8 +4917,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       ring.position.set(0.27, 0, 0);
       flashBody.add(ring);
 
-      addDeskShadow(looseFlashGroup, -2.38, 1.12, 0.68, 0.38);
-      addBox(looseFlashGroup, 0.7, 0.28, 0.42, matHitProxy, -2.38, -2.3, 1.12);
+      addDeskShadow(looseFlashGroup, -2.34, 1.48, 0.68, 0.38);
+      addBox(looseFlashGroup, 0.7, 0.28, 0.42, matHitProxy, -2.34, -2.3, 1.48);
       tagInteractive(
         looseFlashGroup,
         'svg-bootable-usb',
@@ -3723,7 +4935,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       root.add(looseKbdGroup);
 
       const kbdPlug = new THREE.Group();
-      kbdPlug.position.set(-2.44, -2.355, 1.48);
+      kbdPlug.position.set(-2.5, -2.355, 1.74);
       kbdPlug.rotation.y = -0.52;
       looseKbdGroup.add(kbdPlug);
 
@@ -3743,18 +4955,18 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
 
       const kbdCord = createTube(
         [
-          new THREE.Vector3(-2.25, -2.365, 1.59),
-          new THREE.Vector3(-1.98, -2.39, 1.86),
-          new THREE.Vector3(-1.62, -2.39, 2.02),
-          new THREE.Vector3(-1.18, -2.39, 1.88),
+          new THREE.Vector3(-2.31, -2.365, 1.85),
+          new THREE.Vector3(-2.02, -2.39, 2.12),
+          new THREE.Vector3(-1.66, -2.39, 2.26),
+          new THREE.Vector3(-1.2, -2.39, 2.12),
         ],
         0.022,
         matWireBlack,
         trackGeom,
       );
       looseKbdGroup.add(kbdCord);
-      addDeskShadow(looseKbdGroup, -2.44, 1.48, 0.62, 0.42);
-      addBox(looseKbdGroup, 0.66, 0.3, 0.56, matHitProxy, -2.42, -2.3, 1.52);
+      addDeskShadow(looseKbdGroup, -2.5, 1.74, 0.62, 0.42);
+      addBox(looseKbdGroup, 0.66, 0.3, 0.56, matHitProxy, -2.48, -2.3, 1.78);
       tagInteractive(
         looseKbdGroup,
         'svg-usb-keyboard',
@@ -3771,7 +4983,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       root.add(looseMouseGroup);
 
       const mousePlug = new THREE.Group();
-      mousePlug.position.set(-2.26, -2.355, 1.84);
+      mousePlug.position.set(-2.22, -2.355, 2.08);
       mousePlug.rotation.y = -0.56;
       looseMouseGroup.add(mousePlug);
 
@@ -3791,18 +5003,18 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
 
       const mouseCord = createTube(
         [
-          new THREE.Vector3(-2.07, -2.365, 1.96),
-          new THREE.Vector3(-1.78, -2.395, 2.22),
-          new THREE.Vector3(-1.42, -2.395, 2.34),
-          new THREE.Vector3(-1.02, -2.395, 2.18),
+          new THREE.Vector3(-2.03, -2.365, 2.2),
+          new THREE.Vector3(-1.74, -2.395, 2.46),
+          new THREE.Vector3(-1.38, -2.395, 2.58),
+          new THREE.Vector3(-0.98, -2.395, 2.42),
         ],
         0.018,
         matCaseOuter,
         trackGeom,
       );
       looseMouseGroup.add(mouseCord);
-      addDeskShadow(looseMouseGroup, -2.26, 1.84, 0.62, 0.42);
-      addBox(looseMouseGroup, 0.66, 0.3, 0.56, matHitProxy, -2.24, -2.3, 1.88);
+      addDeskShadow(looseMouseGroup, -2.22, 2.08, 0.62, 0.42);
+      addBox(looseMouseGroup, 0.66, 0.3, 0.56, matHitProxy, -2.2, -2.3, 2.12);
       tagInteractive(
         looseMouseGroup,
         'svg-usb-mouse',
@@ -4102,6 +5314,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   return {
     root,
     cpuFanRotor,
+    cpuFanRotors,
     gpuFanRotors,
     standbyLedMat,
     standbyLedWorldPos,

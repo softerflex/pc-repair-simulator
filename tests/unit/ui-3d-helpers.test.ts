@@ -281,16 +281,22 @@ describe('case3d helpers', () => {
         interfaceLabel: '2.5" SSD',
         capacityGb: 500,
       },
+      {
+        instanceId: 'drive-2',
+        slotLabel: 'SATA2',
+        name: 'WD Blue 1TB 7200 RPM 3.5" SATA HDD',
+        interfaceLabel: '3.5" HDD',
+        capacityGb: 1000,
+      },
     ]);
 
     const multiDrive = dispatchAll(workingOff, [
       { type: 'INSTALL_STORAGE', storageId: 'ssd-m2-nv2-250', hasOs: false },
-      { type: 'INSTALL_STORAGE', storageId: 'hdd-sata-wdblue-1000', hasOs: false },
     ]);
     expect(getCaseOverviewSummary(multiDrive).drives.map((d) => d.interfaceLabel)).toEqual([
       '2.5" SSD',
-      'M.2 NVMe',
       '3.5" HDD',
+      'M.2 NVMe',
     ]);
 
     const workingOn = rigReducer(workingOff, { type: 'POWER_ON' });
@@ -315,6 +321,12 @@ describe('case3d helpers', () => {
       'hasOs',
       'activeFaultId',
       'errorCode',
+      'cmosBatteryInstalled',
+      'cpuSeated',
+      'thermalPasteApplied',
+      'coolerMounted',
+      'ethernetConnected',
+      'osIssues',
     ];
 
     function assertNoForbiddenKeys(summary: ReturnType<typeof getCaseOverviewSummary>): void {
@@ -453,8 +465,8 @@ describe('case3d helpers', () => {
       }
     });
 
-    it('never exposes forbidden spoiler fields across all 24 fault scenarios', () => {
-      expect(ALL_FAULT_IDS).toHaveLength(24);
+    it('never exposes forbidden spoiler fields across all 37 fault scenarios', () => {
+      expect(ALL_FAULT_IDS).toHaveLength(37);
       const rng = deterministicRng(0.19);
       for (const faultId of ALL_FAULT_IDS) {
         const rig = generateFaultRig({ faultId, rng });

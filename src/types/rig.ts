@@ -33,7 +33,11 @@ export type FaultId =
   | 'sata_no_power'
   | 'sata_no_data'
   | 'sata_both_disconnected'
+  | 'hdd_no_power'
+  | 'hdd_no_data'
   | 'monitor_on_mobo_with_dgpu'
+  | 'igpu_no_dgpu_cable_unplugged'
+  | 'igpu_no_dgpu_wrong_input'
   | 'psu_switch_off'
   | 'ac_cord_unplugged'
   | 'psu_off_and_ac_unplugged'
@@ -46,8 +50,17 @@ export type FaultId =
   | 'ram_unseated'
   | 'missing_fpanel_power_sw'
   | 'cpu_fan_disconnected'
+  | 'cpu_unseated'
+  | 'cooler_unmounted'
+  | 'missing_thermal_paste'
+  | 'underpowered_cooler_overheat'
+  | 'cmos_battery_missing'
+  | 'ethernet_disconnected'
   | 'usb_keyboard_disconnected'
   | 'usb_mouse_disconnected'
+  | 'usb_keyboard_and_mouse_disconnected'
+  | 'ethernet_and_usb_mouse_disconnected'
+  | 'ethernet_and_cmos_missing'
   | 'wrong_boot_order'
   | 'monitor_wrong_input'
   | 'monitor_off_and_wrong_input'
@@ -84,6 +97,7 @@ export interface RigCables {
   cpuFanConnected: boolean;
   gpuPowerConnected: boolean;
   monitorCable: MonitorCableState;
+  ethernetConnected: boolean;
   usbKeyboardConnected: boolean;
   usbMouseConnected: boolean;
   bootableUsbConnected: boolean;
@@ -121,6 +135,20 @@ export interface PostCardSnapshot {
   rails: PostCardRails;
 }
 
+export type OsDiagnosticIssueCode =
+  | 'no_internet'
+  | 'no_keyboard'
+  | 'no_mouse'
+  | 'rtc_time_error'
+  | 'cpu_overheat';
+
+export interface OsDiagnosticIssue {
+  code: OsDiagnosticIssueCode;
+  severity: 'warning' | 'error';
+  titleRu: string;
+  detailRu: string;
+}
+
 export interface PostResult {
   ok: boolean;
   fansSpinning: boolean;
@@ -132,6 +160,9 @@ export interface PostResult {
   videoSignal: PostVideoSignal;
   detectedDriveIds: string[];
   effectiveRamSpeedMt: number | null;
+  cpuTempC: number;
+  rtcReset: boolean;
+  osIssues: OsDiagnosticIssue[];
 }
 
 export interface BiosState {
@@ -190,7 +221,11 @@ export interface RigState {
   activeZoomZone: ZoomZoneId;
   motherboardId: string | null;
   cpuId: string | null;
+  cpuSeated: boolean;
+  thermalPasteApplied: boolean;
   coolerId: string | null;
+  coolerMounted: boolean;
+  cmosBatteryInstalled: boolean;
   gpuId: string | null;
   gpuSeated: boolean;
   psuId: string | null;

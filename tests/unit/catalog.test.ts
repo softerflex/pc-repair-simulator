@@ -238,19 +238,19 @@ describe('Hardware Catalog Integrity (M1)', () => {
     });
 
     it('covers M2_NVME, SATA_25_SSD, and SATA_35_HDD drives', () => {
-      expect(STORAGE_DRIVES.length).toBeGreaterThanOrEqual(8);
+      expect(STORAGE_DRIVES.length).toBeGreaterThanOrEqual(12);
       expect(new Set(STORAGE_DRIVES.map((s) => s.id)).size).toBe(STORAGE_DRIVES.length);
 
-      expect(STORAGE_DRIVES.some((s) => s.interface === 'M2_NVME')).toBe(true);
-      expect(STORAGE_DRIVES.some((s) => s.interface === 'SATA_25_SSD')).toBe(true);
-      expect(STORAGE_DRIVES.some((s) => s.interface === 'SATA_35_HDD')).toBe(true);
+      expect(STORAGE_DRIVES.filter((s) => s.interface === 'M2_NVME').length).toBeGreaterThanOrEqual(4);
+      expect(STORAGE_DRIVES.filter((s) => s.interface === 'SATA_25_SSD').length).toBeGreaterThanOrEqual(4);
+      expect(STORAGE_DRIVES.filter((s) => s.interface === 'SATA_35_HDD').length).toBeGreaterThanOrEqual(4);
       for (const drive of STORAGE_DRIVES) {
         expect(drive.capacityGb).toBeGreaterThanOrEqual(120);
         expect(drive.readMbps).toBeGreaterThan(100);
       }
     });
 
-    it('covers PSUs and CPU Coolers with valid connector and TDP specs', () => {
+    it('covers PSUs and CPU Coolers with valid connector, coolerStyle, and TDP specs', () => {
       expect(PSUS.length).toBeGreaterThanOrEqual(6);
       expect(new Set(PSUS.map((p) => p.id)).size).toBe(PSUS.length);
       for (const psu of PSUS) {
@@ -261,13 +261,21 @@ describe('Hardware Catalog Integrity (M1)', () => {
         expect(psu.sataPowerCount).toBeGreaterThanOrEqual(3);
       }
 
-      expect(COOLERS.length).toBeGreaterThanOrEqual(6);
+      expect(COOLERS.length).toBeGreaterThanOrEqual(12);
       expect(new Set(COOLERS.map((c) => c.id)).size).toBe(COOLERS.length);
+      const seenStyles = new Set<string>();
       for (const cooler of COOLERS) {
         expect(cooler.supportedSockets.length).toBeGreaterThan(0);
         expect(cooler.maxTdpWatts).toBeGreaterThanOrEqual(65);
         expect(cooler.fanConnector).toBe('4-pin PWM');
+        expect(['box_low_profile', 'tower_single', 'tower_dual', 'aio_liquid']).toContain(
+          cooler.coolerStyle,
+        );
+        seenStyles.add(cooler.coolerStyle);
       }
+      expect(seenStyles).toEqual(
+        new Set(['box_low_profile', 'tower_single', 'tower_dual', 'aio_liquid']),
+      );
     });
 
     it('defines generalized USB Keyboard, Mouse, Monitor (HDMI/DisplayPort), and Bootable USB', () => {
@@ -297,6 +305,14 @@ describe('Hardware Catalog Integrity (M1)', () => {
       expect(working.drives.some((d) => d.hasOs)).toBe(true);
       expect(working.cables.acCordConnected).toBe(true);
       expect(working.cables.psuSwitchOn).toBe(true);
+      expect(working.cables.ethernetConnected).toBe(true);
+      expect(working.cmosBatteryInstalled).toBe(true);
+      expect(working.cpuSeated).toBe(true);
+      expect(working.thermalPasteApplied).toBe(true);
+      expect(working.coolerMounted).toBe(true);
+      expect(working.drives).toHaveLength(2);
+      expect(getStorageById(working.drives[0]!.storageId)?.interface).toBe('SATA_25_SSD');
+      expect(getStorageById(working.drives[1]!.storageId)?.interface).toBe('SATA_35_HDD');
       expect(working.monitor.powerOn).toBe(true);
       expect(validateRigCompatibility(working).valid).toBe(true);
       expect(DEFAULT_RIG_STATE).toEqual(working);

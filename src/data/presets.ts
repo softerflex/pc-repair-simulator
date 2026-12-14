@@ -17,10 +17,13 @@ import { STORAGE_DRIVES } from './storage';
 export interface RandomRigOptions {
   rng?: () => number;
   requireDiscreteGpu?: boolean;
+  requireIgpuNoDgpu?: boolean;
   requireGpuExternalPower?: boolean;
   requireMoboVideoOutput?: boolean;
   requireSataPrimaryDrive?: boolean;
+  requireHddPrimaryDrive?: boolean;
   requireTwoDrives?: boolean;
+  requireHighTdpCpuWithLowCooler?: boolean;
   excludeMotherboardId?: string | null;
   preferSocket?: SocketType;
 }
@@ -75,7 +78,11 @@ export function createWorkingRigState(): RigState {
     activeZoomZone: 'overview',
     motherboardId: 'mb-msi-pro-b660m-a-d4',
     cpuId: 'cpu-i5-12400f',
+    cpuSeated: true,
+    thermalPasteApplied: true,
     coolerId: 'cooler-id-se224xts',
+    coolerMounted: true,
+    cmosBatteryInstalled: true,
     gpuId: 'gpu-rtx-3060',
     gpuSeated: true,
     psuId: 'psu-bequiet-600w',
@@ -92,8 +99,16 @@ export function createWorkingRigState(): RigState {
         sataDataConnected: true,
         sataPowerConnected: true,
       },
+      {
+        instanceId: 'drive-2',
+        storageId: 'hdd-sata-wdblue-1000',
+        slotLabel: 'SATA2',
+        hasOs: false,
+        sataDataConnected: true,
+        sataPowerConnected: true,
+      },
     ],
-    bootOrder: ['drive-1'],
+    bootOrder: ['drive-1', 'drive-2'],
     cables: {
       acCordConnected: true,
       psuSwitchOn: true,
@@ -106,6 +121,7 @@ export function createWorkingRigState(): RigState {
         target: 'gpu',
         port: 'HDMI',
       },
+      ethernetConnected: true,
       usbKeyboardConnected: true,
       usbMouseConnected: true,
       bootableUsbConnected: false,
@@ -137,10 +153,13 @@ export function createWorkingRigState(): RigState {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt: null,
+      cpuTempC: 25,
+      rtcReset: false,
+      osIssues: [],
     },
     bios: {
       activeTab: 'main',
-      pendingBootOrder: ['drive-1'],
+      pendingBootOrder: ['drive-1', 'drive-2'],
     },
     osInstaller: createDefaultOsInstallerState(),
     installedOsConfig: createDefaultInstalledOsConfig(),
@@ -163,10 +182,40 @@ export function createRandomWorkingRigState(
       return false;
     }
     if (
-      options.requireMoboVideoOutput &&
+      (options.requireMoboVideoOutput || options.requireIgpuNoDgpu) &&
       getMonitorPorts(mb.onboardVideoOutputs).length === 0
     ) {
       return false;
+    }
+    if (options.requireIgpuNoDgpu) {
+      const hasIgpuCpu = CPUS.some(
+        (cpu) =>
+          cpu.socket === mb.socket &&
+          mb.supportedCpuGenerations.includes(cpu.generation) &&
+          cpu.supportedMemory.includes(mb.memoryType) &&
+          cpu.integratedGraphics !== null,
+      );
+      if (!hasIgpuCpu) {
+        return false;
+      }
+    }
+    if (options.requireHighTdpCpuWithLowCooler) {
+      const hasHotCpu = CPUS.some(
+        (cpu) =>
+          cpu.socket === mb.socket &&
+          mb.supportedCpuGenerations.includes(cpu.generation) &&
+          cpu.supportedMemory.includes(mb.memoryType) &&
+          cpu.tdpWatts >= 105 &&
+          COOLERS.some(
+            (c) =>
+              c.supportedSockets.includes(mb.socket) &&
+              c.coolerStyle === 'box_low_profile' &&
+              c.maxTdpWatts < cpu.tdpWatts,
+          ),
+      );
+      if (!hasHotCpu) {
+        return false;
+      }
     }
     return true;
   });
@@ -195,23 +244,75 @@ export function createRandomWorkingRigState(
   const mb = pickRandom(chosenBucket, rng);
 
   // 2. Choose compatible CPU
-  const cpuCandidates = CPUS.filter(
+  let cpuCandidates = CPUS.filter(
     (cpu) =>
       cpu.socket === mb.socket &&
       mb.supportedCpuGenerations.includes(cpu.generation) &&
       cpu.supportedMemory.includes(mb.memoryType),
   );
+  if (options.requireIgpuNoDgpu) {
+    const igpuOnly = cpuCandidates.filter((c) => c.integratedGraphics !== null);
+    if (igpuOnly.length > 0) {
+      cpuCandidates = igpuOnly;
+    }
+  }
+  if (options.requireHighTdpCpuWithLowCooler) {
+    const hotCpus = cpuCandidates.filter(
+      (c) =>
+        c.tdpWatts >= 105 &&
+        COOLERS.some(
+          (cl) =>
+            cl.supportedSockets.includes(mb.socket) &&
+            cl.coolerStyle === 'box_low_profile' &&
+            cl.maxTdpWatts < c.tdpWatts,
+        ),
+    );
+    if (hotCpus.length > 0) {
+      cpuCandidates = hotCpus;
+    }
+  }
   const cpu = pickRandom(cpuCandidates, rng);
 
-  // 3. Choose adequate Cooler (maxTdpWatts >= cpu.tdpWatts)
-  let coolerCandidates = COOLERS.filter(
-    (c) =>
-      c.supportedSockets.includes(mb.socket) && c.maxTdpWatts >= cpu.tdpWatts,
+  // 3. Choose TDP-appropriate Cooler matching CoolerStyle tiers (or underpowered box cooler when requested)
+  const socketCoolers = COOLERS.filter((c) =>
+    c.supportedSockets.includes(mb.socket),
   );
-  if (coolerCandidates.length === 0) {
-    coolerCandidates = COOLERS.filter((c) =>
-      c.supportedSockets.includes(mb.socket),
+  let coolerCandidates = socketCoolers.filter((c) => c.maxTdpWatts >= cpu.tdpWatts);
+
+  if (options.requireHighTdpCpuWithLowCooler) {
+    const weakBoxCoolers = socketCoolers.filter(
+      (c) => c.coolerStyle === 'box_low_profile' && c.maxTdpWatts < cpu.tdpWatts,
     );
+    if (weakBoxCoolers.length > 0) {
+      coolerCandidates = weakBoxCoolers;
+    }
+  } else if (coolerCandidates.length > 0) {
+    let tierCoolers = coolerCandidates;
+    if (cpu.tdpWatts <= 65) {
+      tierCoolers = coolerCandidates.filter(
+        (c) =>
+          c.coolerStyle === 'box_low_profile' ||
+          c.coolerStyle === 'tower_single',
+      );
+    } else if (cpu.tdpWatts <= 125) {
+      tierCoolers = coolerCandidates.filter(
+        (c) =>
+          c.coolerStyle === 'tower_single' ||
+          (cpu.tdpWatts >= 120 &&
+            (c.coolerStyle === 'tower_dual' || c.coolerStyle === 'aio_liquid')),
+      );
+    } else {
+      tierCoolers = coolerCandidates.filter(
+        (c) =>
+          c.coolerStyle === 'tower_dual' || c.coolerStyle === 'aio_liquid',
+      );
+    }
+    if (tierCoolers.length > 0) {
+      coolerCandidates = tierCoolers;
+    }
+  }
+  if (coolerCandidates.length === 0) {
+    coolerCandidates = socketCoolers;
   }
   const cooler = pickRandom(coolerCandidates, rng);
 
@@ -235,16 +336,20 @@ export function createRandomWorkingRigState(
         }))
       : [{ slotIndex: 0, ramId: ramSpec.id, seated: true }];
 
-  // 5. Choose GPU (discrete GPU required when no iGPU / no mobo monitor ports / fault precondition)
+  // 5. Choose GPU (skip discrete GPU when requireIgpuNoDgpu; require when no iGPU / no mobo video / fault precondition)
   const mbMonitorPorts = getMonitorPorts(mb.onboardVideoOutputs);
-  const mustHaveDiscreteGpu = Boolean(
-    options.requireDiscreteGpu ||
-      options.requireGpuExternalPower ||
-      options.requireMoboVideoOutput ||
-      cpu.integratedGraphics === null ||
-      mbMonitorPorts.length === 0,
-  );
-  const useDiscreteGpu = mustHaveDiscreteGpu || rng() < 0.82;
+  const mustHaveDiscreteGpu =
+    !options.requireIgpuNoDgpu &&
+    Boolean(
+      options.requireDiscreteGpu ||
+        options.requireGpuExternalPower ||
+        options.requireMoboVideoOutput ||
+        cpu.integratedGraphics === null ||
+        mbMonitorPorts.length === 0,
+    );
+  const useDiscreteGpu = options.requireIgpuNoDgpu
+    ? false
+    : mustHaveDiscreteGpu || rng() < 0.78;
 
   let gpu = null;
   if (useDiscreteGpu) {
@@ -272,21 +377,32 @@ export function createRandomWorkingRigState(
     gpu = pickRandom(gpuCandidates, rng);
   }
 
-  // 6. Choose Storage Drives (primary OS drive + optional second clean drive)
+  // 6. Choose Storage Drives (showcase M.2 NVMe + 2.5" SATA SSD + 3.5" SATA HDD cleanly)
   const m2Catalog = STORAGE_DRIVES.filter((s) => s.interface === 'M2_NVME');
   const sataSsdCatalog = STORAGE_DRIVES.filter(
     (s) => s.interface === 'SATA_25_SSD',
+  );
+  const sataHddCatalog = STORAGE_DRIVES.filter(
+    (s) => s.interface === 'SATA_35_HDD',
   );
   const sataAllCatalog = STORAGE_DRIVES.filter(
     (s) => s.interface !== 'M2_NVME',
   );
 
   const canUseM2Primary =
-    !options.requireSataPrimaryDrive && mb.m2Slots > 0 && m2Catalog.length > 0;
-  const primarySpec =
-    canUseM2Primary && rng() < 0.55
+    !options.requireSataPrimaryDrive &&
+    !options.requireHddPrimaryDrive &&
+    mb.m2Slots > 0 &&
+    m2Catalog.length > 0;
+
+  const primarySpec = options.requireHddPrimaryDrive
+    ? pickRandom(sataHddCatalog, rng)
+    : canUseM2Primary && rng() < 0.55
       ? pickRandom(m2Catalog, rng)
-      : pickRandom(sataSsdCatalog.length > 0 ? sataSsdCatalog : sataAllCatalog, rng);
+      : pickRandom(
+          sataSsdCatalog.length > 0 ? sataSsdCatalog : sataAllCatalog,
+          rng,
+        );
 
   const primaryIsM2 = primarySpec.interface === 'M2_NVME';
   const drives: InstalledStorageDrive[] = [
@@ -303,12 +419,33 @@ export function createRandomWorkingRigState(
   let m2Used = primaryIsM2 ? 1 : 0;
   let sataUsed = primaryIsM2 ? 0 : 1;
 
-  if (options.requireTwoDrives) {
+  const addSecondaryDrive =
+    options.requireTwoDrives ||
+    options.requireHddPrimaryDrive ||
+    (!options.requireSataPrimaryDrive && rng() < 0.55);
+
+  if (addSecondaryDrive) {
     const canAddM2 = m2Used < mb.m2Slots && m2Catalog.length > 0;
-    const addM2Second = canAddM2 && rng() < 0.3;
-    const secondarySpec = addM2Second
-      ? pickRandom(m2Catalog, rng)
-      : pickRandom(sataAllCatalog, rng);
+    let secondarySpec;
+    if (options.requireHddPrimaryDrive) {
+      secondarySpec =
+        canAddM2 && rng() < 0.55
+          ? pickRandom(m2Catalog, rng)
+          : pickRandom(sataSsdCatalog, rng);
+    } else if (primaryIsM2) {
+      secondarySpec =
+        rng() < 0.65
+          ? pickRandom(sataHddCatalog, rng)
+          : pickRandom(sataSsdCatalog, rng);
+    } else if (options.requireTwoDrives) {
+      secondarySpec =
+        canAddM2 && rng() < 0.35
+          ? pickRandom(m2Catalog, rng)
+          : pickRandom(sataHddCatalog, rng);
+    } else {
+      secondarySpec = pickRandom(sataHddCatalog, rng);
+    }
+
     const secondaryIsM2 = secondarySpec.interface === 'M2_NVME';
     if (secondaryIsM2) {
       m2Used += 1;
@@ -379,7 +516,11 @@ export function createRandomWorkingRigState(
     activeZoomZone: 'overview',
     motherboardId: mb.id,
     cpuId: cpu.id,
+    cpuSeated: true,
+    thermalPasteApplied: true,
     coolerId: cooler.id,
+    coolerMounted: true,
+    cmosBatteryInstalled: true,
     gpuId: gpu?.id ?? null,
     gpuSeated: Boolean(gpu),
     psuId: psu.id,
@@ -398,6 +539,7 @@ export function createRandomWorkingRigState(
         target: monitorTarget,
         port: monitorPort,
       },
+      ethernetConnected: true,
       usbKeyboardConnected: true,
       usbMouseConnected: true,
       bootableUsbConnected: false,
@@ -429,6 +571,9 @@ export function createRandomWorkingRigState(
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt: null,
+      cpuTempC: 25,
+      rtcReset: false,
+      osIssues: [],
     },
     bios: {
       activeTab: 'main',
@@ -450,7 +595,11 @@ export function createEmptyRigState(): RigState {
     activeZoomZone: 'overview',
     motherboardId: null,
     cpuId: null,
+    cpuSeated: false,
+    thermalPasteApplied: false,
     coolerId: null,
+    coolerMounted: false,
+    cmosBatteryInstalled: false,
     gpuId: null,
     gpuSeated: false,
     psuId: null,
@@ -469,6 +618,7 @@ export function createEmptyRigState(): RigState {
         target: 'none',
         port: null,
       },
+      ethernetConnected: false,
       usbKeyboardConnected: false,
       usbMouseConnected: false,
       bootableUsbConnected: false,
@@ -500,6 +650,9 @@ export function createEmptyRigState(): RigState {
       },
       detectedDriveIds: [],
       effectiveRamSpeedMt: null,
+      cpuTempC: 25,
+      rtcReset: false,
+      osIssues: [],
     },
     bios: {
       activeTab: 'main',

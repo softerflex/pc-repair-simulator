@@ -13,13 +13,50 @@ import {
   isFaultResolved,
   type RigAction,
 } from '../engine';
-import type { RigState } from '../types/rig';
+import type { OsDiagnosticIssueCode, RigState } from '../types/rig';
 import { BiosScreen } from './BiosScreen';
 import { OsInstallerScreen } from './OsInstallerScreen';
 
 interface MonitorScreenProps {
   state: RigState;
   dispatch: Dispatch<RigAction>;
+}
+
+function getOsIssueDisplay(
+  code: OsDiagnosticIssueCode,
+  cpuTempC: number,
+  fallbackTitle: string,
+  fallbackDetail: string,
+): { title: string; detail: string } {
+  switch (code) {
+    case 'no_internet':
+      return {
+        title: 'Нет подключения к интернету',
+        detail: 'Сетевой кабель Ethernet не подключён',
+      };
+    case 'no_keyboard':
+      return {
+        title: 'Клавиатура не обнаружена',
+        detail: 'Устройство ввода USB HID отсутствует',
+      };
+    case 'no_mouse':
+      return {
+        title: 'Мышь не обнаружена',
+        detail: 'USB-манипулятор не обнаружен',
+      };
+    case 'rtc_time_error':
+      return {
+        title: '01.01.2000 · 00:00 — Ошибка системного времени',
+        detail: 'Сброс часов реального времени RTC',
+      };
+    case 'cpu_overheat':
+      return {
+        title: `Перегрев процессора (${cpuTempC} °C) · Включён троттлинг`,
+        detail: 'Критическая температура CPU · Снижена тактовая частота',
+      };
+    default:
+      return { title: fallbackTitle, detail: fallbackDetail };
+  }
 }
 
 export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
@@ -71,18 +108,12 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
         }
       } else if (
         screenPhase === 'post_error' &&
-        postResult.errorCode === 'cpu_fan_disconnected' &&
+        (postResult.errorCode === 'cpu_fan_disconnected' ||
+          postResult.errorCode === 'cooler_unmounted') &&
         event.key === 'F1'
       ) {
         event.preventDefault();
         dispatch({ type: 'ENTER_BIOS', activeTab: 'monitor' });
-      } else if (
-        screenPhase === 'post_error' &&
-        postResult.errorCode === 'missing_usb_mouse' &&
-        (event.key === 'Delete' || event.key === 'F2')
-      ) {
-        event.preventDefault();
-        dispatch({ type: 'ENTER_BIOS' });
       } else if (
         screenPhase === 'boot_error' &&
         (event.key === 'Delete' || event.key === 'F2')
@@ -144,6 +175,18 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
     : powerState === 'on' && postResult.videoSignal.hasSignal
       ? 'is-active'
       : 'is-standby';
+
+  const osIssues = postResult.osIssues ?? [];
+  const osIssueCodes = new Set<OsDiagnosticIssueCode>(
+    osIssues.map((issue) => issue.code),
+  );
+  const hasInternetIssue = osIssueCodes.has('no_internet');
+  const hasKeyboardIssue = osIssueCodes.has('no_keyboard');
+  const hasMouseIssue = osIssueCodes.has('no_mouse');
+  const hasRtcIssue =
+    osIssueCodes.has('rtc_time_error') || Boolean(postResult.rtcReset);
+  const hasOverheatIssue = osIssueCodes.has('cpu_overheat');
+  const cpuTempC = postResult.cpuTempC ?? 38;
 
   return (
     <div className="monitor-front-shell" aria-label="Экран монитора и ОС">
@@ -218,22 +261,17 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                   <div className="post-error-title">
                     {postResult.errorCode === 'missing_gpu_power'
                       ? 'VIDEO BIOS'
-                      : postResult.errorCode === 'missing_usb_keyboard'
-                        ? 'POST ERROR · AMI 98 (KEYBOARD)'
-                        : postResult.errorCode === 'missing_usb_mouse'
-                          ? 'POST ERROR · AMI 99 (USB POINTER)'
-                          : 'POST ERROR'}
+                      : postResult.errorCode === 'cooler_unmounted' ||
+                          postResult.errorCode === 'no_cooler'
+                        ? 'POST ERROR · CPU TEMPERATURE'
+                        : 'POST ERROR'}
                   </div>
                   <p className="post-error-msg">
-                    {postResult.errorMessageRu ??
-                      (postResult.errorCode === 'missing_usb_keyboard'
-                        ? 'Keyboard Error or No Keyboard Present. System Halted.'
-                        : postResult.errorCode === 'missing_usb_mouse'
-                          ? 'Mouse Error: USB Pointer Device Not Detected. System Halted.'
-                          : 'Hardware POST Error')}
+                    {postResult.errorMessageRu ?? 'Hardware POST Error'}
                   </p>
                 </div>
-                {postResult.errorCode === 'cpu_fan_disconnected' && (
+                {(postResult.errorCode === 'cpu_fan_disconnected' ||
+                  postResult.errorCode === 'cooler_unmounted') && (
                   <div className="post-actions">
                     <button
                       type="button"
@@ -241,30 +279,7 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                       className="btn btn-amber"
                       onClick={() => dispatch({ type: 'ENTER_BIOS', activeTab: 'monitor' })}
                     >
-                      [F1] Вход в UEFI BIOS
-                    </button>
-                  </div>
-                )}
-                {(postResult.errorCode === 'missing_usb_keyboard' ||
-                  postResult.errorCode === 'missing_usb_mouse') && (
-                  <div className="post-actions">
-                    {postResult.errorCode === 'missing_usb_mouse' && (
-                      <button
-                        type="button"
-                        data-testid="post-bios-btn"
-                        className="btn btn-sm btn-secondary"
-                        onClick={() => dispatch({ type: 'ENTER_BIOS' })}
-                      >
-                        [DEL / F2] UEFI BIOS
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      data-testid="post-restart-btn"
-                      className="btn btn-sm btn-secondary"
-                      onClick={() => dispatch({ type: 'RESTART' })}
-                    >
-                      Перезагрузить ПК (POST)
+                      [F1] Войти в UEFI BIOS
                     </button>
                   </div>
                 )}
@@ -314,11 +329,7 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
 
                 {!cables.usbKeyboardConnected && (
                   <div className="monitor-warn-banner">
-                    <span>
-                      {hideMonitorSpoilers
-                        ? 'USB-клавиатура не обнаружена.'
-                        : 'Внимание: USB-клавиатура не обнаружена. Подключите через заднюю панель ПК (БП и Rear I/O).'}
-                    </span>
+                    <span>USB-клавиатура не обнаружена.</span>
                   </div>
                 )}
 
@@ -443,23 +454,149 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
 
             {screenPhase === 'os_desktop' && (
               <div className="os-desktop-screen">
-                {!cables.usbMouseConnected && (
-                  <div className="monitor-warn-banner">
-                    <span>
-                      {hideMonitorSpoilers
-                        ? 'USB-мышь не обнаружена.'
-                        : 'USB-мышь не подключена. Подключите через заднюю панель ПК (БП и Rear I/O).'}
-                    </span>
-                  </div>
-                )}
-
                 <div className="os-desktop-window">
                   <div className="os-window-bar">
                     <span>{installedOsConfig.osEditionLabelRu} — Рабочий стол</span>
-                    <span className="badge badge-ok">Система работает</span>
+                    <span
+                      data-testid="os-status-badge"
+                      className={`badge ${osIssues.length > 0 ? 'badge-error' : 'badge-ok'}`}
+                    >
+                      {osIssues.length > 0
+                        ? `Ошибки системы (${osIssues.length})`
+                        : 'Система работает'}
+                    </span>
                   </div>
+
                   <div className="os-window-body">
-                    <h4>Сведения о системе (Демоэкзамен)</h4>
+                    {osIssues.length > 0 && (
+                      <div
+                        className="os-alerts-stack"
+                        aria-label="Уведомления об ошибках системы"
+                      >
+                        {osIssues.map((issue) => {
+                          const display = getOsIssueDisplay(
+                            issue.code,
+                            cpuTempC,
+                            issue.titleRu,
+                            issue.detailRu,
+                          );
+                          return (
+                            <div
+                              key={issue.code}
+                              role="alert"
+                              data-testid={`os-error-${issue.code}`}
+                              className={`os-alert-card os-alert-${issue.severity}`}
+                            >
+                              <span className="os-alert-marker" aria-hidden="true">
+                                !
+                              </span>
+                              <div className="os-alert-text">
+                                <strong>{display.title}</strong>
+                                <span>{display.detail}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="os-diag-section">
+                      <h4 className="os-diag-heading">Состояние системы</h4>
+                      <div className="os-diag-grid">
+                        <div className="os-diag-item">
+                          <span
+                            className={`os-diag-dot ${hasInternetIssue ? 'is-err' : 'is-ok'}`}
+                            aria-hidden="true"
+                          />
+                          <div className="os-diag-item-body">
+                            <span className="os-diag-label">Сеть (Ethernet)</span>
+                            <strong
+                              className={hasInternetIssue ? 'os-diag-err' : 'os-diag-ok'}
+                            >
+                              {hasInternetIssue
+                                ? 'Нет подключения'
+                                : 'Подключено (1 Гбит/с)'}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="os-diag-item">
+                          <span
+                            className={`os-diag-dot ${hasKeyboardIssue ? 'is-err' : 'is-ok'}`}
+                            aria-hidden="true"
+                          />
+                          <div className="os-diag-item-body">
+                            <span className="os-diag-label">Клавиатура</span>
+                            <strong
+                              className={hasKeyboardIssue ? 'os-diag-err' : 'os-diag-ok'}
+                            >
+                              {hasKeyboardIssue
+                                ? 'Не обнаружена'
+                                : 'USB HID подключена'}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="os-diag-item">
+                          <span
+                            className={`os-diag-dot ${hasMouseIssue ? 'is-err' : 'is-ok'}`}
+                            aria-hidden="true"
+                          />
+                          <div className="os-diag-item-body">
+                            <span className="os-diag-label">Мышь</span>
+                            <strong
+                              className={hasMouseIssue ? 'os-diag-err' : 'os-diag-ok'}
+                            >
+                              {hasMouseIssue
+                                ? 'Не обнаружена'
+                                : 'USB HID подключена'}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="os-diag-item">
+                          <span
+                            className={`os-diag-dot ${hasRtcIssue ? 'is-err' : 'is-ok'}`}
+                            aria-hidden="true"
+                          />
+                          <div className="os-diag-item-body">
+                            <span className="os-diag-label">Системное время (RTC)</span>
+                            <strong
+                              className={hasRtcIssue ? 'os-diag-err' : 'os-diag-ok'}
+                            >
+                              {hasRtcIssue ? '01.01.2000 · 00:00' : '14.12.2026'}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="os-diag-item">
+                          <span
+                            className={`os-diag-dot ${hasOverheatIssue ? 'is-err' : 'is-ok'}`}
+                            aria-hidden="true"
+                          />
+                          <div className="os-diag-item-body">
+                            <span className="os-diag-label">Охлаждение CPU</span>
+                            <strong
+                              className={hasOverheatIssue ? 'os-diag-err' : 'os-diag-ok'}
+                            >
+                              {hasOverheatIssue
+                                ? `${cpuTempC} °C · Перегрев`
+                                : `${cpuTempC} °C · Норма`}
+                            </strong>
+                          </div>
+                        </div>
+
+                        <div className="os-diag-item">
+                          <span className="os-diag-dot is-ok" aria-hidden="true" />
+                          <div className="os-diag-item-body">
+                            <span className="os-diag-label">Накопители</span>
+                            <strong>{postResult.detectedDriveIds.length} обнаружено</strong>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <h4 className="os-sys-heading">Сведения о системе</h4>
                     <div className="os-sys-grid">
                       <div>
                         <span>Узел / Пользователь:</span>
@@ -468,11 +605,13 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                         </strong>
                       </div>
                       <div>
-                        <span>Сеть (Ethernet):</span>
+                        <span>Конфигурация IP:</span>
                         <strong>
-                          {installedOsConfig.networkMode === 'dhcp'
-                            ? 'DHCP (автоматически)'
-                            : `${installedOsConfig.ipAddress} / ${installedOsConfig.subnetMask} (GW ${installedOsConfig.gateway})`}
+                          {hasInternetIssue
+                            ? 'Интерфейс отключён (Link Down)'
+                            : installedOsConfig.networkMode === 'dhcp'
+                              ? 'DHCP (автоматически)'
+                              : `${installedOsConfig.ipAddress} / ${installedOsConfig.subnetMask} (GW ${installedOsConfig.gateway})`}
                         </strong>
                       </div>
                       <div>
@@ -508,10 +647,6 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                             : 'Системный том'}
                         </strong>
                       </div>
-                      <div>
-                        <span>Обнаружено накопителей:</span>
-                        <strong>{postResult.detectedDriveIds.length}</strong>
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -520,21 +655,65 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                   <span className="os-start-pill">
                     Пуск · {installedOsConfig.osEditionLabelRu}
                   </span>
-                  <div className="os-taskbar-actions">
-                    <button
-                      type="button"
-                      className="btn btn-xs btn-secondary"
-                      onClick={() => dispatch({ type: 'RESTART' })}
-                    >
-                      Перезагрузка
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-xs btn-danger"
-                      onClick={() => dispatch({ type: 'POWER_OFF' })}
-                    >
-                      Завершение работы
-                    </button>
+                  <div className="os-taskbar-right">
+                    <div className="os-tray">
+                      <span
+                        data-testid="os-taskbar-net"
+                        className={`os-tray-net ${hasInternetIssue ? 'is-err' : 'is-ok'}`}
+                        title={
+                          hasInternetIssue
+                            ? 'Нет подключения к интернету'
+                            : 'Ethernet 1 Гбит/с подключён'
+                        }
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          width="12"
+                          height="12"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="2"
+                            y="2.5"
+                            width="12"
+                            height="8.5"
+                            rx="1.5"
+                            stroke="currentColor"
+                            strokeWidth="1.4"
+                          />
+                          <path
+                            d="M5.5 13.5h5M8 11v2.5"
+                            stroke="currentColor"
+                            strokeWidth="1.4"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                        <span>{hasInternetIssue ? 'Нет сети' : '1 Гбит/с'}</span>
+                      </span>
+                      <span
+                        data-testid="os-taskbar-clock"
+                        className={`os-tray-clock ${hasRtcIssue ? 'is-err' : ''}`}
+                      >
+                        {hasRtcIssue ? '01.01.2000 00:00' : '14.12.2026'}
+                      </span>
+                    </div>
+                    <div className="os-taskbar-actions">
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-secondary"
+                        onClick={() => dispatch({ type: 'RESTART' })}
+                      >
+                        Перезагрузка
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-danger"
+                        onClick={() => dispatch({ type: 'POWER_OFF' })}
+                      >
+                        Завершение работы
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

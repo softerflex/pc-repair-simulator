@@ -15,7 +15,9 @@ export {
 
 export {
   POST_CODE_REFERENCE,
+  computeCpuTemperatureC,
   computeInitialScreenPhaseAfterPost,
+  computeOsDiagnosticIssues,
   evaluatePost,
   evaluateVideoSignal,
   getDetectedDriveIds,

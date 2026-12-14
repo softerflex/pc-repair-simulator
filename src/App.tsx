@@ -85,7 +85,11 @@ export default function App() {
       ? FAULT_CATALOG[state.activeFaultId].titleRu
       : null;
 
-  const monitorTabBadge = MOBILE_MONITOR_BADGE[state.screenPhase];
+  const monitorTabBadge =
+    state.screenPhase === 'os_desktop' &&
+    (state.postResult.osIssues?.length ?? 0) > 0
+      ? { label: 'ОС ERR', tone: 'err' as const }
+      : MOBILE_MONITOR_BADGE[state.screenPhase];
 
   const hasNoticeBanners = Boolean(
     faultResolved || isPowerSafetyNotice || compatBannerMessage,

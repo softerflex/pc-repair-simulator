@@ -585,9 +585,9 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await assertNoQuickJumpTabs(page);
     await assertDeprecatedControlsRemoved(page);
 
-    // Random scenario button prominent & scenario selector lists all 24 fault scenarios (+1 placeholder)
+    // Random scenario button prominent & scenario selector lists all 37 fault scenarios (+1 placeholder)
     await expect(page.getByTestId('random-fault-btn')).toBeVisible();
-    await expect(page.locator('[data-testid="fault-select"] option')).toHaveCount(25);
+    await expect(page.locator('[data-testid="fault-select"] option')).toHaveCount(38);
 
     // Direct-click all 5 inspectable 3D case nodes and return via system-unit-back-btn
     const zones: Array<{
@@ -613,10 +613,12 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       await expect(page.locator('.scene3d-leader-tag')).toHaveCount(0);
       if (item.zone === 'cpu_ram') {
         await expect(page.getByTestId('svg-cpu-fan-plug')).toContainText('CPU_FAN 4-pin');
+        await expect(page.getByTestId('svg-cooler-mount')).toBeVisible();
       } else if (item.zone === 'power_panel') {
         await expect(page.getByTestId('svg-atx-24pin-plug')).toContainText('ATX_PWR1 24-pin');
         await expect(page.getByTestId('svg-eps-cpu-plug')).toContainText('CPU_PWR1 8-pin');
         await expect(page.getByTestId('svg-fpanel-pwr-plug')).toContainText('JFP1 / F_PANEL');
+        await expect(page.getByTestId('svg-cmos-battery')).toBeVisible();
       } else if (item.zone === 'gpu_pcie') {
         await expect(page.getByTestId('svg-gpu-seat')).toContainText('PCIe x16');
         await expect(page.getByTestId('svg-gpu-power-plug')).toContainText('PCIe 6+2 pin');
@@ -628,6 +630,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
         await expect(page.getByTestId('svg-psu-switch')).toContainText('I / O');
         await expect(page.getByTestId('svg-usb-keyboard')).toBeVisible();
         await expect(page.getByTestId('svg-usb-mouse')).toBeVisible();
+        await expect(page.getByTestId('svg-ethernet')).toBeVisible();
         await expect(page.getByTestId('svg-bootable-usb')).toBeVisible();
         await expect(page.getByTestId('scene3d-zoom-readout')).toContainText('1.0×');
 
@@ -914,8 +917,8 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('post-codes-ref-btn').click();
     await expect(page.getByTestId('post-codes-modal')).toBeVisible();
     await expect(page.getByTestId('post-codes-modal')).toContainText('d6');
-    await expect(page.getByTestId('post-codes-modal')).toContainText('98');
-    await expect(page.getByTestId('post-codes-modal')).toContainText('99');
+    await expect(page.getByTestId('post-codes-modal')).toContainText('F2');
+    await expect(page.getByTestId('post-codes-modal')).toContainText('A0');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('post-codes-modal')).toBeHidden();
     await expect(biosScreen).toBeVisible();
@@ -1246,21 +1249,22 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       expect(result, `Bounds issues at ${contextLabel}`).toEqual([]);
     }
 
-    // 1. 4-drive 3D storage close-up geometry check on desktop (zero bottom strip under case)
+    // 1. 4-drive 3D storage close-up geometry check on desktop (working preset already has 2.5" SSD + 3.5" HDD; add 2 M.2 NVMe)
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.getByTestId('workbench-toggle-btn').click();
     await page.getByTestId('catalog-category-storage').click();
+    await expect(page.getByTestId('catalog-item-ssd-m2-970evo-500')).toContainText('M.2 NVMe');
+    await expect(page.getByTestId('catalog-item-hdd-sata-barracuda-2000')).toContainText('3.5" SATA HDD');
     await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
     await page.getByTestId('catalog-item-ssd-m2-980pro-1000').click();
-    await page.getByTestId('catalog-item-hdd-sata-barracuda-2000').click();
     await expect(page.locator('[data-testid^="workbench-remove-drive-"]')).toHaveCount(4);
     await page.getByTestId('workbench-close-btn').click();
 
     await openZoneFromOverview(page, 'case-node-storage', 'storage');
     await expect(page.locator('[data-testid^="closeup-strip-"]')).toHaveCount(0);
     await expect(page.getByTestId('svg-sata-data-drive-1')).toBeVisible();
-    await expect(page.getByTestId('svg-sata-data-drive-4')).toBeVisible();
+    await expect(page.getByTestId('svg-sata-data-drive-2')).toBeVisible();
     await assert3DSceneClean(page, 'storage (4 drives)');
 
     // 2. Two OS drives + F12 Boot Menu override -> os_desktop displays exact booted drive
@@ -1279,7 +1283,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('os-next-btn').click();
     await page.getByTestId('os-license-checkbox').check();
     await page.getByTestId('os-next-btn').click();
-    await page.getByTestId('os-drive-drive-2').click();
+    await page.getByTestId('os-drive-drive-3').click();
     await page.getByTestId('os-format-btn').click();
     await page.getByTestId('os-install-btn').click();
     await page.getByTestId('os-to-oobe-btn').click();
@@ -1297,7 +1301,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
 
     await desktop.getByRole('button', { name: 'Перезагрузка' }).click();
     await page.getByTestId('post-bootmenu-btn').click();
-    await page.getByTestId('boot-menu-item-drive-2').click();
+    await page.getByTestId('boot-menu-item-drive-3').click();
     await expect(desktop).toBeVisible();
     await expect(desktop).toContainText('[M2_1] Samsung 970 EVO Plus');
 
@@ -1320,7 +1324,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('os-next-btn').click();
     await page.getByTestId('os-license-checkbox').check();
     await page.getByTestId('os-next-btn').click();
-    await page.getByTestId('os-drive-drive-2').click();
+    await page.getByTestId('os-drive-drive-3').click();
     await page.getByTestId('os-format-btn').click();
     await expect(page.getByTestId('os-gpt-partition-table')).toBeVisible();
     await assertMonitorInnerBounds(
@@ -1401,11 +1405,10 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     }
     await page.getByTestId('system-unit-back-btn').click();
 
-    // 3. 4 simultaneous SATA drives fit cleanly with zero overlapping pins
+    // 3. 4 simultaneous SATA drives fit cleanly with zero overlapping pins (working preset has 2 SATA drives; add 2 more)
     await page.getByTestId('workbench-toggle-btn').click();
     await page.getByTestId('catalog-category-storage').click();
     await page.getByTestId('catalog-item-ssd-sata-mx500-500').click();
-    await page.getByTestId('catalog-item-hdd-sata-wdblue-1000').click();
     await page.getByTestId('catalog-item-hdd-sata-barracuda-2000').click();
     await page.getByTestId('workbench-close-btn').click();
     await openZoneFromOverview(page, 'case-node-storage', 'storage');
