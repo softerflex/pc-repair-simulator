@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Зазор между `CPU_PWR1 8-pin` и слотом `DIMM_A1` / Fixed `CPU_PWR1 8-pin` Clearance From `DIMM_A1`
+
+### 🇷🇺 Русский
+- **Исправлено:**
+  - Разъём питания процессора `CPU_PWR1 8-pin` и его шелкография сдвинуты левее и выше (`x = -0.42, y = 1.72`, верхний радиатор VRM до `x = -0.71`), полностью устранив касание и наложение на верхнюю защёлку слота оперативной памяти `DIMM_A1`.
+
+### 🇬🇧 English
+- **Fixed:**
+  - Relocated the `CPU_PWR1 8-pin` EPS header and silkscreen further left and higher (`x = -0.42, y = 1.72`, top VRM heatsink ending at `x = -0.71`), eliminating all overlap with the upper retention latch of `DIMM_A1`.
+
+---
+
 ## [2026-12-14] — Точность 3D-геометрии: тумблер БП, посадка GPU в PCIe x16, слот M.2_1 со стикером поверх чипов и разнесение CPU_PWR1 / CPU_FAN / 3D Hardware Precision: PSU Rocker Tilt, Flush PCIe x16 GPU Seating, M.2_1 Layered Drive & Separated CPU_PWR1 / CPU_FAN Headers
 
 ### 🇷🇺 Русский

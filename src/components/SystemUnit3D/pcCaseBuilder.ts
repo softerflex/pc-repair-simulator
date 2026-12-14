@@ -247,12 +247,12 @@ function createMotherboardTexture(
     };
 
     // Crisp unobstructed high-contrast PCB silkscreen labels
-    // 1) CPU_PWR1 8-pin (above EPS header at x=-0.26, y=1.68, clear of top VRM ending at x=-0.51)
+    // 1) CPU_PWR1 8-pin (above EPS header at x=-0.42, y=1.72 — wide clear gap from both top VRM & DIMM_A1!)
     drawSilkBadge(
       MOTHERBOARD_PORT_LABELS.cpuPwr8Pin.silkscreen,
-      mbXToPx(-0.26),
-      mbYToPy(1.85),
-      26,
+      mbXToPx(-0.42),
+      mbYToPy(1.905),
+      24,
     );
 
     // 2) CPU_FAN 4-pin (cleanly separated to the right above CPU_FAN header at x=+0.58, y=1.79)
@@ -2166,7 +2166,7 @@ export function buildPcCaseScene(
     addBox(mbGroup, 0.36, 1.18, 0.38, matBrushedAlum, -1.88, 1.24, -0.46);
     // Finned VRM Heatsinks (top & left of CPU socket) + ferrite choke cubes & solid capacitors
     addBox(mbGroup, 0.22, 0.88, 0.24, matDarkHeatsink, -1.52, 1.05, -0.53);
-    addBox(mbGroup, 0.82, 0.18, 0.22, matDarkHeatsink, -0.92, 1.72, -0.54);
+    addBox(mbGroup, 0.66, 0.18, 0.22, matDarkHeatsink, -1.04, 1.72, -0.54);
     for (let vi = 0; vi < 5; vi += 1) {
       addBox(
         mbGroup,
@@ -3372,12 +3372,12 @@ export function buildPcCaseScene(
   };
 
   if (mb) {
-    // 4a. CPU_PWR1 (4+4 pin EPS 12V) at top-right of CPU VRM (cleanly separated from CPU_FAN at x=+0.58!)
-    const epsPos = new THREE.Vector3(-0.26, 1.68, -0.61);
+    // 4a. CPU_PWR1 (4+4 pin EPS 12V) cleanly separated between top VRM (x<=-0.71) & DIMM_A1 (x>=-0.11)!
+    const epsPos = new THREE.Vector3(-0.42, 1.72, -0.61);
     const epsGroup = new THREE.Group();
     epsGroup.name = 'cpu-pwr1-header';
     powerGroup.add(epsGroup);
-    addBox(epsGroup, 0.38, 0.16, 0.12, matPlasticBlack, epsPos.x, epsPos.y, epsPos.z + 0.02);
+    addBox(epsGroup, 0.34, 0.15, 0.12, matPlasticBlack, epsPos.x, epsPos.y, epsPos.z + 0.02);
 
     const epsDetailGroup = registerZoneDetail('power_panel', new THREE.Group());
     epsGroup.add(epsDetailGroup);
@@ -3386,12 +3386,12 @@ export function buildPcCaseScene(
     for (let col = 0; col < 4; col += 1) {
       for (let row = 0; row < 2; row += 1) {
         const pin = new THREE.Mesh(
-          trackGeom(new THREE.BoxGeometry(0.03, 0.03, 0.1)),
+          trackGeom(new THREE.BoxGeometry(0.028, 0.028, 0.1)),
           matGold,
         );
         pin.position.set(
-          epsPos.x - 0.12 + col * 0.08,
-          epsPos.y - 0.034 + row * 0.068,
+          epsPos.x - 0.105 + col * 0.07,
+          epsPos.y - 0.032 + row * 0.064,
           epsPos.z + 0.06,
         );
         epsDetailGroup.add(pin);
@@ -3399,15 +3399,15 @@ export function buildPcCaseScene(
     }
 
     const epsConnectedPos = new THREE.Vector3(epsPos.x, epsPos.y, epsPos.z + 0.12);
-    const epsUnpluggedPos = new THREE.Vector3(epsPos.x + 0.18, epsPos.y + 0.1, epsPos.z + 0.36);
+    const epsUnpluggedPos = new THREE.Vector3(epsPos.x + 0.08, epsPos.y + 0.08, epsPos.z + 0.36);
     const epsPlugGroup = new THREE.Group();
     epsDetailGroup.add(epsPlugGroup);
-    addBox(epsPlugGroup, 0.36, 0.16, 0.17, matPlugDark, 0, 0, 0);
+    addBox(epsPlugGroup, 0.32, 0.15, 0.17, matPlugDark, 0, 0, 0);
     // Molded 4+4 split seam & side retention locking clip on EPS plug
-    addBox(epsPlugGroup, 0.015, 0.17, 0.175, matCaseTrim, 0, 0, 0);
-    addBox(epsPlugGroup, 0.13, 0.038, 0.15, matCaseTrim, 0, 0.09, -0.01);
-    addBox(epsPlugGroup, 0.48, 0.28, 0.34, matHitProxy, 0, 0, 0);
-    addBox(epsDetailGroup, 0.52, 0.3, 0.36, matHitProxy, epsPos.x, epsPos.y, epsPos.z + 0.08);
+    addBox(epsPlugGroup, 0.015, 0.16, 0.175, matCaseTrim, 0, 0, 0);
+    addBox(epsPlugGroup, 0.12, 0.036, 0.15, matCaseTrim, 0, 0.085, -0.01);
+    addBox(epsPlugGroup, 0.44, 0.26, 0.34, matHitProxy, 0, 0, 0);
+    addBox(epsDetailGroup, 0.46, 0.28, 0.36, matHitProxy, epsPos.x, epsPos.y, epsPos.z + 0.08);
 
     const epsWireSpecs = [
       { dy: 0.04, mat: matWireYellow },
