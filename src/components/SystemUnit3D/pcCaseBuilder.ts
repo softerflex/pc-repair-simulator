@@ -247,33 +247,33 @@ function createMotherboardTexture(
     };
 
     // Crisp unobstructed high-contrast PCB silkscreen labels
-    // 1) CPU_FAN 4-pin (above top header at x=-0.34, clear of VRM heatsink ending at x=-0.51)
-    drawSilkBadge(
-      MOTHERBOARD_PORT_LABELS.cpuFan4Pin.silkscreen,
-      mbXToPx(-0.37),
-      mbYToPy(1.85),
-      30,
-    );
-
-    // 2) CPU_PWR1 8-pin (top-right of EPS header at x=-0.18, clear of DIMM latches)
+    // 1) CPU_PWR1 8-pin (above EPS header at x=-0.26, y=1.68, clear of top VRM ending at x=-0.51)
     drawSilkBadge(
       MOTHERBOARD_PORT_LABELS.cpuPwr8Pin.silkscreen,
-      mbXToPx(0.08),
+      mbXToPx(-0.26),
       mbYToPy(1.85),
-      30,
+      26,
+    );
+
+    // 2) CPU_FAN 4-pin (cleanly separated to the right above CPU_FAN header at x=+0.58, y=1.79)
+    drawSilkBadge(
+      MOTHERBOARD_PORT_LABELS.cpuFan4Pin.silkscreen,
+      mbXToPx(0.58),
+      mbYToPy(1.92),
+      26,
     );
 
     // 3) ATX_PWR1 24-pin (above right 24-pin header at x=0.76, y=0.56, clear of plug/grommet)
     drawSilkBadge('ATX_PWR1', mbXToPx(0.72), mbYToPy(1.23), 30);
     drawSilkBadge('24-pin', mbXToPx(0.72), mbYToPy(1.13), 28);
 
-    // 4) DIMM slots bank header + individual slot labels below slots
+    // 4) DIMM slots bank header (tucked cleanly in open corridor between CPU_PWR1 & CPU_FAN) + slot labels below
     const dimmNames = getDimmSlotNames(slotCount);
     drawSilkBadge(
       MOTHERBOARD_PORT_LABELS.dimm.silkscreen,
-      mbXToPx(0.21),
-      mbYToPy(1.71),
-      30,
+      mbXToPx(0.16),
+      mbYToPy(1.86),
+      24,
     );
     const dimmStartX = slotCount === 2 ? 0.06 : -0.06;
     const dimmStepX = slotCount === 2 ? 0.26 : 0.175;
@@ -301,12 +301,18 @@ function createMotherboardTexture(
       34,
     );
 
-    // 6) M.2 beside M.2 socket (clear of chipset heatsink & CMOS battery)
+    // 6) Primary M.2_1 cleanly above M.2_1 slot (between CPU SOCKET y=0.54 and GPU top y=-0.07)
     drawSilkBadge(
-      MOTHERBOARD_PORT_LABELS.m2.silkscreen,
+      `${MOTHERBOARD_PORT_LABELS.m2.silkscreen}_1 · NVMe`,
+      mbXToPx(-0.98),
+      mbYToPy(0.425),
+      26,
+    );
+    drawSilkBadge(
+      `${MOTHERBOARD_PORT_LABELS.m2.silkscreen}_2`,
       mbXToPx(-0.02),
-      mbYToPy(-0.31),
-      32,
+      mbYToPy(-0.35),
+      22,
     );
 
     // 7) SATA (SATA1..4) above right-angle SATA header block on lower-right PCB
@@ -521,6 +527,65 @@ function createLabelTexture(
     fitFontSize(ctx, subtitle, maxTextW, subMaxPx, subMinPx, 'Consolas, monospace', 700);
     ctx.fillText(subtitle, padLeft, h * 0.72);
   });
+}
+
+/** Dedicated 1:1 aspect-matched factory M.2 2280 NVMe brand label sticker (face 0.58 × 0.145 = 4.00 -> 1024 × 256) */
+function createM2StickerTexture(
+  slotLabel: string,
+  driveName: string,
+  capacityGb: number,
+): THREE.CanvasTexture {
+  return createCanvasTexture(
+    `m2Sticker:${slotLabel}|${driveName}|${capacityGb}`,
+    1024,
+    256,
+    (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#181d25');
+      grad.addColorStop(0.55, '#12161c');
+      grad.addColorStop(1, '#1d2430');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Architectural brand accent stripe on left edge + subtle metallic border
+      ctx.fillStyle = '#d95f18';
+      ctx.fillRect(0, 0, 26, h);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(26, 0, 6, h);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.42)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+
+      // Right micro spec pill ('NVMe M.2')
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.1)';
+      ctx.fillRect(w - 196, 30, 166, 62);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.32)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(w - 196, 30, 166, 62);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '800 32px Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('NVMe M.2', w - 113, 62);
+
+      // Main title & subtitle cleanly unobstructed
+      const padLeft = 54;
+      const maxTitleW = w - padLeft - 216;
+      const maxSubW = w - padLeft - 36;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+
+      const title = `[${slotLabel}] ${driveName}`;
+      ctx.fillStyle = '#ffffff';
+      fitFontSize(ctx, title, maxTitleW, 66, 34, '"Segoe UI", sans-serif', 800);
+      ctx.fillText(title, padLeft, 92);
+
+      const subtitle = `${capacityGb} GB · M.2 2280 PCIe NVMe SSD`;
+      ctx.fillStyle = '#cbd5e1';
+      fitFontSize(ctx, subtitle, maxSubW, 42, 24, 'Consolas, monospace', 700);
+      ctx.fillText(subtitle, padLeft, 184);
+    },
+  );
 }
 
 /** Dedicated 1:1 square-ish anodized top cover for 2.5" SATA SSD (face 0.78 × 0.84 -> 768 × 832) */
@@ -2316,6 +2381,23 @@ export function buildPcCaseScene(
       addBox(sataHeaderGroup, 0.05, 0.08, 0.09, matCaseInner, 0.91, sy, -0.59);
       addBox(mbSataGoldPins, 0.06, 0.028, 0.065, matGold, 0.915, sy, -0.59);
     }
+
+    // Permanent Primary M.2_1 M-Key Socket & 2280 Standoff between CPU Cooler (y≈0.54) and GPU PCIe x16 (y=-0.14)
+    const primaryM2X = -0.98;
+    const primaryM2Y = 0.24;
+    const m2BaseSocket = new THREE.Group();
+    m2BaseSocket.name = 'mobo-m2-1-socket';
+    mbGroup.add(m2BaseSocket);
+    addBox(m2BaseSocket, 0.09, 0.21, 0.075, matPlasticBlack, primaryM2X + 0.41, primaryM2Y, -0.618);
+    addBox(m2BaseSocket, 0.035, 0.155, 0.03, matGold, primaryM2X + 0.365, primaryM2Y, -0.605);
+    // Brass 2280 standoff boss on left end of M.2_1 bay
+    const m2Standoff = new THREE.Mesh(
+      trackGeom(new THREE.CylinderGeometry(0.034, 0.034, 0.052, 12)),
+      matGold,
+    );
+    m2Standoff.rotation.x = Math.PI / 2;
+    m2Standoff.position.set(primaryM2X - 0.385, primaryM2Y, -0.625);
+    m2BaseSocket.add(m2Standoff);
   }
 
   // ==================== 3. CPU SOCKET, THERMAL PASTE, 4 COOLER STYLES, CPU_FAN & DIMM RAM ====================
@@ -3002,45 +3084,49 @@ export function buildPcCaseScene(
     });
   }
 
-  // CPU_FAN 4-pin PWM Header & Animated Plug (shown ONLY in cpu_ram close-up!)
-  const cpuFanPos = new THREE.Vector3(-0.34, 1.66, -0.61);
+  // CPU_FAN 4-pin PWM Header (cleanly separated at x=+0.58, y=+1.79 clear of DIMM_B2 latch & CPU_PWR1!)
+  const cpuFanPos = new THREE.Vector3(0.58, 1.79, -0.61);
   if (mb) {
-    const fanHeaderGroup = registerZoneDetail('cpu_ram', new THREE.Group());
-    cpuRamGroup.add(fanHeaderGroup);
-
-    addBox(fanHeaderGroup, 0.34, 0.13, 0.08, matLatchIvory, cpuFanPos.x, cpuFanPos.y, cpuFanPos.z);
+    // Persistent white 4-pin PWM header housing visible across all zones (spoiler-free base)
+    const fanBaseGroup = new THREE.Group();
+    fanBaseGroup.name = 'cpu-fan-header';
+    cpuRamGroup.add(fanBaseGroup);
+    addBox(fanBaseGroup, 0.3, 0.11, 0.08, matLatchIvory, cpuFanPos.x, cpuFanPos.y, cpuFanPos.z);
     addBox(
-      fanHeaderGroup,
-      0.24,
-      0.04,
-      0.14,
+      fanBaseGroup,
+      0.22,
+      0.036,
+      0.13,
       matLatchIvory,
       cpuFanPos.x,
-      cpuFanPos.y + 0.06,
-      cpuFanPos.z + 0.03,
+      cpuFanPos.y + 0.05,
+      cpuFanPos.z + 0.028,
     );
+
+    const fanHeaderGroup = registerZoneDetail('cpu_ram', new THREE.Group());
+    fanBaseGroup.add(fanHeaderGroup);
     for (let p = 0; p < 4; p += 1) {
       const pin = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 8)),
+        trackGeom(new THREE.CylinderGeometry(0.013, 0.013, 0.13, 8)),
         matGold,
       );
       pin.rotation.x = Math.PI / 2;
-      pin.position.set(cpuFanPos.x - 0.105 + p * 0.07, cpuFanPos.y, cpuFanPos.z + 0.07);
+      pin.position.set(cpuFanPos.x - 0.09 + p * 0.06, cpuFanPos.y, cpuFanPos.z + 0.065);
       fanHeaderGroup.add(pin);
     }
 
     if (cooler) {
-      const fanPlugConnectedPos = new THREE.Vector3(cpuFanPos.x, cpuFanPos.y, cpuFanPos.z + 0.1);
+      const fanPlugConnectedPos = new THREE.Vector3(cpuFanPos.x, cpuFanPos.y, cpuFanPos.z + 0.095);
       const fanPlugUnpluggedPos = new THREE.Vector3(
-        cpuFanPos.x + 0.24,
-        cpuFanPos.y + 0.12,
-        cpuFanPos.z + 0.34,
+        cpuFanPos.x + 0.16,
+        cpuFanPos.y + 0.08,
+        cpuFanPos.z + 0.32,
       );
       const fanPlugGroup = new THREE.Group();
       fanHeaderGroup.add(fanPlugGroup);
-      addBox(fanPlugGroup, 0.32, 0.13, 0.14, matPlugDark, 0, 0, 0);
+      addBox(fanPlugGroup, 0.28, 0.115, 0.135, matPlugDark, 0, 0, 0);
 
-      // Dynamic 3-wire curved PWM fan cable tracking both cooler mount & plug slide!
+      // Dynamic 3-wire curved PWM fan cable routing smoothly over the DIMM bank from cooler to CPU_FAN (+0.46, 1.77)!
       const wireColors = [matWireBlack, matWireYellow, matWireBlue];
       const fanWireMeshes = wireColors.map((wMat) => {
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), wMat);
@@ -3054,19 +3140,24 @@ export function buildPcCaseScene(
           .add(coolerWireLocalOffset);
         const plug = fanPlugGroup.position;
         fanWireMeshes.forEach((mesh, wi) => {
-          const dy = (wi - 1) * 0.025;
+          const dy = (wi - 1) * 0.022;
           const prev = mesh.geometry;
           mesh.geometry = new THREE.TubeGeometry(
             new THREE.CatmullRomCurve3([
               new THREE.Vector3(origin.x, origin.y + dy, origin.z),
               new THREE.Vector3(
-                (origin.x + plug.x) / 2,
-                Math.max(origin.y, plug.y) + 0.14 + dy,
-                (origin.z + plug.z) / 2 + 0.08,
+                origin.x * 0.65 + plug.x * 0.35,
+                Math.max(origin.y, plug.y) + 0.12 + dy,
+                Math.max(origin.z, plug.z) + 0.12,
+              ),
+              new THREE.Vector3(
+                origin.x * 0.2 + plug.x * 0.8,
+                plug.y + 0.1 + dy,
+                plug.z + 0.14,
               ),
               new THREE.Vector3(plug.x, plug.y + dy, plug.z + 0.06),
             ]),
-            14,
+            16,
             0.011,
             6,
             false,
@@ -3079,9 +3170,9 @@ export function buildPcCaseScene(
       // Generous static hitbox spanning both header & unplugged plug pose
       addBox(
         fanHeaderGroup,
-        0.58,
-        0.34,
-        0.48,
+        0.54,
+        0.32,
+        0.46,
         matHitProxy,
         (cpuFanPos.x + fanPlugUnpluggedPos.x) / 2,
         (cpuFanPos.y + fanPlugUnpluggedPos.y) / 2,
@@ -3102,8 +3193,8 @@ export function buildPcCaseScene(
           const fanTooltip = nextState.cables.cpuFanConnected
             ? 'CPU_FAN 4-pin (подключён) — нажмите, чтобы отсоединить вентилятор'
             : 'CPU_FAN 4-pin (отключён) — нажмите, чтобы подключить кулер CPU';
-          tagInteractive(fanHeaderGroup, 'svg-cpu-fan-plug', fanAction, undefined, fanTooltip);
-          nextInteractive.push(fanHeaderGroup);
+          tagInteractive(fanBaseGroup, 'svg-cpu-fan-plug', fanAction, undefined, fanTooltip);
+          nextInteractive.push(fanBaseGroup);
 
           nextHotspots.push({
             id: 'cpu-fan-plug',
@@ -3111,7 +3202,7 @@ export function buildPcCaseScene(
             label: MOTHERBOARD_PORT_LABELS.cpuFan4Pin.label,
             ariaLabel: 'Разъём вентилятора CPU_FAN 4-pin — нажмите для подключения или снятия',
             tooltipRu: fanTooltip,
-            worldPos: new THREE.Vector3(-0.34, 1.98, -0.42),
+            worldPos: new THREE.Vector3(0.96, 1.94, -0.36),
             anchorWorldPos: (nextState.cables.cpuFanConnected
               ? fanPlugConnectedPos
               : fanPlugUnpluggedPos
@@ -3281,11 +3372,12 @@ export function buildPcCaseScene(
   };
 
   if (mb) {
-    // 4a. CPU_PWR1 (4+4 pin EPS 12V) at top-right of CPU VRM
-    const epsPos = new THREE.Vector3(-0.18, 1.66, -0.61);
+    // 4a. CPU_PWR1 (4+4 pin EPS 12V) at top-right of CPU VRM (cleanly separated from CPU_FAN at x=+0.58!)
+    const epsPos = new THREE.Vector3(-0.26, 1.68, -0.61);
     const epsGroup = new THREE.Group();
+    epsGroup.name = 'cpu-pwr1-header';
     powerGroup.add(epsGroup);
-    addBox(epsGroup, 0.42, 0.18, 0.12, matPlasticBlack, epsPos.x, epsPos.y, epsPos.z + 0.02);
+    addBox(epsGroup, 0.38, 0.16, 0.12, matPlasticBlack, epsPos.x, epsPos.y, epsPos.z + 0.02);
 
     const epsDetailGroup = registerZoneDetail('power_panel', new THREE.Group());
     epsGroup.add(epsDetailGroup);
@@ -3294,12 +3386,12 @@ export function buildPcCaseScene(
     for (let col = 0; col < 4; col += 1) {
       for (let row = 0; row < 2; row += 1) {
         const pin = new THREE.Mesh(
-          trackGeom(new THREE.BoxGeometry(0.032, 0.032, 0.1)),
+          trackGeom(new THREE.BoxGeometry(0.03, 0.03, 0.1)),
           matGold,
         );
         pin.position.set(
-          epsPos.x - 0.135 + col * 0.09,
-          epsPos.y - 0.036 + row * 0.072,
+          epsPos.x - 0.12 + col * 0.08,
+          epsPos.y - 0.034 + row * 0.068,
           epsPos.z + 0.06,
         );
         epsDetailGroup.add(pin);
@@ -3307,15 +3399,15 @@ export function buildPcCaseScene(
     }
 
     const epsConnectedPos = new THREE.Vector3(epsPos.x, epsPos.y, epsPos.z + 0.12);
-    const epsUnpluggedPos = new THREE.Vector3(epsPos.x + 0.44, epsPos.y + 0.08, epsPos.z + 0.36);
+    const epsUnpluggedPos = new THREE.Vector3(epsPos.x + 0.18, epsPos.y + 0.1, epsPos.z + 0.36);
     const epsPlugGroup = new THREE.Group();
     epsDetailGroup.add(epsPlugGroup);
-    addBox(epsPlugGroup, 0.4, 0.18, 0.18, matPlugDark, 0, 0, 0);
+    addBox(epsPlugGroup, 0.36, 0.16, 0.17, matPlugDark, 0, 0, 0);
     // Molded 4+4 split seam & side retention locking clip on EPS plug
-    addBox(epsPlugGroup, 0.016, 0.19, 0.185, matCaseTrim, 0, 0, 0);
-    addBox(epsPlugGroup, 0.14, 0.04, 0.16, matCaseTrim, 0, 0.1, -0.01);
-    addBox(epsPlugGroup, 0.52, 0.3, 0.34, matHitProxy, 0, 0, 0);
-    addBox(epsDetailGroup, 0.56, 0.32, 0.38, matHitProxy, epsPos.x, epsPos.y, epsPos.z + 0.08);
+    addBox(epsPlugGroup, 0.015, 0.17, 0.175, matCaseTrim, 0, 0, 0);
+    addBox(epsPlugGroup, 0.13, 0.038, 0.15, matCaseTrim, 0, 0.09, -0.01);
+    addBox(epsPlugGroup, 0.48, 0.28, 0.34, matHitProxy, 0, 0, 0);
+    addBox(epsDetailGroup, 0.52, 0.3, 0.36, matHitProxy, epsPos.x, epsPos.y, epsPos.z + 0.08);
 
     const epsWireSpecs = [
       { dy: 0.04, mat: matWireYellow },
@@ -3707,10 +3799,11 @@ export function buildPcCaseScene(
       applyEntranceSlide('gpu', gpuEntranceWrap, 0);
 
       const gpuPivot = new THREE.Group();
+      gpuPivot.name = 'gpu-pivot';
       gpuPivot.position.set(-2.08, pcieY, -0.55);
       gpuEntranceWrap.add(gpuPivot);
 
-      // Prominent segmented gleaming gold PCIe x16 edge connector along -Z back/bottom edge
+      // Prominent segmented gleaming gold PCIe x16 edge connector centered squarely at local y=0 inside the PCIe x16 slot!
       const pcieGoldTex = trackTex(createGoldFingersTexture(false, 0.26));
       const matPcieGoldFace = trackMat(
         new THREE.MeshStandardMaterial({
@@ -3722,7 +3815,7 @@ export function buildPcCaseScene(
         }),
       );
       const pcieEdgeShort = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.36, 0.15, 0.32)),
+        trackGeom(new THREE.BoxGeometry(0.27, 0.11, 0.24)),
         [
           matGold,
           matGold,
@@ -3732,11 +3825,12 @@ export function buildPcCaseScene(
           matPcieGoldFace,
         ],
       );
-      pcieEdgeShort.position.set(0.5, -0.14, -0.04);
+      pcieEdgeShort.name = 'gpu-pcie-edge-short';
+      pcieEdgeShort.position.set(0.495, 0.0, -0.02);
       gpuPivot.add(pcieEdgeShort);
 
       const pcieEdgeLong = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(1.12, 0.15, 0.32)),
+        trackGeom(new THREE.BoxGeometry(1.16, 0.11, 0.24)),
         [
           matGold,
           matGold,
@@ -3746,25 +3840,29 @@ export function buildPcCaseScene(
           matPcieGoldFace,
         ],
       );
-      pcieEdgeLong.position.set(1.32, -0.14, -0.04);
+      pcieEdgeLong.name = 'gpu-pcie-edge-long';
+      pcieEdgeLong.position.set(1.29, 0.0, -0.02);
       gpuPivot.add(pcieEdgeLong);
 
+      // Horizontal GPU PCB slab running straight & level into the dead center of the PCIe x16 slot (local y = 0)
+      addBox(gpuPivot, 2.24, 0.04, 0.9, matPlasticBlack, 1.14, 0.0, 0.53);
+
       // Silver steel rear PCIe I/O expansion bracket + retaining thumbscrew
-      addBox(gpuPivot, 0.05, 0.44, 0.92, matBrushedAlum, 0.0, -0.1, 0.46);
+      addBox(gpuPivot, 0.05, 0.42, 0.92, matBrushedAlum, 0.0, -0.11, 0.46);
       const gpuScrew = new THREE.Mesh(
         trackGeom(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 12)),
         matChrome,
       );
       gpuScrew.rotation.z = Math.PI / 2;
-      gpuScrew.position.set(-0.04, 0.06, 0.84);
+      gpuScrew.position.set(-0.04, 0.05, 0.84);
       gpuPivot.add(gpuScrew);
 
-      // Dark anodized top backplate with subtle airflow vent strips
-      addBox(gpuPivot, 2.26, 0.05, 0.94, matDarkHeatsink, 1.15, 0.09, 0.54);
+      // Dark anodized top backplate directly above GPU PCB with subtle airflow vent strips
+      addBox(gpuPivot, 2.26, 0.045, 0.94, matDarkHeatsink, 1.15, 0.045, 0.54);
       for (let gv = 0; gv < 4; gv += 1) {
-        addBox(gpuPivot, 0.14, 0.055, 0.44, matPlasticBlack, 1.56 + gv * 0.16, 0.095, 0.54);
+        addBox(gpuPivot, 0.14, 0.05, 0.44, matPlasticBlack, 1.56 + gv * 0.16, 0.05, 0.54);
       }
-      // Main graphite shroud body with PCIe 6+2 pin silkscreen next to 8-pin receptacle
+      // Main graphite cooler shroud hanging cleanly below the GPU PCB (local y ∈ [-0.30, 0.0])
       const gpuLabelTex = trackTex(
         createGpuLabelTexture(
           shortGpuName(gpu.name),
@@ -3780,7 +3878,7 @@ export function buildPcCaseScene(
         }),
       );
       const gpuShroud = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(2.26, 0.32, 0.92)),
+        trackGeom(new THREE.BoxGeometry(2.26, 0.3, 0.92)),
         [
           matCaseOuter,
           matCaseOuter,
@@ -3790,7 +3888,7 @@ export function buildPcCaseScene(
           matCaseOuter,
         ],
       );
-      gpuShroud.position.set(1.15, -0.09, 0.54);
+      gpuShroud.position.set(1.15, -0.15, 0.54);
       gpuPivot.add(gpuShroud);
 
       // Dual Axial Fans mounted on lower intake shroud (-Y face)
@@ -3800,11 +3898,11 @@ export function buildPcCaseScene(
           matCaseTrim,
         );
         ring.rotation.x = Math.PI / 2;
-        ring.position.set(fx, -0.26, 0.54);
+        ring.position.set(fx, -0.31, 0.54);
         gpuPivot.add(ring);
 
         const gRotor = new THREE.Group();
-        gRotor.position.set(fx, -0.26, 0.54);
+        gRotor.position.set(fx, -0.31, 0.54);
         const gHub = new THREE.Mesh(
           trackGeom(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 14)),
           matCaseTrim,
@@ -3834,7 +3932,7 @@ export function buildPcCaseScene(
       let gpuPwrTween: ReturnType<typeof registerTween> | null = null;
       const gpuPowerAction: RigAction = { type: 'TOGGLE_GPU_POWER' };
       const recX = 1.92;
-      const recY = 0.02;
+      const recY = -0.04;
       const recZ = 1.01;
       const identityQuat = new THREE.Quaternion();
 
@@ -3937,13 +4035,13 @@ export function buildPcCaseScene(
         pcieLatchPivot.rotation.y = THREE.MathUtils.lerp(0.98, 0, p);
         gpuPivot.position.set(
           -2.08,
-          THREE.MathUtils.lerp(pcieY + 0.18, pcieY, p),
-          THREE.MathUtils.lerp(-0.18, -0.55, p),
+          THREE.MathUtils.lerp(pcieY + 0.12, pcieY, p),
+          THREE.MathUtils.lerp(-0.26, -0.55, p),
         );
         gpuPivot.rotation.set(
-          THREE.MathUtils.lerp(-0.14, 0, p),
-          THREE.MathUtils.lerp(-0.16, 0, p),
-          THREE.MathUtils.lerp(0.12, 0, p),
+          THREE.MathUtils.lerp(-0.12, 0, p),
+          THREE.MathUtils.lerp(-0.13, 0, p),
+          THREE.MathUtils.lerp(0.06, 0, p),
         );
         syncGpuPowerTransform?.();
       });
@@ -3985,14 +4083,14 @@ export function buildPcCaseScene(
             // Compute settled target plug anchor position cleanly for pin placement
             const targetPivotPos = new THREE.Vector3(
               -2.08,
-              nextState.gpuSeated ? pcieY : pcieY + 0.18,
-              nextState.gpuSeated ? -0.55 : -0.18,
+              nextState.gpuSeated ? pcieY : pcieY + 0.12,
+              nextState.gpuSeated ? -0.55 : -0.26,
             );
             const targetPivotQuat = new THREE.Quaternion().setFromEuler(
               new THREE.Euler(
-                nextState.gpuSeated ? 0 : -0.14,
-                nextState.gpuSeated ? 0 : -0.16,
-                nextState.gpuSeated ? 0 : 0.12,
+                nextState.gpuSeated ? 0 : -0.12,
+                nextState.gpuSeated ? 0 : -0.13,
+                nextState.gpuSeated ? 0 : 0.06,
               ),
             );
             const settledRec = new THREE.Vector3(recX, recY, recZ)
@@ -4119,50 +4217,81 @@ export function buildPcCaseScene(
     const isHdd = spec?.interface === 'SATA_35_HDD';
 
     if (isM2 && mb) {
-      // M.2 2280 NVMe mounted cleanly on lower-center motherboard PCB (zero overlap with chipset heatsink or CMOS battery, clearly visible in storage close-up!)
-      const m2Y = -0.48 - m2RenderIdx * 0.22;
+      // Primary M.2_1 mounted between CPU Cooler (y≈0.54) and GPU PCIe x16 (y=-0.14); secondary M.2_2 cleanly below GPU!
+      const isPrimaryM2 = m2RenderIdx === 0;
+      const m2X = isPrimaryM2 ? -0.98 : -0.02;
+      const m2Y = isPrimaryM2 ? 0.24 : -0.52 - (m2RenderIdx - 1) * 0.24;
       m2RenderIdx += 1;
-      const m2X = -0.02;
 
       const m2Group = new THREE.Group();
+      m2Group.name = isPrimaryM2 ? 'm2-drive-primary' : `m2-drive-${m2RenderIdx}`;
       storageGroup.add(m2Group);
       applyEntranceSlide(`drive:${drive.instanceId}`, m2Group, 0);
 
-      // M.2 M-Key socket + gold pins + realistic controller & NAND flash packages
-      addBox(m2Group, 0.09, 0.19, 0.08, matPlasticBlack, m2X + 0.34, m2Y, -0.61);
-      addBox(m2Group, 0.04, 0.14, 0.03, matGold, m2X + 0.3, m2Y, -0.585);
-      // M.2 stick body (1:1 aspect ratio 0.68 × 0.16 = 4.25 -> 1088 × 256)
-      const m2LabelTex = trackTex(
-        createLabelTexture(
+      // Secondary M.2 socket housing & brass standoff (primary M.2_1 socket is permanently mounted on mbGroup!)
+      if (!isPrimaryM2) {
+        addBox(m2Group, 0.09, 0.21, 0.075, matPlasticBlack, m2X + 0.41, m2Y, -0.618);
+        addBox(m2Group, 0.035, 0.155, 0.03, matGold, m2X + 0.365, m2Y, -0.605);
+      }
+
+      // Layer 1 (z = -0.592): Dark matte M.2 2280 PCB + gleaming gold M-Key contact fingers on right edge
+      addBox(m2Group, 0.8, 0.19, 0.024, matPlugDark, m2X, m2Y, -0.592);
+      addBox(m2Group, 0.055, 0.155, 0.026, matGold, m2X + 0.375, m2Y, -0.592);
+
+      // Layer 2 (z = -0.574): Physical silver NVMe Controller IC + DRAM + dual dark NAND Flash ICs UNDERNEATH the sticker!
+      // Controller peeks out cleanly on the right side near the socket; NAND packages peek slightly above & below sticker edges!
+      const controllerChip = addBox(
+        m2Group,
+        0.13,
+        0.158,
+        0.018,
+        matBrushedAlum,
+        m2X + 0.255,
+        m2Y,
+        -0.574,
+      );
+      controllerChip.name = 'm2-controller-chip';
+      addBox(m2Group, 0.075, 0.148, 0.018, matPlasticBlack, m2X + 0.125, m2Y, -0.574);
+      addBox(m2Group, 0.18, 0.162, 0.018, matPlasticBlack, m2X - 0.05, m2Y, -0.574);
+      addBox(m2Group, 0.18, 0.162, 0.018, matPlasticBlack, m2X - 0.245, m2Y, -0.574);
+
+      // Layer 3 (z = -0.560, ON TOP OF ALL CHIPS!): Crisp 1:1 factory brand label sticker (100% unobstructed!)
+      const m2StickerTex = trackTex(
+        createM2StickerTexture(
           drive.slotLabel,
-          `${spec?.capacityGb ?? 0}GB NVMe`,
-          '#1b2028',
-          '#f8fafc',
-          '#1f7a4c',
-          1088,
-          256,
+          spec?.name ?? drive.storageId,
+          spec?.capacityGb ?? 0,
         ),
       );
-      const m2Mat = trackMat(
-        new THREE.MeshStandardMaterial({ map: m2LabelTex, roughness: 0.45 }),
+      const m2StickerMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: m2StickerTex,
+          roughness: 0.42,
+          metalness: 0.08,
+        }),
       );
-      const stickMesh = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.68, 0.16, 0.035)),
-        [matPlugDark, matPlugDark, matPlugDark, matPlugDark, m2Mat, matPlugDark],
+      const stickerMesh = new THREE.Mesh(
+        trackGeom(new THREE.BoxGeometry(0.58, 0.145, 0.008)),
+        [
+          matPlugDark,
+          matPlugDark,
+          matPlugDark,
+          matPlugDark,
+          m2StickerMat,
+          matPlugDark,
+        ],
       );
-      stickMesh.position.set(m2X, m2Y, -0.585);
-      m2Group.add(stickMesh);
-      // Silver NVMe controller chip + twin dark NAND packages
-      addBox(m2Group, 0.1, 0.11, 0.015, matBrushedAlum, m2X + 0.16, m2Y, -0.562);
-      addBox(m2Group, 0.15, 0.12, 0.015, matPlasticBlack, m2X - 0.04, m2Y, -0.562);
-      addBox(m2Group, 0.15, 0.12, 0.015, matPlasticBlack, m2X - 0.22, m2Y, -0.562);
-      // Retaining standoff screw on left
+      stickerMesh.name = 'm2-brand-sticker';
+      stickerMesh.position.set(m2X - 0.035, m2Y, -0.56);
+      m2Group.add(stickerMesh);
+
+      // Chrome Phillips retaining screw clamping left notch of M.2 2280 PCB onto standoff
       const screw = new THREE.Mesh(
-        trackGeom(new THREE.CylinderGeometry(0.038, 0.038, 0.055, 12)),
+        trackGeom(new THREE.CylinderGeometry(0.038, 0.038, 0.044, 14)),
         matChrome,
       );
       screw.rotation.x = Math.PI / 2;
-      screw.position.set(m2X - 0.34, m2Y, -0.578);
+      screw.position.set(m2X - 0.385, m2Y, -0.578);
       m2Group.add(screw);
       continue;
     }
@@ -5620,6 +5749,7 @@ export function buildPcCaseScene(
   switchHitBox.name = 'psu-switch-hit';
 
   const rockerPivot = new THREE.Group();
+  rockerPivot.name = 'psu-rocker-pivot';
   rockerPivot.position.set(-0.07, -1.74, -0.04);
   switchGroup.add(rockerPivot);
 
@@ -5664,7 +5794,8 @@ export function buildPcCaseScene(
       matO.emissiveIntensity = 0;
       return;
     }
-    rockerPivot.rotation.z = THREE.MathUtils.lerp(-0.28, 0.28, p);
+    // Rear wall faces -X: rotation.z = -0.28 presses upper half 'I' (y > 0) INWARD (+X); +0.28 presses 'O' (y < 0) INWARD!
+    rockerPivot.rotation.z = THREE.MathUtils.lerp(0.28, -0.28, p);
     matI.emissiveIntensity = p * 0.68;
     matO.emissiveIntensity = (1 - p) * 0.68;
   });
@@ -5682,7 +5813,7 @@ export function buildPcCaseScene(
       matO.emissiveIntensity = 0;
     } else if (!animate) {
       // Ensure emissives and tilt reflect exact state immediately on zone entry!
-      rockerPivot.rotation.z = THREE.MathUtils.lerp(-0.28, 0.28, rockerTarget);
+      rockerPivot.rotation.z = THREE.MathUtils.lerp(0.28, -0.28, rockerTarget);
       matI.emissiveIntensity = rockerTarget * 0.68;
       matO.emissiveIntensity = (1 - rockerTarget) * 0.68;
     }

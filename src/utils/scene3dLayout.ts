@@ -34,10 +34,10 @@ export const CASE_CAMERA_PRESETS: Record<ZoomZoneId, CameraPreset> = {
     maxOrbitPitch: 0.22,
   },
   power_panel: {
-    // Frames CPU_PWR1 8-pin, ATX_PWR1 24-pin, JFP1/F_PANEL, BAT1 CR2032 holder & loose coin battery on PSU shroud
-    position: [1.08, 0.24, 3.74],
-    target: [0.14, 0.2, -0.58],
-    fov: 40,
+    // Frames CPU_PWR1 8-pin, separated CPU_FAN 4-pin, ATX_PWR1 24-pin, JFP1/F_PANEL & BAT1 CR2032 cleanly
+    position: [1.06, 0.36, 3.96],
+    target: [0.14, 0.32, -0.58],
+    fov: 41,
     maxOrbitYaw: 0.34,
     maxOrbitPitch: 0.22,
   },
@@ -50,10 +50,10 @@ export const CASE_CAMERA_PRESETS: Record<ZoomZoneId, CameraPreset> = {
     maxOrbitPitch: 0.28,
   },
   storage: {
-    // Closer, brighter framing of SATA drive bays (7-pin Data + 15-pin Power), motherboard SATA1..4 & M.2 NVMe
-    position: [0.18, 0.22, 3.68],
-    target: [0.96, 0.14, -0.16],
-    fov: 39,
+    // Frames SATA drive bays (7-pin Data + 15-pin Power), motherboard SATA1..4 headers AND primary M.2_1 bay cleanly
+    position: [0.02, 0.24, 4.32],
+    target: [0.46, 0.16, -0.2],
+    fov: 41,
     maxOrbitYaw: 0.34,
     maxOrbitPitch: 0.22,
   },

@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Точность 3D-геометрии: тумблер БП, посадка GPU в PCIe x16, слот M.2_1 со стикером поверх чипов и разнесение CPU_PWR1 / CPU_FAN / 3D Hardware Precision: PSU Rocker Tilt, Flush PCIe x16 GPU Seating, M.2_1 Layered Drive & Separated CPU_PWR1 / CPU_FAN Headers
+
+### 🇷🇺 Русский
+- **Исправлено:**
+  - **Тумблер питания БП (`I / O`):** исправлена полярность наклона клавиши — в положении «I» (вкл., зелёный) верхняя половина `I` физически утапливается внутрь (`-0.28 рад`), а `O` выступает наружу; в положении «O» (выкл., красный) внутрь утапливается `O` (`+0.28 рад`), а `I` выступает наружу (на обзоре `0` без спойлеров).
+  - **Посадка видеокарты в слоте PCIe x16 (`gpu_pcie`):** контактная гребёнка (`pcieEdgeShort`/`pcieEdgeLong`) и текстолит видеокарты выровнены точно по центру разъёма PCIe x16 и ключу слота (`y = -0.14`) — при защёлкнутом состоянии видеокарта стоит ровно и вплотную, а при снятии фиксатора наглядно приподнимается из слота.
+  - **Слот `M.2_1` между кулером CPU и видеокартой и реалистичный накопитель M.2 NVMe:** основной слот `M.2_1` (с пустым разъёмом M-Key, стойкой крепления и маркировкой `M.2_1 · NVMe`) перенесён на классическое место между сокетом CPU и видеокартой (`M.2_2` ниже GPU); сам M.2 2280 собран в 3 слоя — тёмная плата с золотыми контактами, видимые по краям микросхемы контроллера и NAND-памяти под наклейкой, и чёткий неперекрытый заводской стикер поверх чипов (`1024×256`).
+  - **Разнесены разъёмы `CPU_PWR1 8-pin` и `CPU_FAN 4-pin`:** колодка `CPU_PWR1 8-pin` (`x = -0.26`) и разъём `CPU_FAN 4-pin` (`x = +0.58`) полностью разведены по верхнему краю материнской платы (метка `DIMM` аккуратно между ними, 3-жильный PWM-шлейф проходит дугой без наложений на заголовки, штекеры и шелкографию).
+- **Проверено:**
+  - Пройдены все **175/175** unit-тестов Vitest (включая проверку полярности наклона тумблера БП `ON < 0` / `OFF > 0` / `overview === 0`) и **12/12** E2E-тестов Playwright в Chrome (1.7 мин, все 37 сценариев, 0 ошибок консоли/страницы), визуально проверены все 8 контрольных ракурсов и живой деплой.
+
+### 🇬🇧 English
+- **Fixed:**
+  - **PSU Rocker Switch (`I / O`) Tilt Polarity:** inverted rocker tilt direction so ON (`I` lit green) physically presses `I` inward (`-0.28 rad`) with `O` protruding, while OFF (`O` lit red) presses `O` inward (`+0.28 rad`) with `I` protruding (`overview` stays neutral `0`).
+  - **Straight & Flush GPU Seating in PCIe x16 Slot (`gpu_pcie`):** aligned `pcieEdgeShort`, `pcieEdgeLong`, and the GPU PCB squarely inside the PCIe x16 cavity and notch (`y = -0.14`) when seated, with a clear tilted lift-out pose and open latch when unseated.
+  - **Primary `M.2_1` Bay Between CPU Cooler & GPU + 3-Layer Realistic M.2 NVMe:** relocated `M.2_1` (with permanent M-Key socket, brass standoff, and `M.2_1 · NVMe` silkscreen) between CPU socket and GPU (`M.2_2` below GPU); built realistic 3-layer M.2 2280 geometry (dark PCB + gold M-Key edge, controller/NAND ICs peeking around edges underneath, and a crisp 100% unobstructed `1024×256` factory label sticker on top).
+  - **Separated `CPU_PWR1 8-pin` & `CPU_FAN 4-pin` Headers:** spaced `CPU_PWR1 8-pin` (`x = -0.26`) and `CPU_FAN 4-pin` (`x = +0.58`) cleanly across the top motherboard edge with `DIMM` neatly between them, arched 3-wire PWM fan routing, and zero header/plug/silkscreen overlap in `cpu_ram` and `power_panel`.
+- **Verified:**
+  - All **175/175** Vitest unit tests (including PSU rocker polarity verification) and **12/12** Playwright Chrome E2E specs (1.7m, all 37 scenarios, 0 console/page errors) passed; visually audited all 8 targeted Chrome views plus live Vercel production.
+
+---
+
 ## [2026-12-14] — Звуковые сигналы победы и ошибки техники безопасности / Victory Chime & Power-Safety Error Audio Cues
 
 ### 🇷🇺 Русский

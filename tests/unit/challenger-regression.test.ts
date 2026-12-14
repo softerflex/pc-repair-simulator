@@ -1085,5 +1085,31 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
         built.dispose();
       }
     });
+
+    it('enforces physically accurate PSU rocker switch tilt polarity (ON presses I inward < 0, OFF presses O inward > 0, overview neutral 0)', () => {
+      let state = rigReducer(createWorkingRigState(), {
+        type: 'SET_ZOOM_ZONE',
+        zone: 'psu_io',
+      });
+      const built = buildPcCaseScene(state);
+      try {
+        const rocker = built.root.getObjectByName('psu-rocker-pivot');
+        expect(rocker).toBeDefined();
+        // ON (psuSwitchOn === true): I (+Y) pressed inward (+X) => rotation.z < 0 (-0.28 rad)
+        expect(rocker!.rotation.z).toBeLessThan(-0.2);
+
+        // OFF (psuSwitchOn === false): O (-Y) pressed inward (+X) => rotation.z > 0 (+0.28 rad)
+        state = rigReducer(state, { type: 'TOGGLE_PSU_SWITCH', on: false });
+        built.applyRigState(state, false);
+        expect(rocker!.rotation.z).toBeGreaterThan(0.2);
+
+        // Overview snaps neutral 0 (zero spoiler)
+        state = rigReducer(state, { type: 'SET_ZOOM_ZONE', zone: 'overview' });
+        built.applyRigState(state, false);
+        expect(rocker!.rotation.z).toBe(0);
+      } finally {
+        built.dispose();
+      }
+    });
   });
 });
