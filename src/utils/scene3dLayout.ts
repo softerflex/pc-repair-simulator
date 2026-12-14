@@ -56,14 +56,178 @@ export const CASE_CAMERA_PRESETS: Record<ZoomZoneId, CameraPreset> = {
     maxOrbitPitch: 0.22,
   },
   psu_io: {
-    // Tighter full-height rear framing for Rear I/O, USB, GPU outputs, PSU IEC C14 & Rocker Switch
-    position: [-8.18, -0.04, 0.52],
-    target: [-2.24, -0.04, -0.02],
-    fov: 43,
+    // Full-height rear framing showing Rear I/O, USB, GPU outputs, PSU IEC C14/Switch AND workbench desk beside tower
+    position: [-8.75, 0.42, 0.42],
+    target: [-2.24, -0.18, -0.02],
+    fov: 45,
     maxOrbitYaw: 0.32,
     maxOrbitPitch: 0.2,
   },
 };
+
+export interface CameraZoomBounds {
+  minZoom: number;
+  maxZoom: number;
+  maxPanHorizontal: number;
+  maxPanVertical: number;
+}
+
+/**
+ * Per-zone camera zoom and pan bounds.
+ * `psu_io` allows deep 2.8x macro inspection with full vertical pan from top Rear I/O
+ * down to middle GPU ports, bottom PSU IEC C14 / I-O switch, and loose cables on the desk.
+ */
+export const CASE_CAMERA_ZOOM_BOUNDS: Record<ZoomZoneId, CameraZoomBounds> = {
+  overview: {
+    minZoom: 1.0,
+    maxZoom: 1.8,
+    maxPanHorizontal: 1.15,
+    maxPanVertical: 0.95,
+  },
+  cpu_ram: {
+    minZoom: 1.0,
+    maxZoom: 2.2,
+    maxPanHorizontal: 0.95,
+    maxPanVertical: 0.85,
+  },
+  power_panel: {
+    minZoom: 1.0,
+    maxZoom: 2.2,
+    maxPanHorizontal: 1.05,
+    maxPanVertical: 1.1,
+  },
+  gpu_pcie: {
+    minZoom: 1.0,
+    maxZoom: 2.2,
+    maxPanHorizontal: 1.05,
+    maxPanVertical: 0.85,
+  },
+  storage: {
+    minZoom: 1.0,
+    maxZoom: 2.2,
+    maxPanHorizontal: 1.05,
+    maxPanVertical: 1.0,
+  },
+  psu_io: {
+    minZoom: 1.0,
+    maxZoom: 2.8,
+    maxPanHorizontal: 1.65,
+    maxPanVertical: 2.15,
+  },
+};
+
+export function clampCameraZoom(zoom: number, zone: ZoomZoneId): number {
+  const bounds = CASE_CAMERA_ZOOM_BOUNDS[zone];
+  if (!Number.isFinite(zoom)) {
+    return bounds.minZoom;
+  }
+  return Math.max(bounds.minZoom, Math.min(bounds.maxZoom, zoom));
+}
+
+export function computeZoomStep(
+  currentZoom: number,
+  deltaY: number,
+  zone: ZoomZoneId,
+): number {
+  const safeCurrent = clampCameraZoom(currentZoom, zone);
+  if (!Number.isFinite(deltaY) || deltaY === 0) {
+    return safeCurrent;
+  }
+  const clampedDelta = Math.max(-240, Math.min(240, deltaY));
+  const factor = Math.exp(-clampedDelta * 0.0018);
+  return clampCameraZoom(safeCurrent * factor, zone);
+}
+
+export function computeCameraDistanceForZoom(
+  baseDistance: number,
+  zoom: number,
+  zone: ZoomZoneId,
+): number {
+  const safeDist =
+    Number.isFinite(baseDistance) && baseDistance > 0.25 ? baseDistance : 1;
+  const safeZoom = clampCameraZoom(zoom, zone);
+  return safeDist / safeZoom;
+}
+
+export function clampCameraPan(
+  panH: number,
+  panV: number,
+  zoom: number,
+  zone: ZoomZoneId,
+): { panH: number; panV: number } {
+  const bounds = CASE_CAMERA_ZOOM_BOUNDS[zone];
+  const safeZoom = clampCameraZoom(zoom, zone);
+  const safeH = Number.isFinite(panH) ? panH : 0;
+  const safeV = Number.isFinite(panV) ? panV : 0;
+
+  // Automatically ease pan back to center when zoomed out to 1.0x
+  if (safeZoom <= bounds.minZoom + 0.01) {
+    return { panH: 0, panV: 0 };
+  }
+
+  const panRamp = Math.max(0.25, (bounds.maxZoom - bounds.minZoom) * 0.55);
+  const panScale = Math.min(1, Math.max(0, (safeZoom - bounds.minZoom) / panRamp));
+  const limitH = bounds.maxPanHorizontal * panScale;
+  const limitV = bounds.maxPanVertical * panScale;
+
+  return {
+    panH: Math.max(-limitH, Math.min(limitH, safeH)),
+    panV: Math.max(-limitV, Math.min(limitV, safeV)),
+  };
+}
+
+/**
+ * Computes next pan offsets when zooming with the mouse wheel so zooming IN
+ * glides smoothly toward the port under the cursor, and zooming OUT smoothly
+ * re-centers to the default framing.
+ */
+export function computeZoomPanOnWheel(params: {
+  panH: number;
+  panV: number;
+  prevZoom: number;
+  nextZoom: number;
+  ndcX: number;
+  ndcY: number;
+  baseDistance: number;
+  fovDeg: number;
+  aspect: number;
+  zone: ZoomZoneId;
+}): { panH: number; panV: number } {
+  const {
+    panH,
+    panV,
+    prevZoom,
+    nextZoom,
+    ndcX,
+    ndcY,
+    baseDistance,
+    fovDeg,
+    aspect,
+    zone,
+  } = params;
+  const safePrev = clampCameraZoom(prevZoom, zone);
+  const safeNext = clampCameraZoom(nextZoom, zone);
+  const safeAspect = Number.isFinite(aspect) && aspect > 0.2 ? aspect : 1.3;
+  const safeFov = Number.isFinite(fovDeg) && fovDeg > 10 && fovDeg < 120 ? fovDeg : 42;
+  const safeDist = Number.isFinite(baseDistance) && baseDistance > 0.2 ? baseDistance : 5;
+  const safeNdcX = Number.isFinite(ndcX) ? Math.max(-1, Math.min(1, ndcX)) : 0;
+  const safeNdcY = Number.isFinite(ndcY) ? Math.max(-1, Math.min(1, ndcY)) : 0;
+
+  if (safeNext <= safePrev) {
+    return clampCameraPan(panH, panV, safeNext, zone);
+  }
+
+  const halfH = safeDist * Math.tan(((safeFov * Math.PI) / 180) / 2);
+  const halfW = halfH * safeAspect;
+  const invDelta = 1 / safePrev - 1 / safeNext;
+
+  return clampCameraPan(
+    panH + safeNdcX * halfW * invDelta,
+    panV + safeNdcY * halfH * invDelta,
+    safeNext,
+    zone,
+  );
+}
 
 export function clampOrbitAngles(
   yaw: number,

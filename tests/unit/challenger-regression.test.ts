@@ -202,6 +202,19 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
         const sataWiringSig = afterPower.drives
           .map((d) => `${d.sataDataConnected ? 'D1' : 'D0'}${d.sataPowerConnected ? 'P1' : 'P0'}`)
           .join(';');
+        const cableAndSeatSig = [
+          afterPower.cables.acCordConnected ? 'AC1' : 'AC0',
+          afterPower.cables.psuSwitchOn ? 'SW1' : 'SW0',
+          afterPower.cables.atx24Pin ? 'ATX1' : 'ATX0',
+          afterPower.cables.epsCpuPower ? 'EPS1' : 'EPS0',
+          afterPower.gpuSeated ? 'GS1' : 'GS0',
+          afterPower.cables.gpuPowerConnected ? 'GP1' : 'GP0',
+          afterPower.cables.usbKeyboardConnected ? 'KB1' : 'KB0',
+          afterPower.cables.usbMouseConnected ? 'MS1' : 'MS0',
+          `${afterPower.cables.monitorCable.target}:${afterPower.cables.monitorCable.port ?? 'none'}`,
+          afterPower.monitor.powerOn ? 'MON1' : 'MON0',
+          afterPower.monitor.inputSource,
+        ].join(',');
         signatures.add(
           [
             afterPower.powerState,
@@ -217,6 +230,7 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
             bootEval.errorMessageRu ?? '',
             afterPower.cables.bootableUsbConnected,
             sataWiringSig,
+            cableAndSeatSig,
           ].join('|'),
         );
       }

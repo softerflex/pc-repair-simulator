@@ -24,7 +24,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 30,
     recommendedPsuWatts: 300,
     powerConnectors: { pcie8Pin: 0, pcie6Pin: 0 },
-    videoOutputs: ['DVI-D', 'HDMI'],
+    videoOutputs: ['VGA', 'DVI-D', 'HDMI'],
   },
   {
     id: 'gpu-gtx-750ti',
@@ -48,7 +48,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 75,
     recommendedPsuWatts: 300,
     powerConnectors: { pcie8Pin: 0, pcie6Pin: 0 },
-    videoOutputs: ['DVI-D', 'HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-gtx-1650',
@@ -60,7 +60,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 75,
     recommendedPsuWatts: 300,
     powerConnectors: { pcie8Pin: 0, pcie6Pin: 0 },
-    videoOutputs: ['DVI-D', 'HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-6400',
@@ -72,7 +72,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 53,
     recommendedPsuWatts: 350,
     powerConnectors: { pcie8Pin: 0, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-3050-6g',
@@ -84,7 +84,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 70,
     recommendedPsuWatts: 300,
     powerConnectors: { pcie8Pin: 0, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
 
   // 1x 6-pin PCIe
@@ -98,7 +98,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 120,
     recommendedPsuWatts: 400,
     powerConnectors: { pcie8Pin: 0, pcie6Pin: 1 },
-    videoOutputs: ['DVI-D', 'HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-6500xt',
@@ -110,7 +110,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 107,
     recommendedPsuWatts: 400,
     powerConnectors: { pcie8Pin: 0, pcie6Pin: 1 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
 
   // 1x 8-pin PCIe
@@ -124,7 +124,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 125,
     recommendedPsuWatts: 450,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['DVI-D', 'HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-2060',
@@ -136,7 +136,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 160,
     recommendedPsuWatts: 500,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['DVI-D', 'HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-3060',
@@ -148,7 +148,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 170,
     recommendedPsuWatts: 550,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-3060ti',
@@ -160,7 +160,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 200,
     recommendedPsuWatts: 600,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-4060',
@@ -172,7 +172,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 115,
     recommendedPsuWatts: 550,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-4060ti',
@@ -184,7 +184,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 160,
     recommendedPsuWatts: 550,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-4070',
@@ -196,7 +196,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 200,
     recommendedPsuWatts: 650,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-580',
@@ -208,7 +208,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 185,
     recommendedPsuWatts: 500,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['DVI-D', 'HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-6600',
@@ -220,7 +220,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 132,
     recommendedPsuWatts: 450,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-6600xt',
@@ -232,7 +232,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 160,
     recommendedPsuWatts: 500,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-7600',
@@ -244,7 +244,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 165,
     recommendedPsuWatts: 550,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
 
   // Multi-connector PCIe
@@ -258,7 +258,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 230,
     recommendedPsuWatts: 650,
     powerConnectors: { pcie8Pin: 1, pcie6Pin: 1 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rtx-3070',
@@ -270,7 +270,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 220,
     recommendedPsuWatts: 650,
     powerConnectors: { pcie8Pin: 2, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-7700xt',
@@ -282,7 +282,7 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 245,
     recommendedPsuWatts: 700,
     powerConnectors: { pcie8Pin: 2, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
   {
     id: 'gpu-rx-7800xt',
@@ -294,6 +294,6 @@ export const GPUS: GpuSpec[] = [
     tdpWatts: 263,
     recommendedPsuWatts: 700,
     powerConnectors: { pcie8Pin: 2, pcie6Pin: 0 },
-    videoOutputs: ['HDMI', 'DisplayPort'],
+    videoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
   },
 ];

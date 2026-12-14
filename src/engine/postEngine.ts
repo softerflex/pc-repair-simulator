@@ -513,6 +513,37 @@ export function evaluatePost(state: RigState): PostResult {
     };
   }
 
+  // USB console input device checks (AMI UEFI DXE codes 98 / 99)
+  if (!state.cables.usbKeyboardConnected) {
+    return {
+      ok: false,
+      fansSpinning: true,
+      hasStandbyPower: true,
+      ledStatus: { ...EMPTY_LEDS },
+      beepCodeRu: '2 коротких сигнала (ошибка USB-клавиатуры)',
+      errorCode: 'missing_usb_keyboard',
+      errorMessageRu: 'Keyboard Error or No Keyboard Present. System Halted.',
+      videoSignal,
+      detectedDriveIds,
+      effectiveRamSpeedMt,
+    };
+  }
+
+  if (!state.cables.usbMouseConnected) {
+    return {
+      ok: false,
+      fansSpinning: true,
+      hasStandbyPower: true,
+      ledStatus: { ...EMPTY_LEDS },
+      beepCodeRu: '2 коротких сигнала (ошибка USB-мыши)',
+      errorCode: 'missing_usb_mouse',
+      errorMessageRu: 'Mouse Error: USB Pointer Device Not Detected. System Halted.',
+      videoSignal,
+      detectedDriveIds,
+      effectiveRamSpeedMt,
+    };
+  }
+
   return {
     ok: true,
     fansSpinning: true,
@@ -527,6 +558,16 @@ export function evaluatePost(state: RigState): PostResult {
   };
 }
 
+export function isRenderablePostErrorCode(errorCode: string | null): boolean {
+  return (
+    errorCode === 'no_cooler' ||
+    errorCode === 'cpu_fan_disconnected' ||
+    errorCode === 'missing_gpu_power' ||
+    errorCode === 'missing_usb_keyboard' ||
+    errorCode === 'missing_usb_mouse'
+  );
+}
+
 export function computeInitialScreenPhaseAfterPost(
   state: RigState,
   postResult: PostResult,
@@ -539,11 +580,7 @@ export function computeInitialScreenPhaseAfterPost(
     return 'off';
   }
 
-  if (
-    postResult.errorCode === 'no_cooler' ||
-    postResult.errorCode === 'cpu_fan_disconnected' ||
-    postResult.errorCode === 'missing_gpu_power'
-  ) {
+  if (isRenderablePostErrorCode(postResult.errorCode)) {
     return postResult.videoSignal.hasSignal ? 'post_error' : 'no_signal';
   }
 
@@ -590,6 +627,18 @@ export const POST_CODE_REFERENCE: readonly PostCodeReferenceEntry[] = [
     stageRu: 'Остановка POST (Охлаждение)',
     meaningRu:
       'POST остановлен из-за критического предупреждения: отсутствует кулер процессора или не подключён вентилятор CPU_FAN (0 RPM).',
+  },
+  {
+    code: '98',
+    stageRu: 'Консоль ввода (USB-клавиатура)',
+    meaningRu:
+      'AMI UEFI: ошибка инициализации устройств ввода (Console Input Devices Connect) — USB-клавиатура не обнаружена на задней панели Rear I/O.',
+  },
+  {
+    code: '99',
+    stageRu: 'Указательное устройство (USB-мышь)',
+    meaningRu:
+      'AMI UEFI: ошибка инициализации указательного устройства — USB-мышь не обнаружена на задней панели Rear I/O.',
   },
   {
     code: 'A2',
@@ -694,6 +743,36 @@ export function getPostCardSnapshot(state: RigState): PostCardSnapshot {
     return {
       code: 'F2',
       sequence: ['00', '10', '55', 'd6', 'F2'],
+      rails: {
+        sb3v3: true,
+        v12: true,
+        v5: true,
+        v33: true,
+        clk: true,
+        rst: false,
+      },
+    };
+  }
+
+  if (err === 'missing_usb_keyboard') {
+    return {
+      code: '98',
+      sequence: ['00', '10', '55', 'd6', '98'],
+      rails: {
+        sb3v3: true,
+        v12: true,
+        v5: true,
+        v33: true,
+        clk: true,
+        rst: false,
+      },
+    };
+  }
+
+  if (err === 'missing_usb_mouse') {
+    return {
+      code: '99',
+      sequence: ['00', '10', '55', 'd6', '98', '99'],
       rails: {
         sb3v3: true,
         v12: true,

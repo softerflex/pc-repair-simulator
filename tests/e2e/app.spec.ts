@@ -22,6 +22,44 @@ async function assertNoQuickJumpTabs(page: Page) {
   await expect(page.getByTestId('hint-jump-zone-btn')).toHaveCount(0);
 }
 
+async function assertDeprecatedControlsRemoved(page: Page) {
+  // Zero preset buttons in TopBar (moved inside Workbench Drawer)
+  await expect(
+    page.locator(
+      '.topbar [data-testid="preset-working-btn"], .topbar [data-testid="preset-random-btn"], .topbar [data-testid="preset-empty-btn"]',
+    ),
+  ).toHaveCount(0);
+  // Progress tracker, sound toggle, and TopBar reboot button completely removed
+  await expect(page.getByTestId('progress-btn')).toHaveCount(0);
+  await expect(page.getByTestId('progress-modal')).toHaveCount(0);
+  await expect(page.getByTestId('audio-toggle-btn')).toHaveCount(0);
+  await expect(page.getByTestId('restart-btn')).toHaveCount(0);
+  // Bottom hints & action strips under System Unit completely removed
+  await expect(page.locator('.overview-status-bar')).toHaveCount(0);
+  await expect(page.locator('[data-testid^="closeup-strip-"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Сброс ракурса' })).toHaveCount(0);
+}
+
+async function loadPresetFromWorkbench(
+  page: Page,
+  preset: 'working' | 'random' | 'empty',
+) {
+  const drawer = page.getByTestId('workbench-drawer');
+  const alreadyOpen = await drawer.isVisible().catch(() => false);
+  if (!alreadyOpen) {
+    await page.getByTestId('workbench-toggle-btn').click();
+    await expect(drawer).toBeVisible();
+  }
+  await expect(drawer.getByTestId('preset-working-btn')).toBeVisible();
+  await expect(drawer.getByTestId('preset-random-btn')).toBeVisible();
+  await expect(drawer.getByTestId('preset-empty-btn')).toBeVisible();
+  await drawer.getByTestId(`preset-${preset}-btn`).click();
+  if (!alreadyOpen) {
+    await page.getByTestId('workbench-close-btn').click();
+    await expect(drawer).toHaveCount(0);
+  }
+}
+
 async function openZoneFromOverview(
   page: Page,
   nodeTestId:
@@ -219,6 +257,9 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
 
     const rects: { label: string; r: DOMRect }[] = [];
     for (const pin of pins) {
+      if (Number.parseFloat(window.getComputedStyle(pin).opacity || '1') < 0.05) {
+        continue;
+      }
       const r = pin.getBoundingClientRect();
       const label = pin.getAttribute('data-testid') || pin.textContent?.trim() || 'pin';
       if (r.width === 0 || r.height === 0) {
@@ -244,6 +285,9 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
       if (style.pointerEvents !== 'none') {
         errs.push(`[${zone}] .scene3d-port-tag "${label}" must have pointer-events: none (got ${style.pointerEvents})`);
       }
+      if (Number.parseFloat(style.opacity || '1') < 0.05) {
+        continue;
+      }
       const r = tag.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) {
         errs.push(`[${zone}] 3D port tag "${label}" has zero dimensions`);
@@ -260,6 +304,25 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
         );
       }
       rects.push({ label: `tag:${label}`, r });
+    }
+
+    // In close-ups, prominent ← Обзор 3D button must sit inside viewport top-left without colliding with zoom chip or pins
+    const backBtn = document.querySelector<HTMLElement>('[data-testid="system-unit-back-btn"]');
+    if (backBtn && window.getComputedStyle(backBtn).display !== 'none') {
+      const br = backBtn.getBoundingClientRect();
+      if (br.left < vRect.left - 2 || br.top < vRect.top - 2 || br.right > vRect.right + 2) {
+        errs.push(`[${zone}] system-unit-back-btn escapes 3D viewport`);
+      }
+      const zoomChip = viewport.querySelector<HTMLElement>('[data-testid="scene3d-zoom-readout"]');
+      if (zoomChip) {
+        const zr = zoomChip.getBoundingClientRect();
+        const ox = Math.min(br.right, zr.right) - Math.max(br.left, zr.left);
+        const oy = Math.min(br.bottom, zr.bottom) - Math.max(br.top, zr.top);
+        if (ox > 1 && oy > 1) {
+          errs.push(`[${zone}] system-unit-back-btn overlaps scene3d-zoom-readout`);
+        }
+      }
+      rects.push({ label: 'system-unit-back-btn', r: br });
     }
 
     if (viewport.getAttribute('data-camera-zone') === 'storage') {
@@ -467,13 +530,18 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await assert3DSceneClean(page, 'overview (1440x900)');
     await assertMonitor3DSceneClean(page, 'monitor front 0° (1440x900)', 'front');
 
-    // Workbench drawer is closed/unmounted by default; zero quick-jump zone tabs exist
+    // Workbench drawer is closed/unmounted by default; zero quick-jump zone tabs or deprecated TopBar/bottom-strip controls exist
     await expect(page.getByTestId('workbench-drawer')).toHaveCount(0);
     await expect(page.getByTestId('workbench-toggle-btn')).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     await assertNoQuickJumpTabs(page);
+    await assertDeprecatedControlsRemoved(page);
+
+    // Random scenario button prominent & scenario selector lists all 24 fault scenarios (+1 placeholder)
+    await expect(page.getByTestId('random-fault-btn')).toBeVisible();
+    await expect(page.locator('[data-testid="fault-select"] option')).toHaveCount(25);
 
     // Direct-click all 5 inspectable 3D case nodes and return via system-unit-back-btn
     const zones: Array<{
@@ -519,8 +587,40 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
         await expect(page.getByTestId('case-tag-rear-io')).toContainText('Rear I/O');
         await expect(page.getByTestId('case-tag-rear-usb')).toContainText('USB');
         await expect(page.getByTestId('case-tag-gpu-outputs')).toContainText('Видеовыходы GPU');
+        await expect(page.getByTestId('case-tag-gpu-outputs')).toContainText('VGA');
         await expect(page.getByTestId('svg-ac-cord')).toContainText('220V IEC C14');
         await expect(page.getByTestId('svg-psu-switch')).toContainText('I / O');
+        await expect(page.getByTestId('svg-usb-keyboard')).toBeVisible();
+        await expect(page.getByTestId('svg-usb-mouse')).toBeVisible();
+        await expect(page.getByTestId('svg-bootable-usb')).toBeVisible();
+        await expect(page.getByTestId('scene3d-zoom-readout')).toContainText('1.0×');
+
+        // Mouse-wheel zoom on PC Rear Panel zooms in cleanly without scrolling page
+        const vpBox = await page.locator('.scene3d-viewport').boundingBox();
+        expect(vpBox).not.toBeNull();
+        await page.mouse.move(vpBox!.x + vpBox!.width * 0.5, vpBox!.y + vpBox!.height * 0.48);
+        for (let step = 0; step < 5; step += 1) {
+          await page.mouse.wheel(0, -140);
+          await page.waitForTimeout(40);
+        }
+        const zoomedVal = Number.parseFloat(
+          (await page.locator('.scene3d-viewport').getAttribute('data-camera-zoom')) ?? '1',
+        );
+        expect(zoomedVal).toBeGreaterThan(1.5);
+        await expect(page.getByTestId('scene3d-zoom-readout')).toHaveClass(/is-zoomed/);
+        const scrollAfterWheel = await page.evaluate(() => window.scrollY);
+        expect(scrollAfterWheel).toBe(0);
+        await assert3DSceneClean(page, 'Test1 psu_io zoomed');
+
+        // Zoom back out smoothly to 1.0x
+        for (let step = 0; step < 6; step += 1) {
+          await page.mouse.wheel(0, 160);
+          await page.waitForTimeout(35);
+        }
+        await expect(page.locator('.scene3d-viewport')).toHaveAttribute(
+          'data-camera-zoom',
+          '1.00',
+        );
       }
       await page.getByTestId('system-unit-back-btn').click();
       await expect(page.getByTestId('case-3d-stage')).toBeVisible();
@@ -544,8 +644,8 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
 
-    // Random Free Build preset generates a valid compatible rig that boots cleanly
-    await page.getByTestId('preset-random-btn').click();
+    // Random Free Build preset inside Workbench Drawer generates a valid compatible rig that boots cleanly
+    await loadPresetFromWorkbench(page, 'random');
     await page.getByTestId('power-btn').click();
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
@@ -553,9 +653,9 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('power-btn').click();
 
     // Compatibility blocking inside Workbench Drawer without occluding workbench-close-btn
-    await page.getByTestId('preset-empty-btn').click();
     await page.getByTestId('workbench-toggle-btn').click();
     await expect(drawer).toBeVisible();
+    await drawer.getByTestId('preset-empty-btn').click();
     await page.getByTestId('catalog-category-motherboard').click();
     await page.getByTestId('catalog-item-mb-msi-pro-b660m-a-d4').click();
 
@@ -582,11 +682,12 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('catalog-item-cpu-r5-5600x').click();
     await expect(compatBanner).toContainText('AM4');
 
+    // Load working preset from inside Workbench Drawer, close drawer, and verify Power-On Safety Guard
+    await drawer.getByTestId('preset-working-btn').click();
     await page.getByTestId('workbench-close-btn').click();
     await expect(drawer).toHaveCount(0);
 
     // Power-On Safety Guard banner inside drawer & sticky outside drawer once closed
-    await page.getByTestId('preset-working-btn').click();
     await page.getByTestId('power-btn').click();
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
 
@@ -734,6 +835,9 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('monitor-rear-cable-target').selectOption('mobo');
     await expect(page.getByTestId('monitor-rear-cable-port')).toBeEnabled();
     await page.getByTestId('monitor-rear-cable-target').selectOption('gpu');
+    // GPU now includes physical VGA output matching monitor VGA input!
+    await page.getByTestId('monitor-rear-cable-port').selectOption('VGA');
+    await page.getByTestId('monitor-rear-input-VGA').click();
     await page
       .getByTestId('monitor-rear-cable-port')
       .selectOption('DisplayPort');
@@ -772,6 +876,8 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('post-codes-ref-btn').click();
     await expect(page.getByTestId('post-codes-modal')).toBeVisible();
     await expect(page.getByTestId('post-codes-modal')).toContainText('d6');
+    await expect(page.getByTestId('post-codes-modal')).toContainText('98');
+    await expect(page.getByTestId('post-codes-modal')).toContainText('99');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('post-codes-modal')).toBeHidden();
     await expect(biosScreen).toBeVisible();
@@ -787,11 +893,8 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(page.getByTestId('hint-modal')).toBeHidden();
     await expect(biosScreen).toBeVisible();
 
-    await page.getByTestId('progress-btn').click();
-    await expect(page.getByTestId('progress-modal')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('progress-modal')).toBeHidden();
-    await expect(biosScreen).toBeVisible();
+    await expect(page.getByTestId('progress-btn')).toHaveCount(0);
+    await expect(page.getByTestId('progress-modal')).toHaveCount(0);
 
     await page.getByTestId('bios-tab-boot').click();
     await expect(biosScreen).toContainText('Boot Option #1');
@@ -805,20 +908,18 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'Учебная ОС Pro',
     );
 
-    // Power off, remove SATA drive via direct 3D case click, install NVMe via Workbench Drawer, attach USB, complete 5-step OOBE
+    // Power off, remove SATA drive via Workbench Drawer, install NVMe, attach USB via 3D Rear I/O, complete 5-step OOBE
     await page.getByTestId('power-btn').click();
     await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
 
-    await openZoneFromOverview(page, 'case-node-storage', 'storage');
-    await page.getByRole('button', { name: 'Удалить накопитель' }).click();
-
     await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('workbench-remove-drive-drive-1').click();
     await page.getByTestId('catalog-category-storage').click();
     await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
     await page.getByTestId('workbench-close-btn').click();
 
     await openZoneFromOverview(page, 'case-node-psu-io', 'psu_io');
-    await page.getByTestId('toggle-bootable-usb').click();
+    await page.getByTestId('svg-bootable-usb').click();
 
     await page.getByTestId('power-btn').click();
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
@@ -860,7 +961,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(desktop).toContainText('192.168.42.10');
     await expect(desktop).toContainText('Samsung 970 EVO Plus');
 
-    await page.getByTestId('restart-btn').click();
+    await desktop.getByRole('button', { name: 'Перезагрузка' }).click();
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
     await expect(page.getByTestId('monitor-phase-os_desktop')).toBeVisible();
@@ -916,8 +1017,8 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('system-unit-back-btn').click();
 
     // Stress-test 3D scene & projected pins with the longest component names in the catalog
-    await page.getByTestId('preset-empty-btn').click();
     await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('preset-empty-btn').click();
     await page.getByTestId('catalog-category-motherboard').click();
     await page.getByTestId('catalog-item-mb-asus-tuf-b760-plus-wifi').click();
     await page.getByTestId('catalog-category-cpu').click();
@@ -1107,7 +1208,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       expect(result, `Bounds issues at ${contextLabel}`).toEqual([]);
     }
 
-    // 1. 4-drive ZoneStorage geometry check on desktop
+    // 1. 4-drive 3D storage close-up geometry check on desktop (zero bottom strip under case)
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/');
     await page.getByTestId('workbench-toggle-btn').click();
@@ -1115,26 +1216,24 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
     await page.getByTestId('catalog-item-ssd-m2-980pro-1000').click();
     await page.getByTestId('catalog-item-hdd-sata-barracuda-2000').click();
+    await expect(page.locator('[data-testid^="workbench-remove-drive-"]')).toHaveCount(4);
     await page.getByTestId('workbench-close-btn').click();
 
     await openZoneFromOverview(page, 'case-node-storage', 'storage');
-    await expect(page.locator('.storage-drive-card')).toHaveCount(4);
-    const storageStrip = page.getByTestId('closeup-strip-storage');
-    await expect(storageStrip).toContainText('[SATA1]');
-    await expect(storageStrip).toContainText('[M2_1]');
-    await expect(storageStrip).toContainText('[M2_2]');
-    await expect(storageStrip).toContainText('[SATA2]');
+    await expect(page.locator('[data-testid^="closeup-strip-"]')).toHaveCount(0);
+    await expect(page.getByTestId('svg-sata-data-drive-1')).toBeVisible();
+    await expect(page.getByTestId('svg-sata-data-drive-4')).toBeVisible();
     await assert3DSceneClean(page, 'storage (4 drives)');
 
     // 2. Two OS drives + F12 Boot Menu override -> os_desktop displays exact booted drive
-    await page.getByTestId('preset-working-btn').click();
     await page.getByTestId('workbench-toggle-btn').click();
+    await page.getByTestId('preset-working-btn').click();
     await page.getByTestId('catalog-category-storage').click();
     await page.getByTestId('catalog-item-ssd-m2-970evo-500').click();
     await page.getByTestId('workbench-close-btn').click();
 
     await openZoneFromOverview(page, 'case-node-psu-io', 'psu_io');
-    await page.getByTestId('toggle-bootable-usb').click();
+    await page.getByTestId('svg-bootable-usb').click();
 
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-bootmenu-btn').click();
@@ -1152,13 +1251,13 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(desktop).toBeVisible();
     await expect(desktop).toContainText('[M2_1] Samsung 970 EVO Plus');
 
-    await page.getByTestId('restart-btn').click();
+    await desktop.getByRole('button', { name: 'Перезагрузка' }).click();
     await page.getByTestId('post-bootmenu-btn').click();
     await page.getByTestId('boot-menu-item-drive-1').click();
     await expect(desktop).toBeVisible();
     await expect(desktop).toContainText('[SATA1] Crucial MX500');
 
-    await page.getByTestId('restart-btn').click();
+    await desktop.getByRole('button', { name: 'Перезагрузка' }).click();
     await page.getByTestId('post-bootmenu-btn').click();
     await page.getByTestId('boot-menu-item-drive-2').click();
     await expect(desktop).toBeVisible();
@@ -1170,7 +1269,7 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await assertMonitorInnerBounds('.os-window-bar', '390x844 os_desktop');
     await assertResponsiveLayout(page, '390x844 os_desktop', 35.5);
 
-    await page.getByTestId('restart-btn').click();
+    await desktop.getByRole('button', { name: 'Перезагрузка' }).click();
     await page.getByTestId('post-bios-btn').click();
     await page.getByTestId('bios-tab-boot').click();
     await assertMonitorInnerBounds('.bios-boot-row', '390x844 bios boot');

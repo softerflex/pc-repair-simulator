@@ -157,7 +157,63 @@ export const REAR_IO_PORT_LABELS = {
     testId: 'svg-bootable-usb',
     interactive: true,
   },
+  vga: {
+    id: 'rear-io-vga',
+    area: 'rear_io',
+    zone: 'psu_io',
+    label: 'VGA',
+    sublabel: 'D-Sub 15-pin',
+    silkscreen: 'VGA',
+    interactive: true,
+  },
+  hdmi: {
+    id: 'rear-io-hdmi',
+    area: 'rear_io',
+    zone: 'psu_io',
+    label: 'HDMI',
+    sublabel: 'HDMI Digital',
+    silkscreen: 'HDMI',
+    interactive: true,
+  },
+  displayPort: {
+    id: 'rear-io-dp',
+    area: 'rear_io',
+    zone: 'psu_io',
+    label: 'DP',
+    sublabel: 'DisplayPort',
+    silkscreen: 'DP',
+    interactive: true,
+  },
+  lanRj45: {
+    id: 'rear-io-lan',
+    area: 'rear_io',
+    zone: 'psu_io',
+    label: 'LAN RJ-45',
+    sublabel: 'Ethernet 1GbE',
+    silkscreen: 'LAN RJ-45',
+    interactive: false,
+  },
+  audio35mm: {
+    id: 'rear-io-audio',
+    area: 'rear_io',
+    zone: 'psu_io',
+    label: 'Audio 3.5mm',
+    sublabel: 'Line-Out / Mic / Line-In',
+    silkscreen: 'Audio 3.5mm',
+    interactive: false,
+  },
 } as const satisfies Record<string, PortLabelEntry>;
+
+export const REAR_IO_INDIVIDUAL_PORT_LABELS: readonly PortLabelEntry[] = [
+  REAR_IO_PORT_LABELS.vga,
+  REAR_IO_PORT_LABELS.hdmi,
+  REAR_IO_PORT_LABELS.displayPort,
+  REAR_IO_PORT_LABELS.usbKeyboard,
+  REAR_IO_PORT_LABELS.usbMouse,
+  REAR_IO_PORT_LABELS.usbFlash,
+  REAR_IO_PORT_LABELS.lanRj45,
+  REAR_IO_PORT_LABELS.audio35mm,
+];
 
 export const GPU_PORT_LABELS = {
   pcie6Plus2: {
@@ -407,6 +463,10 @@ export function getJfp1PinoutLegend(): {
     pins: MOTHERBOARD_PORT_LABELS.jfp1.pinout,
     summary: MOTHERBOARD_PORT_LABELS.jfp1.sublabel,
   };
+}
+
+export function getRearIoIndividualPortLabels(): readonly PortLabelEntry[] {
+  return REAR_IO_INDIVIDUAL_PORT_LABELS;
 }
 
 export function getMonitorRearLabels(): typeof MONITOR_PORT_DESCRIPTORS {

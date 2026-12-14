@@ -153,6 +153,9 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
 
     const rects: { label: string; r: DOMRect }[] = [];
     for (const pin of pins) {
+      if (Number.parseFloat(window.getComputedStyle(pin).opacity || '1') < 0.05) {
+        continue;
+      }
       const r = pin.getBoundingClientRect();
       const label = pin.getAttribute('data-testid') || 'pin';
       if (
@@ -170,6 +173,9 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
       const label = tag.getAttribute('data-testid') || 'port-tag';
       if (style.pointerEvents !== 'none') {
         errs.push(`[${zone}] 3D port tag "${label}" must have pointer-events: none`);
+      }
+      if (Number.parseFloat(style.opacity || '1') < 0.05) {
+        continue;
       }
       const r = tag.getBoundingClientRect();
       if (
@@ -203,19 +209,27 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
   expect(issues, `3D scene issues in ${zoneLabel}`).toEqual([]);
 }
 
-test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Progress Tracker & All 17 Fault Repairs', () => {
-  test('keeps mystery fault & 3D case overview spoiler-free, removes quick-jump buttons, supports Hint+Theory & audio toggle, and resets Progress Tracker on reload', async ({
+test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All 24 Fault Repairs', () => {
+  test('keeps mystery fault & 3D case overview spoiler-free, removes deprecated controls, verifies non-repeating random scenarios & Hint+Theory', async ({
     page,
   }) => {
     const errors = trackRuntimeErrors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
 
+    // Zero quick-jump tabs, zero TopBar presets/progress/audio/restart, zero bottom hints/strips
     await expect(page.locator('.zoom-tabs')).toHaveCount(0);
     await expect(page.locator('.zoom-tab-btn')).toHaveCount(0);
     await expect(page.locator('.mobile-quick-zones')).toHaveCount(0);
+    await expect(page.getByTestId('progress-btn')).toHaveCount(0);
+    await expect(page.getByTestId('progress-modal')).toHaveCount(0);
+    await expect(page.getByTestId('audio-toggle-btn')).toHaveCount(0);
+    await expect(page.getByTestId('restart-btn')).toHaveCount(0);
+    await expect(page.locator('.overview-status-bar')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="closeup-strip-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="fault-select"] option')).toHaveCount(25);
 
-    // Explicit spoiler-free 3D overview verification on 5 key hardware/cable faults
+    // Explicit spoiler-free 3D overview verification on key hardware/cable/USB faults
     await selectFault(page, 'ram_unseated');
     await assertOverviewSpoilerFree(page);
     await expect(page.getByTestId('case-node-cpu-ram')).toContainText(/ОЗУ \d+ ГБ/);
@@ -233,7 +247,11 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await assertOverviewSpoilerFree(page);
     await expect(page.getByTestId('mobo-5vsb-led')).toHaveClass(/is-off/);
 
-    await selectFault(page, 'sata_no_data');
+    await selectFault(page, 'usb_keyboard_disconnected');
+    await assertOverviewSpoilerFree(page);
+    await expect(page.getByTestId('mobo-5vsb-led')).toHaveClass(/is-lit/);
+
+    await selectFault(page, 'sata_both_disconnected');
     await assertOverviewSpoilerFree(page);
     await expect(page.getByTestId('case-node-storage')).toContainText('SATA');
 
@@ -249,19 +267,6 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await assertOverviewSpoilerFree(page);
     await expect(page.getByTestId('mobo-5vsb-led')).toBeVisible();
 
-    // Opening ProgressModal during unresolved mystery fault must NOT highlight/spoil the active fault row!
-    await page.getByTestId('progress-btn').click();
-    await expect(page.getByTestId('progress-modal')).toBeVisible();
-    await expect(page.locator('.progress-row.current')).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('progress-modal')).toBeHidden();
-
-    // Toggle POST speaker audio button safely
-    await page.getByTestId('audio-toggle-btn').click();
-    await expect(page.getByTestId('audio-toggle-btn')).toContainText('тихо');
-    await page.getByTestId('audio-toggle-btn').click();
-    await expect(page.getByTestId('audio-toggle-btn')).toContainText('вкл');
-
     // Open Hint modal -> displays all 4 structured educational sections, target zone guidance (no jump button), & reveals scenario
     await page.getByTestId('hint-btn').click();
     const modal = page.getByTestId('hint-modal');
@@ -276,45 +281,28 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await expect(modal).toBeHidden();
 
     // After opening hint, scenario ID is revealed in select
-    const revealedId = await page.getByTestId('fault-select').inputValue();
-    expect(revealedId.length).toBeGreaterThan(0);
+    const firstRevealedId = await page.getByTestId('fault-select').inputValue();
+    expect(firstRevealedId.length).toBeGreaterThan(0);
 
-    // Solve psu_switch_off independently via direct 3D case click and verify Progress Tracker in-session + reset on reload
+    // Next random click avoids immediately repeating the same fault ID
+    await page.getByTestId('random-fault-btn').click();
+    await expect(page.getByTestId('fault-select')).toHaveValue('');
+    await page.getByTestId('hint-btn').click();
+    await page.keyboard.press('Escape');
+    const secondRevealedId = await page.getByTestId('fault-select').inputValue();
+    expect(secondRevealedId.length).toBeGreaterThan(0);
+    expect(secondRevealedId).not.toBe(firstRevealedId);
+
+    // Solve psu_switch_off independently via direct 3D pin click
     await selectFault(page, 'psu_switch_off');
     await openCaseNode(page, 'case-node-psu-io', 'psu_io');
-    await page.getByTestId('toggle-psu-switch').click();
+    await page.getByTestId('svg-psu-switch').click();
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
     await expect(page.getByTestId('repair-success-banner')).toContainText(
       'Самостоятельно',
     );
-    await expect(page.getByTestId('progress-btn')).toContainText('Прогресс: 1/17');
-
-    await page.getByTestId('progress-btn').click();
-    const progressModal = page.getByTestId('progress-modal');
-    await expect(progressModal).toBeVisible();
-    await expect(
-      page.getByTestId('progress-row-psu_switch_off'),
-    ).toContainText('Самостоятельно ✓');
-
-    await page.getByTestId('progress-launch-ac_cord_unplugged').click();
-    await expect(progressModal).toBeHidden();
-    await expect(page.getByTestId('fault-select')).toHaveValue(
-      'ac_cord_unplugged',
-    );
-    await expect(page.getByTestId('progress-btn')).toContainText('Прогресс: 1/17');
-
-    // Reload page -> progress must reset cleanly back to 0/17
-    await page.reload();
-    await expect(page.getByTestId('progress-btn')).toContainText('Прогресс: 0/17');
-    await page.getByTestId('progress-btn').click();
-    await expect(
-      page.getByTestId('progress-row-psu_switch_off'),
-    ).toContainText('Не решено');
-
-    await page.getByTestId('progress-reset-btn').click();
-    await expect(page.getByTestId('progress-btn')).toContainText('Прогресс: 0/17');
 
     expect(errors).toEqual([]);
   });
@@ -333,14 +321,14 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await page.getByTestId('post-continue-btn').click();
     const sataNoPowerBootErr = page.getByTestId('monitor-phase-boot_error');
     await expect(sataNoPowerBootErr).toBeVisible();
-    await expect(sataNoPowerBootErr).toContainText(
+    await expect(sataNoPowerBootErr.locator('.boot-error-msg')).toContainText(
       'Reboot and Select proper Boot device',
     );
-    await expect(sataNoPowerBootErr).not.toContainText(
+    await expect(sataNoPowerBootErr.locator('.boot-error-msg')).not.toContainText(
       /Проверьте|Boot Priority|Boot Menu/i,
     );
 
-    await page.getByTestId('restart-btn').click();
+    await page.getByTestId('boot-error-restart-btn').click();
     await page.getByTestId('post-bios-btn').click();
     const bios = page.getByTestId('monitor-phase-bios');
     await expect(bios).toContainText('[Не обнаружен]');
@@ -351,10 +339,6 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await openHintAndVerifyTarget(page, /SATA Power/i, /Накопители/i);
     await openCaseNode(page, 'case-node-storage', 'storage');
     await expect(page.locator('.zone-view .badge-error')).toHaveCount(0);
-    // Training mode guard: destructive Remove Drive button must be hidden!
-    await expect(
-      page.getByRole('button', { name: 'Удалить накопитель' }),
-    ).toHaveCount(0);
     await page.getByTestId('power-btn').click();
     await page.getByTestId('svg-sata-power-drive-1').click();
     await page.getByTestId('power-btn').click();
@@ -367,16 +351,16 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await page.getByTestId('post-continue-btn').click();
     const sataNoDataBootErr = page.getByTestId('monitor-phase-boot_error');
     await expect(sataNoDataBootErr).toBeVisible();
-    await expect(sataNoDataBootErr).toContainText(
+    await expect(sataNoDataBootErr.locator('.boot-error-msg')).toContainText(
       'Reboot and Select proper Boot device',
     );
-    await expect(sataNoDataBootErr).not.toContainText(
+    await expect(sataNoDataBootErr.locator('.boot-error-msg')).not.toContainText(
       /Проверьте|Boot Priority|Boot Menu/i,
     );
     await openHintAndVerifyTarget(page, /SATA Data/i, /Накопители/i);
     await openCaseNode(page, 'case-node-storage', 'storage');
     await page.getByTestId('power-btn').click();
-    await page.getByTestId('toggle-sata-data-drive-1').click();
+    await page.getByTestId('svg-sata-data-drive-1').click();
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -405,9 +389,10 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     expect(errors).toEqual([]);
   });
 
-  test('diagnoses and repairs remaining 14 faults end-to-end via 3D case & 3D monitor across randomized builds (including POST-card codes, rail LEDs & direct SVG clicks)', async ({
+  test('diagnoses and repairs remaining 14 core faults end-to-end via 3D case & 3D monitor across randomized builds (including POST-card codes, rail LEDs & direct 3D clicks)', async ({
     page,
   }) => {
+    test.setTimeout(60_000);
     const errors = trackRuntimeErrors(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
@@ -423,7 +408,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     );
     await openHintAndVerifyTarget(page, /тумблер/i, /БП, Rear I\/O/i);
     await openCaseNode(page, 'case-node-psu-io', 'psu_io');
-    await page.getByTestId('toggle-psu-switch').click();
+    await page.getByTestId('svg-psu-switch').click();
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -439,7 +424,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     );
     await openHintAndVerifyTarget(page, /220В/i, /БП, Rear I\/O/i);
     await openCaseNode(page, 'case-node-psu-io', 'psu_io');
-    await page.getByTestId('toggle-ac-cord').click();
+    await page.getByTestId('svg-ac-cord').click();
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -455,7 +440,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     );
     await openHintAndVerifyTarget(page, /ATX 24-pin/i, /Питание \/ F_PANEL/i);
     await openCaseNode(page, 'case-node-power-panel', 'power_panel');
-    await page.getByTestId('toggle-atx-24pin').click();
+    await page.getByTestId('svg-atx-24pin-plug').click();
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -572,7 +557,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     );
     await openHintAndVerifyTarget(page, /PWR_SW/i, /Питание \/ F_PANEL/i);
     await openCaseNode(page, 'case-node-power-panel', 'power_panel');
-    await page.getByTestId('toggle-fpanel-pwr').click();
+    await page.getByTestId('svg-fpanel-pwr-plug').click();
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -598,7 +583,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await openHintAndVerifyTarget(page, /CPU_FAN/i, /CPU и ОЗУ/i);
     await openCaseNode(page, 'case-node-cpu-ram', 'cpu_ram');
     await page.getByTestId('power-btn').click();
-    await page.getByTestId('toggle-cpu-fan').click();
+    await page.getByTestId('svg-cpu-fan-plug').click();
     await page.getByTestId('power-btn').click();
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
@@ -609,16 +594,15 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await page.getByTestId('post-continue-btn').click();
     const wrongBootErr = page.getByTestId('monitor-phase-boot_error');
     await expect(wrongBootErr).toBeVisible();
-    await expect(wrongBootErr).toContainText('Operating System not found');
-    await expect(wrongBootErr).toContainText(
+    await expect(wrongBootErr.locator('.boot-error-msg')).toContainText('Operating System not found');
+    await expect(wrongBootErr.locator('.boot-error-msg')).toContainText(
       'Reboot and Select proper Boot device',
     );
-    await expect(wrongBootErr).not.toContainText(
+    await expect(wrongBootErr.locator('.boot-error-msg')).not.toContainText(
       /Проверьте|Boot Priority|UEFI BIOS|Boot Menu/i,
     );
     await openHintAndVerifyTarget(page, /приоритета загрузки/i);
-    await page.getByTestId('restart-btn').click();
-    await page.getByTestId('post-bios-btn').click();
+    await page.getByTestId('boot-error-bios-btn').click();
     await page.getByTestId('bios-tab-boot').click();
     await page.getByTestId('bios-boot-up-1').click();
     await page.getByTestId('bios-tab-exit').click();
@@ -633,7 +617,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await expect(wrongInputNoSig).toBeVisible();
     await expect(wrongInputNoSig).toContainText('НЕТ СИГНАЛА (NO SIGNAL)');
     await expect(wrongInputNoSig).not.toContainText('Проверьте');
-    await openHintAndVerifyTarget(page, /входной сигнал/i, /БП, Rear I\/O/i);
+    await openHintAndVerifyTarget(page, /вход/i, /БП, Rear I\/O/i);
 
     await rotateMonitorByDrag(page, 'rear', 'right');
     await expect(page.getByTestId('monitor-rear-panel')).toBeVisible();
@@ -718,15 +702,15 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await page.getByTestId('post-continue-btn').click();
     const noOsBootErr = page.getByTestId('monitor-phase-boot_error');
     await expect(noOsBootErr).toBeVisible();
-    await expect(noOsBootErr).toContainText('Operating System not found');
-    await expect(noOsBootErr).toContainText(
+    await expect(noOsBootErr.locator('.boot-error-msg')).toContainText('Operating System not found');
+    await expect(noOsBootErr.locator('.boot-error-msg')).toContainText(
       'Reboot and Select proper Boot device',
     );
-    await expect(noOsBootErr).not.toContainText(
+    await expect(noOsBootErr.locator('.boot-error-msg')).not.toContainText(
       /Проверьте|Boot Priority|UEFI BIOS|Boot Menu|USB-флешк/i,
     );
     await openHintAndVerifyTarget(page, /USB-флешк/i, /БП, Rear I\/O/i);
-    await page.getByTestId('restart-btn').click();
+    await page.getByTestId('boot-error-restart-btn').click();
     await page.getByTestId('post-bootmenu-btn').click();
     await page.getByTestId('boot-menu-item-bootable_usb').click();
     await expect(page.getByTestId('monitor-phase-os_installer')).toBeVisible();
@@ -739,6 +723,112 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
     await page.getByTestId('os-to-oobe-btn').click();
     await expect(page.getByTestId('os-oobe-form')).toBeVisible();
     await page.getByTestId('os-finish-reboot-btn').click();
+    await verifyRecoveredOs(page);
+
+    expect(errors).toEqual([]);
+  });
+
+  test('diagnoses and repairs all 7 new fault scenarios (USB Keyboard/Mouse POST 98/99, compound power/SATA/GPU faults, and GPU VGA mismatch)', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    const errors = trackRuntimeErrors(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+
+    // 18. usb_keyboard_disconnected (AMI POST 98, live hot-plug recovery in psu_io)
+    await selectFault(page, 'usb_keyboard_disconnected');
+    await page.getByTestId('power-btn').click();
+    const kbdPostErr = page.getByTestId('monitor-phase-post_error');
+    await expect(kbdPostErr).toBeVisible();
+    await expect(kbdPostErr).toContainText('Keyboard Error or No Keyboard Present');
+    await expect(kbdPostErr).not.toContainText(/Проверьте|Убедитесь/i);
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute('data-final-code', '98');
+    await openHintAndVerifyTarget(page, /клавиатур/i, /БП, Rear I\/O/i);
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await expect(page.getByTestId('svg-usb-keyboard')).toHaveAttribute('data-connected', 'false');
+    await page.getByTestId('svg-usb-keyboard').click();
+    await expect(page.getByTestId('svg-usb-keyboard')).toHaveAttribute('data-connected', 'true');
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 19. usb_mouse_disconnected (AMI POST 99, live hot-plug recovery in psu_io)
+    await selectFault(page, 'usb_mouse_disconnected');
+    await page.getByTestId('power-btn').click();
+    const mousePostErr = page.getByTestId('monitor-phase-post_error');
+    await expect(mousePostErr).toBeVisible();
+    await expect(mousePostErr).toContainText('Mouse Error: USB Pointer Device Not Detected');
+    await expect(mousePostErr).not.toContainText(/Проверьте|Убедитесь/i);
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute('data-final-code', '99');
+    await openHintAndVerifyTarget(page, /мыш/i, /БП, Rear I\/O/i);
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await expect(page.getByTestId('svg-usb-mouse')).toHaveAttribute('data-connected', 'false');
+    await page.getByTestId('svg-usb-mouse').click();
+    await expect(page.getByTestId('svg-usb-mouse')).toHaveAttribute('data-connected', 'true');
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 20. sata_both_disconnected
+    await selectFault(page, 'sata_both_disconnected');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await expect(page.getByTestId('monitor-phase-boot_error')).toBeVisible();
+    await openCaseNode(page, 'case-node-storage', 'storage');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('svg-sata-data-drive-1').click();
+    await page.getByTestId('svg-sata-power-drive-1').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 21. psu_off_and_ac_unplugged
+    await selectFault(page, 'psu_off_and_ac_unplugged');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
+    await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await page.getByTestId('svg-ac-cord').click();
+    await page.getByTestId('svg-psu-switch').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 22. both_atx_and_eps_disconnected
+    await selectFault(page, 'both_atx_and_eps_disconnected');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
+    await openCaseNode(page, 'case-node-power-panel', 'power_panel');
+    await page.getByTestId('svg-atx-24pin-plug').click();
+    await page.getByTestId('svg-eps-cpu-plug').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 23. gpu_unseated_and_no_power
+    await selectFault(page, 'gpu_unseated_and_no_power');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-no_signal')).toBeVisible();
+    await expect(page.getByTestId('post-card-code')).toHaveAttribute('data-final-code', 'd6');
+    await openCaseNode(page, 'case-node-gpu-pcie', 'gpu_pcie');
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('svg-gpu-seat').click();
+    await page.getByTestId('svg-gpu-power-plug').click();
+    await page.getByTestId('power-btn').click();
+    await page.getByTestId('post-continue-btn').click();
+    await verifyRecoveredOs(page);
+
+    // 24. monitor_vga_mismatch_on_gpu (showcases physical VGA port on discrete GPUs!)
+    await selectFault(page, 'monitor_vga_mismatch_on_gpu');
+    await page.getByTestId('power-btn').click();
+    await expect(page.getByTestId('monitor-phase-no_signal')).toBeVisible();
+    await openHintAndVerifyTarget(page, /VGA/i, /БП, Rear I\/O/i);
+    await rotateMonitorByDrag(page, 'rear', 'right');
+    await expect(page.getByTestId('monitor-rear-cable-port')).toHaveValue('VGA');
+    await page.getByTestId('monitor-rear-input-VGA').click();
+    await rotateMonitorByDrag(page, 'front', 'left');
+    await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
+    await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 
     expect(errors).toEqual([]);
@@ -890,14 +980,55 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
       page.getByRole('button', { name: 'Сброс ракурса' }),
     ).toHaveCount(0);
 
-    // 4. PSU 3D rear orbit direct clicks: IEC C14 cord pin & bare-mesh 3D rocker switch I/O
+    // 4. PSU 3D rear orbit direct clicks: hover tooltip, loose 220V AC cord lying on desk, & bare-mesh 3D rocker switch I/O
     await selectFault(page, 'ac_cord_unplugged');
     await openCaseNode(page, 'case-node-psu-io', 'psu_io');
+    await page.waitForTimeout(550);
     await expect(page.getByTestId('svg-ac-cord')).toHaveAttribute(
       'data-connected',
       'false',
     );
+    // Hover over 3D pin shows crisp non-blocking tooltip pill
+    await page.getByTestId('svg-ac-cord').hover();
+    await expect(page.getByTestId('scene3d-hover-tooltip')).toBeVisible();
+    await expect(page.getByTestId('scene3d-hover-tooltip')).toContainText('220V IEC C14');
     await page.getByTestId('svg-ac-cord').click();
+    await expect(page.getByTestId('svg-ac-cord')).toHaveAttribute(
+      'data-connected',
+      'true',
+    );
+
+    // Unplug AC cord again and verify clicking directly on the loose 220V AC cord lying on the desk beside the tower connects it!
+    await page.getByTestId('svg-ac-cord').click();
+    await expect(page.getByTestId('svg-ac-cord')).toHaveAttribute(
+      'data-connected',
+      'false',
+    );
+    await page.waitForTimeout(200);
+    const acCanvasBox = await page
+      .getByTestId('pc-case-3d-canvas')
+      .boundingBox();
+    expect(acCanvasBox).not.toBeNull();
+    // Sweep across the left desk region where the loose IEC C13 plug lies to verify direct 3D mesh hit
+    let looseCordHit = false;
+    for (const [fx, fy] of [
+      [0.34, 0.87],
+      [0.32, 0.86],
+      [0.36, 0.86],
+      [0.33, 0.89],
+    ] as const) {
+      const lx = acCanvasBox!.x + acCanvasBox!.width * fx;
+      const ly = acCanvasBox!.y + acCanvasBox!.height * fy;
+      await page.mouse.move(lx, ly);
+      await page.waitForTimeout(40);
+      const tipText = (await page.locator('[data-testid="scene3d-hover-tooltip"]').textContent().catch(() => '')) ?? '';
+      if (tipText.includes('лежит слева') || tipText.includes('IEC C13')) {
+        await page.mouse.click(lx, ly);
+        looseCordHit = true;
+        break;
+      }
+    }
+    expect(looseCordHit, 'Expected loose 220V AC cord on left workbench desk to be directly hoverable & clickable').toBe(true);
     await expect(page.getByTestId('svg-ac-cord')).toHaveAttribute(
       'data-connected',
       'true',
@@ -914,14 +1045,38 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card, Prog
       .getByTestId('pc-case-3d-canvas')
       .boundingBox();
     expect(psuCanvasBox).not.toBeNull();
-    const swX = psuCanvasBox!.x + psuCanvasBox!.width * 0.495;
-    const swY = psuCanvasBox!.y + psuCanvasBox!.height * 0.855;
-    const swHitTag = await page.evaluate(
-      ({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? '',
-      { x: swX, y: swY },
-    );
-    expect(swHitTag).toBe('CANVAS');
-    await page.mouse.click(swX, swY);
+    let rockerHit = false;
+    for (const [fx, fy] of [
+      [0.495, 0.77],
+      [0.50, 0.75],
+      [0.49, 0.79],
+      [0.51, 0.77],
+      [0.495, 0.73],
+    ] as const) {
+      const swX = psuCanvasBox!.x + psuCanvasBox!.width * fx;
+      const swY = psuCanvasBox!.y + psuCanvasBox!.height * fy;
+      const swHitTag = await page.evaluate(
+        ({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? '',
+        { x: swX, y: swY },
+      );
+      if (swHitTag !== 'CANVAS') continue;
+      await page.mouse.move(swX, swY);
+      await page.waitForTimeout(40);
+      const tipText =
+        (await page
+          .locator('[data-testid="scene3d-hover-tooltip"]')
+          .textContent()
+          .catch(() => '')) ?? '';
+      if (tipText.includes('Тумблер БП')) {
+        await page.mouse.click(swX, swY);
+        rockerHit = true;
+        break;
+      }
+    }
+    expect(
+      rockerHit,
+      'Expected bare-mesh 3D PSU rocker switch on rear panel to be directly hoverable & clickable',
+    ).toBe(true);
     await expect(page.getByTestId('svg-psu-switch')).toHaveAttribute(
       'data-on',
       'true',

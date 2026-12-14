@@ -9,21 +9,11 @@ import {
 } from './engine';
 import { HintModal } from './components/HintModal';
 import { Monitor3D } from './components/Monitor3D';
-import { ProgressModal } from './components/ProgressModal';
 import { SystemUnit3D } from './components/SystemUnit3D/SystemUnit3D';
 import { TopBar } from './components/TopBar';
 import { WorkbenchDrawer } from './components/WorkbenchDrawer';
 import type { ScreenPhase } from './types/rig';
 import { playPostBeepPattern } from './utils/postAudio';
-import {
-  getProgressCounts,
-  loadAudioEnabled,
-  loadTrainingProgress,
-  recordFaultSolved,
-  resetTrainingProgress,
-  saveAudioEnabled,
-  type TrainingProgressMap,
-} from './utils/progressStorage';
 
 type MobilePanel = 'schematic' | 'monitor';
 
@@ -49,15 +39,6 @@ export default function App() {
   const [state, rawDispatch] = useReducer(rigReducer, DEFAULT_RIG_STATE);
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>('schematic');
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
-  const [progress, setProgress] = useState<TrainingProgressMap>(() =>
-    loadTrainingProgress(),
-  );
-  const [progressModalOpen, setProgressModalOpen] = useState(false);
-  const [audioEnabled, setAudioEnabled] = useState<boolean>(() =>
-    loadAudioEnabled(),
-  );
-  const audioEnabledRef = useRef(audioEnabled);
-  audioEnabledRef.current = audioEnabled;
   const lastPlayedCycleRef = useRef(state.bootCycleId);
 
   const dispatch = useCallback((action: RigAction) => {
@@ -67,7 +48,7 @@ export default function App() {
     }
   }, []);
 
-  // Play Web Audio POST beep strictly when a new bootCycleId completes power-on/restart
+  // Play Web Audio POST beep strictly when a new bootCycleId completes power-on/restart (always enabled)
   useEffect(() => {
     if (state.bootCycleId === lastPlayedCycleRef.current) {
       return;
@@ -77,7 +58,7 @@ export default function App() {
       playPostBeepPattern(
         state.postResult.errorCode,
         state.postResult.ok,
-        audioEnabledRef.current,
+        true,
       );
     }
   }, [
@@ -93,32 +74,6 @@ export default function App() {
     state.screenPhase === 'os_desktop' &&
     isFaultResolved(state);
 
-  // Record solved scenario in session-only progress tracker (resets on page reload)
-  useEffect(() => {
-    if (faultResolved && state.activeFaultId) {
-      setProgress((prev) =>
-        recordFaultSolved(
-          prev,
-          state.activeFaultId!,
-          state.hintUsedForCurrentFault,
-        ),
-      );
-    }
-  }, [faultResolved, state.activeFaultId, state.hintUsedForCurrentFault]);
-
-  const handleToggleAudio = useCallback(() => {
-    setAudioEnabled((prev) => {
-      const next = !prev;
-      saveAudioEnabled(next);
-      return next;
-    });
-  }, []);
-
-  const handleResetProgress = useCallback(() => {
-    setProgress(resetTrainingProgress());
-  }, []);
-
-  const counts = getProgressCounts(progress);
   const compatSummary = validateRigCompatibility(state);
   const isPowerSafetyNotice = state.lastNoticeRu === POWER_SAFETY_TEXT;
   const compatBannerMessage = !isPowerSafetyNotice
@@ -129,12 +84,6 @@ export default function App() {
     faultResolved && state.activeFaultId
       ? FAULT_CATALOG[state.activeFaultId].titleRu
       : null;
-
-  const hideMysteryProgressHighlight =
-    state.mode === 'training' &&
-    state.isMysteryFault &&
-    !faultResolved &&
-    !state.hintUsedForCurrentFault;
 
   const monitorTabBadge = MOBILE_MONITOR_BADGE[state.screenPhase];
 
@@ -233,12 +182,7 @@ export default function App() {
       <TopBar
         state={state}
         dispatch={dispatch}
-        solvedCount={counts.solved}
-        totalFaults={counts.total}
-        audioEnabled={audioEnabled}
         workbenchOpen={workbenchOpen}
-        onToggleAudio={handleToggleAudio}
-        onOpenProgress={() => setProgressModalOpen(true)}
         onToggleWorkbench={() => setWorkbenchOpen((prev) => !prev)}
       />
 
@@ -290,14 +234,6 @@ export default function App() {
       />
 
       <HintModal state={state} dispatch={dispatch} />
-      <ProgressModal
-        open={progressModalOpen}
-        progress={progress}
-        activeFaultId={hideMysteryProgressHighlight ? null : state.activeFaultId}
-        onClose={() => setProgressModalOpen(false)}
-        onReset={handleResetProgress}
-        dispatch={dispatch}
-      />
     </div>
   );
 }

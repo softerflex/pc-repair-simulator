@@ -56,6 +56,7 @@ import {
   computeInitialScreenPhaseAfterPost,
   evaluatePost,
   evaluateVideoSignal,
+  isRenderablePostErrorCode,
 } from './postEngine';
 
 export type RigAction =
@@ -67,6 +68,11 @@ export type RigAction =
       faultId?: FaultId;
       excludeFaultId?: FaultId | null;
       isMystery?: boolean;
+      rng?: () => number;
+    }
+  | {
+      type: 'START_RANDOM_FAULT';
+      excludeFaultId?: FaultId | null;
       rng?: () => number;
     }
   | { type: 'TOGGLE_HINT'; open?: boolean }
@@ -244,9 +250,7 @@ function refreshLiveVideoState(state: RigState): RigState {
 
   const reachedVideo =
     state.postResult.ok ||
-    state.postResult.errorCode === 'no_cooler' ||
-    state.postResult.errorCode === 'cpu_fan_disconnected' ||
-    state.postResult.errorCode === 'missing_gpu_power';
+    isRenderablePostErrorCode(state.postResult.errorCode);
 
   const videoSignal = evaluateVideoSignal(state, reachedVideo);
   const nextPost = {
@@ -277,11 +281,7 @@ function refreshLiveVideoState(state: RigState): RigState {
       state.resumeScreenPhase !== 'no_signal'
     ) {
       nextScreenPhase = state.resumeScreenPhase;
-    } else if (
-      state.postResult.errorCode === 'no_cooler' ||
-      state.postResult.errorCode === 'cpu_fan_disconnected' ||
-      state.postResult.errorCode === 'missing_gpu_power'
-    ) {
+    } else if (isRenderablePostErrorCode(state.postResult.errorCode)) {
       nextScreenPhase = 'post_error';
     } else if (state.postResult.ok) {
       nextScreenPhase = 'post_logo';
@@ -393,6 +393,21 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
               : state.activeFaultId,
           excludeMotherboardId: state.motherboardId,
           isMystery: action.isMystery,
+          rng: action.rng,
+        }),
+        bootCycleId: state.bootCycleId,
+        bootedDriveId: null,
+      };
+
+    case 'START_RANDOM_FAULT':
+      return {
+        ...generateFaultRig({
+          excludeFaultId:
+            action.excludeFaultId !== undefined
+              ? action.excludeFaultId
+              : state.activeFaultId,
+          excludeMotherboardId: state.motherboardId,
+          isMystery: true,
           rng: action.rng,
         }),
         bootCycleId: state.bootCycleId,
@@ -1258,31 +1273,69 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
       return refreshLiveVideoState(updated);
     }
 
-    case 'TOGGLE_USB_KEYBOARD':
-      return {
+    case 'TOGGLE_USB_KEYBOARD': {
+      const nextConnected =
+        action.connected !== undefined
+          ? action.connected
+          : !state.cables.usbKeyboardConnected;
+      const updated: RigState = {
         ...state,
         cables: {
           ...state.cables,
-          usbKeyboardConnected:
-            action.connected !== undefined
-              ? action.connected
-              : !state.cables.usbKeyboardConnected,
+          usbKeyboardConnected: nextConnected,
         },
         lastNoticeRu: null,
       };
+      if (
+        nextConnected &&
+        updated.powerState === 'on' &&
+        updated.postResult.errorCode === 'missing_usb_keyboard'
+      ) {
+        const nextPost = evaluatePost(updated);
+        if (nextPost.fansSpinning) {
+          const nextPhase = computeInitialScreenPhaseAfterPost(updated, nextPost);
+          return {
+            ...updated,
+            postResult: nextPost,
+            screenPhase: nextPhase,
+            resumeScreenPhase: undefined,
+          };
+        }
+      }
+      return updated;
+    }
 
-    case 'TOGGLE_USB_MOUSE':
-      return {
+    case 'TOGGLE_USB_MOUSE': {
+      const nextConnected =
+        action.connected !== undefined
+          ? action.connected
+          : !state.cables.usbMouseConnected;
+      const updated: RigState = {
         ...state,
         cables: {
           ...state.cables,
-          usbMouseConnected:
-            action.connected !== undefined
-              ? action.connected
-              : !state.cables.usbMouseConnected,
+          usbMouseConnected: nextConnected,
         },
         lastNoticeRu: null,
       };
+      if (
+        nextConnected &&
+        updated.powerState === 'on' &&
+        updated.postResult.errorCode === 'missing_usb_mouse'
+      ) {
+        const nextPost = evaluatePost(updated);
+        if (nextPost.fansSpinning) {
+          const nextPhase = computeInitialScreenPhaseAfterPost(updated, nextPost);
+          return {
+            ...updated,
+            postResult: nextPost,
+            screenPhase: nextPhase,
+            resumeScreenPhase: undefined,
+          };
+        }
+      }
+      return updated;
+    }
 
     case 'TOGGLE_BOOTABLE_USB': {
       const nextConnected =
@@ -1339,14 +1392,18 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
     case 'ENTER_BIOS': {
       if (state.powerState !== 'on') return state;
       if (!state.cables.usbKeyboardConnected) {
+        const hideCoaching = state.mode === 'training' && !isFaultResolved(state);
         return {
           ...state,
-          lastNoticeRu:
-            'USB-клавиатура не обнаружена — подключите её в зоне «БП и периферия» для входа в UEFI BIOS.',
+          lastNoticeRu: hideCoaching
+            ? 'USB-клавиатура не обнаружена.'
+            : 'USB-клавиатура не обнаружена — подключите её в зоне «БП и периферия» для входа в UEFI BIOS.',
         };
       }
       const canEnterBios =
-        state.postResult.ok || state.postResult.errorCode === 'cpu_fan_disconnected';
+        state.postResult.ok ||
+        state.postResult.errorCode === 'cpu_fan_disconnected' ||
+        state.postResult.errorCode === 'missing_usb_mouse';
       if (!canEnterBios || !state.postResult.videoSignal.hasSignal) {
         return state;
       }
@@ -1363,10 +1420,12 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
     case 'ENTER_BOOT_MENU': {
       if (state.powerState !== 'on') return state;
       if (!state.cables.usbKeyboardConnected) {
+        const hideCoaching = state.mode === 'training' && !isFaultResolved(state);
         return {
           ...state,
-          lastNoticeRu:
-            'USB-клавиатура не обнаружена — подключите её в зоне «БП и периферия» для вызова Boot Menu.',
+          lastNoticeRu: hideCoaching
+            ? 'USB-клавиатура не обнаружена.'
+            : 'USB-клавиатура не обнаружена — подключите её в зоне «БП и периферия» для вызова Boot Menu.',
         };
       }
       if (!state.postResult.ok || !state.postResult.videoSignal.hasSignal) {
@@ -1412,10 +1471,12 @@ export function rigReducer(state: RigState, action: RigAction): RigState {
         return state;
       }
       if (!state.cables.usbKeyboardConnected) {
+        const hideCoaching = state.mode === 'training' && !isFaultResolved(state);
         return {
           ...state,
-          lastNoticeRu:
-            'USB-клавиатура не обнаружена — подключите её в зоне «БП и периферия».',
+          lastNoticeRu: hideCoaching
+            ? 'USB-клавиатура не обнаружена.'
+            : 'USB-клавиатура не обнаружена — подключите её в зоне «БП и периферия».',
         };
       }
       const bootEval = evaluateBootTarget(state, action.deviceId);

@@ -54,6 +54,8 @@ function getBeepPattern(
       ];
 
     case 'cpu_fan_disconnected':
+    case 'missing_usb_keyboard':
+    case 'missing_usb_mouse':
       return [
         { freqHz: 900, durationMs: 130, pauseAfterMs: 110 },
         { freqHz: 900, durationMs: 130, pauseAfterMs: 0 },
@@ -131,6 +133,8 @@ export function getShortPostBeepLabelRu(
     case 'no_video_outputs':
       return '1 длинный + 3 коротких';
     case 'cpu_fan_disconnected':
+    case 'missing_usb_keyboard':
+    case 'missing_usb_mouse':
       return '2 коротких';
     case 'no_cooler':
       return 'Прерывистый сигнал';

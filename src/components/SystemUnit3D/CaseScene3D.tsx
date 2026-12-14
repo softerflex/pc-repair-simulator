@@ -9,6 +9,7 @@ import {
 } from 'react';
 import * as THREE from 'three';
 import type { RigAction } from '../../engine';
+import type { ZoomZoneId } from '../../types/hardware';
 import type { RigState } from '../../types/rig';
 import {
   getCaseOverviewSummary,
@@ -17,7 +18,11 @@ import {
 import {
   CASE_CAMERA_PRESETS,
   DEFAULT_DEOVERLAP_MAX_ITERATIONS,
+  clampCameraPan,
   clampOrbitAngles,
+  computeCameraDistanceForZoom,
+  computeZoomPanOnWheel,
+  computeZoomStep,
   deoverlapHotspots,
 } from '../../utils/scene3dLayout';
 import {
@@ -59,8 +64,13 @@ export function CaseScene3D({
   const [webglReady, setWebglReady] = useState(true);
   webglReadyRef.current = webglReady;
   const [hoveredHitId, setHoveredHitId] = useState<string | null>(null);
+  const hoveredHitIdRef = useRef<string | null>(null);
+  hoveredHitIdRef.current = hoveredHitId;
+  const [hoveredTooltip, setHoveredTooltip] = useState<string | null>(null);
+  const [zoomDisplay, setZoomDisplay] = useState(1);
   const [hotspots, setHotspots] = useState<SceneHotspotAnchor[]>([]);
   const [portTags, setPortTags] = useState<ScenePortTagAnchor[]>([]);
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   const summary = useMemo(() => getCaseOverviewSummary(state), [state]);
   const summaryRef = useRef(summary);
@@ -81,18 +91,71 @@ export function CaseScene3D({
     fov: CASE_CAMERA_PRESETS.overview.fov,
     orbitYaw: 0,
     orbitPitch: 0,
+    zoom: 1,
+    panH: 0,
+    panV: 0,
     snapNext: true,
   });
 
   const dragRef = useRef({
     active: false,
+    mode: 'orbit' as 'orbit' | 'pan',
     pointerId: null as number | null,
     startX: 0,
     startY: 0,
     startYaw: 0,
     startPitch: 0,
+    startPanH: 0,
+    startPanV: 0,
     moved: false,
   });
+
+  const computeDesiredCameraPose = (
+    zone: ZoomZoneId,
+    cs: {
+      orbitYaw: number;
+      orbitPitch: number;
+      zoom: number;
+      panH: number;
+      panV: number;
+    },
+  ) => {
+    const preset = CASE_CAMERA_PRESETS[zone];
+    const baseTarget = new THREE.Vector3(...preset.target);
+    const baseOffset = new THREE.Vector3(...preset.position).sub(baseTarget);
+    const spherical = new THREE.Spherical().setFromVector3(baseOffset);
+    spherical.theta += cs.orbitYaw;
+    spherical.phi = Math.max(
+      0.35,
+      Math.min(Math.PI - 0.35, spherical.phi - cs.orbitPitch),
+    );
+    spherical.radius = computeCameraDistanceForZoom(
+      baseOffset.length(),
+      cs.zoom,
+      zone,
+    );
+
+    const offsetVec = new THREE.Vector3().setFromSpherical(spherical);
+    const viewForward = offsetVec.clone().negate().normalize();
+    const camRight = new THREE.Vector3()
+      .crossVectors(viewForward, new THREE.Vector3(0, 1, 0))
+      .normalize();
+    const camUp = new THREE.Vector3()
+      .crossVectors(camRight, viewForward)
+      .normalize();
+
+    const desiredTarget = baseTarget
+      .clone()
+      .addScaledVector(camRight, cs.panH)
+      .addScaledVector(camUp, cs.panV);
+    const desiredPos = desiredTarget.clone().add(offsetVec);
+    return {
+      desiredPos,
+      desiredTarget,
+      fov: preset.fov,
+      baseDistance: baseOffset.length(),
+    };
+  };
 
   // Helper: project all current hotspot anchors + 5VSB LED to 2D canvas pixel coordinates
   // Batches all DOM reads before DOM writes to avoid layout thrashing.
@@ -129,43 +192,74 @@ export function CaseScene3D({
     const tmp = new THREE.Vector3();
 
     // Phase 1: batch all DOM dimension reads before any style writes (pins + passive port tags together)
-    const pinInputs = built.hotspots.map((spot) => {
+    const hideOffscreenPinsForMacroZoom =
+      zoneRef.current === 'psu_io' && camStateRef.current.zoom > 1.25;
+    const hiddenPinIds = new Set<string>();
+
+    const pinInputs: Array<{
+      id: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    }> = [];
+
+    for (const spot of built.hotspots) {
+      if (hideOffscreenPinsForMacroZoom && spot.anchorWorldPos) {
+        tmp.copy(spot.anchorWorldPos).project(camera);
+        const ax = (tmp.x * 0.5 + 0.5) * width;
+        const ay = (-tmp.y * 0.5 + 0.5) * height;
+        if (tmp.z > 1 || ax < 0 || ax > width || ay < 0 || ay > height) {
+          hiddenPinIds.add(spot.id);
+          continue;
+        }
+      }
       tmp.copy(spot.worldPos).project(camera);
       const px = (tmp.x * 0.5 + 0.5) * width;
       const py = (-tmp.y * 0.5 + 0.5) * height;
       const el = pinElementsRef.current.get(spot.id);
       const measuredW = el ? el.offsetWidth : spot.kind === 'overview-node' ? 148 : 116;
       const measuredH = el ? el.offsetHeight : spot.kind === 'overview-node' ? 42 : 34;
-      return {
+      pinInputs.push({
         id: spot.id,
         x: px,
         y: py,
         width: Math.max(84, measuredW),
         height: Math.max(34, measuredH),
-      };
-    });
+      });
+    }
 
-    const tagInputs = built.portTags.map((tag) => {
-      tmp.copy(tag.worldPos).project(camera);
-      const px = (tmp.x * 0.5 + 0.5) * width;
-      const py = (-tmp.y * 0.5 + 0.5) * height;
-      const el = tagElementsRef.current.get(tag.id);
-      const measuredW = el ? el.offsetWidth : 124;
-      const measuredH = el ? el.offsetHeight : 28;
-      return {
-        id: `tag:${tag.id}`,
-        x: px,
-        y: py,
-        width: Math.max(64, measuredW),
-        height: Math.max(22, measuredH),
-      };
-    });
+    const hidePassiveTagsForMacroZoom =
+      zoneRef.current === 'psu_io' && camStateRef.current.zoom > 1.35;
+
+    const tagInputs = hidePassiveTagsForMacroZoom
+      ? []
+      : built.portTags.map((tag) => {
+          tmp.copy(tag.worldPos).project(camera);
+          const px = (tmp.x * 0.5 + 0.5) * width;
+          const py = (-tmp.y * 0.5 + 0.5) * height;
+          const el = tagElementsRef.current.get(tag.id);
+          const measuredW = el ? el.offsetWidth : 124;
+          const measuredH = el ? el.offsetHeight : 28;
+          return {
+            id: `tag:${tag.id}`,
+            x: px,
+            y: py,
+            width: Math.max(64, measuredW),
+            height: Math.max(22, measuredH),
+          };
+        });
+
+    const pad =
+      zoneRef.current === 'overview'
+        ? { top: 44, right: 10, bottom: 10, left: 10 }
+        : { top: 58, right: 10, bottom: 12, left: 10 };
 
     const resolved = deoverlapHotspots(
       [...pinInputs, ...tagInputs],
       width,
       height,
-      { top: 44, right: 10, bottom: 10, left: 10 },
+      pad,
       8,
       DEFAULT_DEOVERLAP_MAX_ITERATIONS,
     );
@@ -173,6 +267,21 @@ export function CaseScene3D({
     const resolvedById = new Map(resolved.map((p) => [p.id, p]));
 
     // Phase 2: batch all DOM style & SVG leader writes
+    if (hidePassiveTagsForMacroZoom) {
+      for (const tag of built.portTags) {
+        const tagEl = tagElementsRef.current.get(tag.id);
+        if (tagEl) {
+          tagEl.style.opacity = '0';
+        }
+      }
+    }
+    for (const hiddenId of hiddenPinIds) {
+      const hiddenEl = pinElementsRef.current.get(hiddenId);
+      if (hiddenEl) {
+        hiddenEl.style.opacity = '0';
+        hiddenEl.style.pointerEvents = 'none';
+      }
+    }
     for (const pos of resolved) {
       if (pos.id.startsWith('tag:')) {
         const tagId = pos.id.slice(4);
@@ -188,6 +297,7 @@ export function CaseScene3D({
           el.style.left = `${pos.x}px`;
           el.style.top = `${pos.y}px`;
           el.style.opacity = '1';
+          el.style.pointerEvents = '';
         }
       }
     }
@@ -209,6 +319,13 @@ export function CaseScene3D({
       tmp.copy(anchorWorldPos).project(camera);
       const ax = (tmp.x * 0.5 + 0.5) * width;
       const ay = (-tmp.y * 0.5 + 0.5) * height;
+      const anchorOffscreen =
+        tmp.z > 1 || ax < 2 || ax > width - 2 || ay < 2 || ay > height - 2;
+      if (anchorOffscreen && camStateRef.current.zoom > 1.12) {
+        line.setAttribute('opacity', '0');
+        dot.setAttribute('opacity', '0');
+        return;
+      }
       const clampedAx = Math.max(4, Math.min(width - 4, ax));
       const clampedAy = Math.max(4, Math.min(height - 4, ay));
       line.setAttribute('x1', `${resolvedPos.x.toFixed(1)}`);
@@ -223,14 +340,20 @@ export function CaseScene3D({
 
     for (const spot of built.hotspots) {
       if (spot.anchorWorldPos) {
-        updateLeader(spot.id, resolvedById.get(spot.id), spot.anchorWorldPos);
+        updateLeader(
+          spot.id,
+          hiddenPinIds.has(spot.id) ? undefined : resolvedById.get(spot.id),
+          spot.anchorWorldPos,
+        );
       }
     }
     for (const tag of built.portTags) {
       if (tag.anchorWorldPos) {
         updateLeader(
           `tag:${tag.id}`,
-          resolvedById.get(`tag:${tag.id}`),
+          hidePassiveTagsForMacroZoom
+            ? undefined
+            : resolvedById.get(`tag:${tag.id}`),
           tag.anchorWorldPos,
         );
       }
@@ -379,42 +502,81 @@ export function CaseScene3D({
     });
     resizeObserver.observe(container);
 
+    const handleWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
+      event.preventDefault();
+      const zone = zoneRef.current;
+      const cs = camStateRef.current;
+      const prevZoom = cs.zoom;
+      const nextZoom = computeZoomStep(prevZoom, event.deltaY, zone);
+      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+
+      const rect = container.getBoundingClientRect();
+      const ndcX =
+        rect.width > 0
+          ? ((event.clientX - rect.left) / rect.width) * 2 - 1
+          : 0;
+      const ndcY =
+        rect.height > 0
+          ? -(((event.clientY - rect.top) / rect.height) * 2 - 1)
+          : 0;
+
+      const preset = CASE_CAMERA_PRESETS[zone];
+      const baseDistance = new THREE.Vector3(...preset.position)
+        .sub(new THREE.Vector3(...preset.target))
+        .length();
+      const aspect =
+        rect.width > 0 && rect.height > 0 ? rect.width / rect.height : 1.3;
+
+      const nextPan = computeZoomPanOnWheel({
+        panH: cs.panH,
+        panV: cs.panV,
+        prevZoom,
+        nextZoom,
+        ndcX,
+        ndcY,
+        baseDistance,
+        fovDeg: preset.fov,
+        aspect,
+        zone,
+      });
+
+      cs.zoom = nextZoom;
+      cs.panH = nextPan.panH;
+      cs.panV = nextPan.panV;
+      setZoomDisplay(Math.round(nextZoom * 100) / 100);
+    };
+
+    container.addEventListener('wheel', handleWheel, { passive: false });
+
     let rafId = 0;
     let lastTime = performance.now();
 
     const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.max(0.001, (now - lastTime) / 1000);
+      const dt = Math.min(0.05, rawDt);
+      const camDt = Math.min(0.14, rawDt);
       lastTime = now;
 
-      const preset = CASE_CAMERA_PRESETS[zoneRef.current];
       const cs = camStateRef.current;
-
-      // Compute desired camera position with bounded user orbit around preset.target
-      const baseTarget = new THREE.Vector3(...preset.target);
-      const baseOffset = new THREE.Vector3(...preset.position).sub(baseTarget);
-      const spherical = new THREE.Spherical().setFromVector3(baseOffset);
-      spherical.theta += cs.orbitYaw;
-      spherical.phi = Math.max(
-        0.35,
-        Math.min(Math.PI - 0.35, spherical.phi - cs.orbitPitch),
+      const { desiredPos, desiredTarget, fov } = computeDesiredCameraPose(
+        zoneRef.current,
+        cs,
       );
-      const desiredPos = baseTarget
-        .clone()
-        .add(new THREE.Vector3().setFromSpherical(spherical));
 
-      const damp = cs.snapNext ? 1 : 1 - Math.exp(-14 * dt);
+      const damp = cs.snapNext ? 1 : 1 - Math.exp(-20 * camDt);
       cs.snapNext = false;
 
       cs.pos.lerp(desiredPos, damp);
-      cs.target.lerp(baseTarget, damp);
-      cs.fov += (preset.fov - cs.fov) * damp;
+      cs.target.lerp(desiredTarget, damp);
+      cs.fov += (fov - cs.fov) * damp;
 
       if (cs.pos.distanceToSquared(desiredPos) < 0.00008) {
         cs.pos.copy(desiredPos);
       }
-      if (cs.target.distanceToSquared(baseTarget) < 0.00008) {
-        cs.target.copy(baseTarget);
+      if (cs.target.distanceToSquared(desiredTarget) < 0.00008) {
+        cs.target.copy(desiredTarget);
       }
 
       camera.position.copy(cs.pos);
@@ -450,6 +612,7 @@ export function CaseScene3D({
     return () => {
       window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      container.removeEventListener('wheel', handleWheel);
       canvas.removeEventListener('webglcontextlost', handleContextLost, false);
       canvas.removeEventListener(
         'webglcontextrestored',
@@ -470,11 +633,16 @@ export function CaseScene3D({
     };
   }, []);
 
-  // 2. Reset orbit angles whenever zooming zones, switching fault scenarios, modes, or motherboards
+  // 2. Reset orbit, zoom, and pan whenever zooming zones, switching fault scenarios, modes, or motherboards
   useEffect(() => {
     camStateRef.current.orbitYaw = 0;
     camStateRef.current.orbitPitch = 0;
+    camStateRef.current.zoom = 1;
+    camStateRef.current.panH = 0;
+    camStateRef.current.panV = 0;
+    setZoomDisplay(1);
     setHoveredHitId(null);
+    setHoveredTooltip(null);
     lastProjKeyRef.current = '';
   }, [
     state.activeZoomZone,
@@ -507,15 +675,19 @@ export function CaseScene3D({
     setHotspots(nextBuilt.hotspots);
     setPortTags(nextBuilt.portTags);
 
-    // Project pins once with target camera preset so DOM layout is immediately clean
+    // Project pins once with active camera pose so DOM layout stays clean (preserving zoom/pan across cable clicks!)
+    let projRafId = 0;
     if (camera && container) {
-      const preset = CASE_CAMERA_PRESETS[state.activeZoomZone];
+      const { desiredPos, desiredTarget, fov } = computeDesiredCameraPose(
+        state.activeZoomZone,
+        camStateRef.current,
+      );
       const tempCam = camera.clone();
-      tempCam.fov = preset.fov;
-      tempCam.position.set(...preset.position);
-      tempCam.lookAt(...preset.target);
+      tempCam.fov = fov;
+      tempCam.position.copy(desiredPos);
+      tempCam.lookAt(desiredTarget);
       tempCam.updateProjectionMatrix();
-      window.requestAnimationFrame(() => {
+      projRafId = window.requestAnimationFrame(() => {
         projectPinsNow(
           tempCam,
           nextBuilt,
@@ -523,8 +695,39 @@ export function CaseScene3D({
           container.clientHeight,
           true,
         );
+        // Never leak close-up tooltips onto spoiler-free overview!
+        if (zoneRef.current === 'overview') {
+          setHoveredTooltip(null);
+          return;
+        }
+        // Refresh active hover tooltip right after click-triggered rebuild so status text updates immediately
+        if (lastPointerRef.current) {
+          const refreshed = pickInteractiveAt(
+            lastPointerRef.current.x,
+            lastPointerRef.current.y,
+          );
+          if (refreshed) {
+            setHoveredHitId(refreshed.hitId);
+            setHoveredTooltip(refreshed.tooltipRu ?? null);
+            return;
+          }
+        }
+        if (hoveredHitIdRef.current) {
+          const matchedPin = nextBuilt.hotspots.find(
+            (h) => h.testId === hoveredHitIdRef.current,
+          );
+          if (matchedPin?.tooltipRu) {
+            setHoveredTooltip(matchedPin.tooltipRu);
+          }
+        }
       });
     }
+
+    return () => {
+      if (projRafId) {
+        window.cancelAnimationFrame(projRafId);
+      }
+    };
   }, [
     state.activeZoomZone,
     state.motherboardId,
@@ -548,11 +751,14 @@ export function CaseScene3D({
     const container = containerRef.current;
     const built = builtRef.current;
     if (!camera || !container || !built) return;
-    const preset = CASE_CAMERA_PRESETS[state.activeZoomZone];
+    const { desiredPos, desiredTarget, fov } = computeDesiredCameraPose(
+      state.activeZoomZone,
+      camStateRef.current,
+    );
     const tempCam = camera.clone();
-    tempCam.fov = preset.fov;
-    tempCam.position.set(...preset.position);
-    tempCam.lookAt(...preset.target);
+    tempCam.fov = fov;
+    tempCam.position.copy(desiredPos);
+    tempCam.lookAt(desiredTarget);
     tempCam.updateProjectionMatrix();
     projectPinsNow(
       tempCam,
@@ -571,6 +777,7 @@ export function CaseScene3D({
     hitId: string;
     action: RigAction;
     zoneHover?: InspectableCaseZoneId;
+    tooltipRu?: string;
   } | null => {
     if (!webglReadyRef.current) return null;
     const canvas = canvasRef.current;
@@ -590,13 +797,14 @@ export function CaseScene3D({
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(built.interactiveMeshes, true);
     for (const hit of hits) {
-      const { hitId, action, zoneHover } = hit.object.userData as {
+      const { hitId, action, zoneHover, tooltipRu } = hit.object.userData as {
         hitId?: string;
         action?: RigAction;
         zoneHover?: InspectableCaseZoneId;
+        tooltipRu?: string;
       };
       if (hitId && action) {
-        return { hitId, action, zoneHover };
+        return { hitId, action, zoneHover, tooltipRu };
       }
     }
     return null;
@@ -607,13 +815,17 @@ export function CaseScene3D({
     const target = event.target as HTMLElement | null;
     if (target?.closest('button')) return;
 
+    const shouldPan = camStateRef.current.zoom > 1.05 && !event.shiftKey;
     dragRef.current = {
       active: true,
+      mode: shouldPan ? 'pan' : 'orbit',
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       startYaw: camStateRef.current.orbitYaw,
       startPitch: camStateRef.current.orbitPitch,
+      startPanH: camStateRef.current.panH,
+      startPanV: camStateRef.current.panV,
       moved: false,
     };
     try {
@@ -624,6 +836,8 @@ export function CaseScene3D({
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    lastPointerRef.current = { x: event.clientX, y: event.clientY };
+
     const drag = dragRef.current;
     if (drag.active && drag.pointerId === event.pointerId) {
       const dx = event.clientX - drag.startX;
@@ -632,13 +846,39 @@ export function CaseScene3D({
         drag.moved = true;
       }
       if (drag.moved) {
-        const clamped = clampOrbitAngles(
-          drag.startYaw - dx * 0.0055,
-          drag.startPitch + dy * 0.0045,
-          zoneRef.current,
-        );
-        camStateRef.current.orbitYaw = clamped.yaw;
-        camStateRef.current.orbitPitch = clamped.pitch;
+        if (drag.mode === 'pan') {
+          const zone = zoneRef.current;
+          const preset = CASE_CAMERA_PRESETS[zone];
+          const baseDist = new THREE.Vector3(...preset.position)
+            .sub(new THREE.Vector3(...preset.target))
+            .length();
+          const curDist = computeCameraDistanceForZoom(
+            baseDist,
+            camStateRef.current.zoom,
+            zone,
+          );
+          const rect = containerRef.current?.getBoundingClientRect();
+          const viewH = Math.max(200, rect?.height ?? 500);
+          const worldHeight =
+            2 * curDist * Math.tan(((preset.fov * Math.PI) / 180) / 2);
+          const unitsPerPx = worldHeight / viewH;
+          const clampedPan = clampCameraPan(
+            drag.startPanH - dx * unitsPerPx,
+            drag.startPanV + dy * unitsPerPx,
+            camStateRef.current.zoom,
+            zone,
+          );
+          camStateRef.current.panH = clampedPan.panH;
+          camStateRef.current.panV = clampedPan.panV;
+        } else {
+          const clamped = clampOrbitAngles(
+            drag.startYaw - dx * 0.0055,
+            drag.startPitch + dy * 0.0045,
+            zoneRef.current,
+          );
+          camStateRef.current.orbitYaw = clamped.yaw;
+          camStateRef.current.orbitPitch = clamped.pitch;
+        }
       }
       return;
     }
@@ -650,13 +890,24 @@ export function CaseScene3D({
     const picked = pickInteractiveAt(event.clientX, event.clientY);
     if (picked) {
       setHoveredHitId(picked.hitId);
+      setHoveredTooltip(
+        zoneRef.current === 'overview' ? null : (picked.tooltipRu ?? null),
+      );
       if (picked.zoneHover) {
         onHoverZoneRef.current(picked.zoneHover);
       }
     } else {
       if (hoveredHitId !== null) setHoveredHitId(null);
+      if (hoveredTooltip !== null) setHoveredTooltip(null);
       if (hoveredZone !== null) onHoverZoneRef.current(null);
     }
+  };
+
+  const handlePointerLeave = () => {
+    lastPointerRef.current = null;
+    if (hoveredHitId !== null) setHoveredHitId(null);
+    if (hoveredTooltip !== null) setHoveredTooltip(null);
+    if (hoveredZone !== null) onHoverZoneRef.current(null);
   };
 
   const finishPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -691,6 +942,7 @@ export function CaseScene3D({
       data-testid={isOverview ? 'case-3d-stage' : `closeup-zone-${state.activeZoomZone}`}
       data-webgl={webglReady ? 'true' : 'false'}
       data-camera-zone={state.activeZoomZone}
+      data-camera-zoom={zoomDisplay.toFixed(2)}
       role="region"
       aria-label={
         isOverview
@@ -701,6 +953,7 @@ export function CaseScene3D({
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointer}
       onPointerCancel={finishPointer}
+      onPointerLeave={handlePointerLeave}
     >
       <canvas
         ref={canvasRef}
@@ -741,13 +994,32 @@ export function CaseScene3D({
         </svg>
       )}
 
-      {/* Minimal architectural HUD metadata in upper corner */}
-      <div className="scene3d-hud-top">
-        <span className="scene3d-hud-chip" aria-hidden="true">
-          {isOverview
-            ? '3D-корпус · нажмите на компонент или вращайте мышью'
-            : '3D-осмотр · нажимайте прямо на разъёмы и защёлки'}
-        </span>
+      {/* Minimal architectural HUD metadata in upper corner (top-right in close-up so top-left stays free for ← Обзор 3D!) */}
+      <div className={`scene3d-hud-top ${isOverview ? '' : 'is-closeup'}`}>
+        {isOverview ? (
+          <>
+            <span className="scene3d-hud-chip" aria-hidden="true">
+              3D-корпус · нажмите на компонент или вращайте мышью
+            </span>
+            {zoomDisplay > 1.04 && (
+              <span
+                className="scene3d-zoom-chip is-zoomed"
+                data-testid="scene3d-zoom-readout"
+                aria-hidden="true"
+              >
+                {zoomDisplay.toFixed(1)}× · колёсико: зум
+              </span>
+            )}
+          </>
+        ) : (
+          <span
+            className={`scene3d-zoom-chip ${zoomDisplay > 1.04 ? 'is-zoomed' : ''}`}
+            data-testid="scene3d-zoom-readout"
+            aria-hidden="true"
+          >
+            {zoomDisplay.toFixed(1)}× · колёсико: зум
+          </span>
+        )}
       </div>
 
       {/* Crisp thin SVG leader lines connecting margin labels straight to physical 3D ports */}
@@ -886,18 +1158,22 @@ export function CaseScene3D({
               }}
               onMouseEnter={() => {
                 setHoveredHitId(spot.testId);
+                setHoveredTooltip(isOverview ? null : (spot.tooltipRu ?? null));
                 if (spot.zoneHover) onHoverZone(spot.zoneHover);
               }}
               onMouseLeave={() => {
                 setHoveredHitId(null);
+                setHoveredTooltip(null);
                 if (spot.zoneHover) onHoverZone(null);
               }}
               onFocus={() => {
                 setHoveredHitId(spot.testId);
+                setHoveredTooltip(isOverview ? null : (spot.tooltipRu ?? null));
                 if (spot.zoneHover) onHoverZone(spot.zoneHover);
               }}
               onBlur={() => {
                 setHoveredHitId(null);
+                setHoveredTooltip(null);
                 if (spot.zoneHover) onHoverZone(null);
               }}
             >
@@ -910,6 +1186,17 @@ export function CaseScene3D({
           );
         })}
       </div>
+
+      {!isOverview && hoveredTooltip && (
+        <div
+          className="scene3d-hover-tooltip"
+          data-testid="scene3d-hover-tooltip"
+          role="status"
+          aria-live="polite"
+        >
+          {hoveredTooltip}
+        </div>
+      )}
 
       {!webglReady && (
         <div className="scene3d-fallback-note">

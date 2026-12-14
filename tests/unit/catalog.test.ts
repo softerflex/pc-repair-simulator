@@ -162,6 +162,8 @@ describe('Hardware Catalog Integrity (M1)', () => {
         expect(gpu.powerConnectors.pcie8Pin).toBeGreaterThanOrEqual(0);
         expect(gpu.powerConnectors.pcie6Pin).toBeGreaterThanOrEqual(0);
         expect(gpu.videoOutputs.length).toBeGreaterThan(0);
+        expect(gpu.videoOutputs.length).toBeLessThanOrEqual(4);
+        expect(gpu.videoOutputs).toContain('VGA');
         for (const port of gpu.videoOutputs) {
           expect(VALID_VIDEO_PORTS).toContain(port);
         }

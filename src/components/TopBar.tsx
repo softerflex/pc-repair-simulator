@@ -10,24 +10,14 @@ import type { FaultId, RigState } from '../types/rig';
 interface TopBarProps {
   state: RigState;
   dispatch: Dispatch<RigAction>;
-  solvedCount: number;
-  totalFaults: number;
-  audioEnabled: boolean;
   workbenchOpen: boolean;
-  onToggleAudio: () => void;
-  onOpenProgress: () => void;
   onToggleWorkbench: () => void;
 }
 
 export function TopBar({
   state,
   dispatch,
-  solvedCount,
-  totalFaults,
-  audioEnabled,
   workbenchOpen,
-  onToggleAudio,
-  onOpenProgress,
   onToggleWorkbench,
 }: TopBarProps) {
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
@@ -109,16 +99,6 @@ export function TopBar({
               />
               {isPoweredOn ? 'Выключить' : 'Включить'}
             </button>
-            <button
-              type="button"
-              data-testid="restart-btn"
-              className="btn btn-xs btn-secondary"
-              title="Перезагрузить ПК"
-              aria-label="Перезагрузить ПК"
-              onClick={() => dispatch({ type: 'RESTART' })}
-            >
-              ↻
-            </button>
           </div>
         </div>
 
@@ -129,46 +109,6 @@ export function TopBar({
           <span className="topbar-divider" aria-hidden="true" />
 
           <div
-            className="segmented-track presets-group"
-            role="group"
-            aria-label="Пресеты стенда"
-          >
-            <button
-              type="button"
-              data-testid="preset-working-btn"
-              className="btn btn-xs btn-seg btn-seg-idle"
-              title="Загрузить исправную сборку"
-              onClick={() =>
-                dispatch({ type: 'LOAD_PRESET', preset: 'working' })
-              }
-            >
-              Рабочий
-            </button>
-            <button
-              type="button"
-              data-testid="preset-random-btn"
-              className="btn btn-xs btn-seg btn-seg-idle"
-              title="Собрать случайную совместимую конфигурацию"
-              onClick={() =>
-                dispatch({ type: 'LOAD_PRESET', preset: 'random' })
-              }
-            >
-              Случайный
-            </button>
-            <button
-              type="button"
-              data-testid="preset-empty-btn"
-              className="btn btn-xs btn-seg btn-seg-idle"
-              title="Очистить системный блок"
-              onClick={() => dispatch({ type: 'LOAD_PRESET', preset: 'empty' })}
-            >
-              Пустой
-            </button>
-          </div>
-
-          <span className="topbar-divider" aria-hidden="true" />
-
-          <div
             className="topbar-group fault-controls"
             role="group"
             aria-label="Сценарии неисправностей"
@@ -176,11 +116,11 @@ export function TopBar({
             <button
               type="button"
               data-testid="random-fault-btn"
-              className="btn btn-xs btn-amber"
-              title="Запустить случайную неисправность"
+              className="btn btn-xs btn-amber random-fault-btn"
+              title="Запустить случайную неисправность для диагностики"
               onClick={() => dispatch({ type: 'START_FAULT_SCENARIO' })}
             >
-              Сбой
+              Случайный сбой
             </button>
 
             <label className="sr-only" htmlFor="fault-select-input">
@@ -220,30 +160,6 @@ export function TopBar({
               onClick={() => dispatch({ type: 'TOGGLE_HINT' })}
             >
               Подсказка
-            </button>
-
-            <button
-              type="button"
-              data-testid="progress-btn"
-              className="btn btn-xs btn-secondary"
-              onClick={onOpenProgress}
-            >
-              Прогресс: {solvedCount}/{totalFaults}
-            </button>
-
-            <button
-              type="button"
-              data-testid="audio-toggle-btn"
-              className="btn btn-xs btn-ghost"
-              aria-pressed={audioEnabled}
-              title={
-                audioEnabled
-                  ? 'Отключить звук спикера POST'
-                  : 'Включить звук спикера POST'
-              }
-              onClick={onToggleAudio}
-            >
-              {audioEnabled ? 'Звук: вкл' : 'Звук: тихо'}
             </button>
           </div>
         </div>

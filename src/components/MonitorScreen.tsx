@@ -76,6 +76,19 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
       ) {
         event.preventDefault();
         dispatch({ type: 'ENTER_BIOS', activeTab: 'monitor' });
+      } else if (
+        screenPhase === 'post_error' &&
+        postResult.errorCode === 'missing_usb_mouse' &&
+        (event.key === 'Delete' || event.key === 'F2')
+      ) {
+        event.preventDefault();
+        dispatch({ type: 'ENTER_BIOS' });
+      } else if (
+        screenPhase === 'boot_error' &&
+        (event.key === 'Delete' || event.key === 'F2')
+      ) {
+        event.preventDefault();
+        dispatch({ type: 'ENTER_BIOS', activeTab: 'boot' });
       } else if (screenPhase === 'bios') {
         if (event.key === 'F10') {
           event.preventDefault();
@@ -205,9 +218,20 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                   <div className="post-error-title">
                     {postResult.errorCode === 'missing_gpu_power'
                       ? 'VGA BIOS'
-                      : 'POST ERROR'}
+                      : postResult.errorCode === 'missing_usb_keyboard'
+                        ? 'POST ERROR · AMI 98 (KEYBOARD)'
+                        : postResult.errorCode === 'missing_usb_mouse'
+                          ? 'POST ERROR · AMI 99 (USB POINTER)'
+                          : 'POST ERROR'}
                   </div>
-                  <p className="post-error-msg">{postResult.errorMessageRu}</p>
+                  <p className="post-error-msg">
+                    {postResult.errorMessageRu ??
+                      (postResult.errorCode === 'missing_usb_keyboard'
+                        ? 'Keyboard Error or No Keyboard Present. System Halted.'
+                        : postResult.errorCode === 'missing_usb_mouse'
+                          ? 'Mouse Error: USB Pointer Device Not Detected. System Halted.'
+                          : 'Hardware POST Error')}
+                  </p>
                 </div>
                 {postResult.errorCode === 'cpu_fan_disconnected' && (
                   <div className="post-actions">
@@ -218,6 +242,29 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                       onClick={() => dispatch({ type: 'ENTER_BIOS', activeTab: 'monitor' })}
                     >
                       [F1] Вход в UEFI BIOS
+                    </button>
+                  </div>
+                )}
+                {(postResult.errorCode === 'missing_usb_keyboard' ||
+                  postResult.errorCode === 'missing_usb_mouse') && (
+                  <div className="post-actions">
+                    {postResult.errorCode === 'missing_usb_mouse' && (
+                      <button
+                        type="button"
+                        data-testid="post-bios-btn"
+                        className="btn btn-sm btn-secondary"
+                        onClick={() => dispatch({ type: 'ENTER_BIOS' })}
+                      >
+                        [DEL / F2] UEFI BIOS
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="post-restart-btn"
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => dispatch({ type: 'RESTART' })}
+                    >
+                      Перезагрузить ПК (POST)
                     </button>
                   </div>
                 )}
@@ -268,7 +315,9 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                 {!cables.usbKeyboardConnected && (
                   <div className="monitor-warn-banner">
                     <span>
-                      Внимание: USB-клавиатура не обнаружена. Подключите через заднюю панель ПК (нажмите на БП и Rear I/O в 3D-корпусе).
+                      {hideMonitorSpoilers
+                        ? 'USB-клавиатура не обнаружена.'
+                        : 'Внимание: USB-клавиатура не обнаружена. Подключите через заднюю панель ПК (БП и Rear I/O).'}
                     </span>
                   </div>
                 )}
@@ -369,6 +418,15 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                   <div className="post-actions">
                     <button
                       type="button"
+                      data-testid="boot-error-bios-btn"
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => dispatch({ type: 'ENTER_BIOS', activeTab: 'boot' })}
+                    >
+                      [DEL / F2] UEFI BIOS
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="boot-error-restart-btn"
                       className="btn btn-sm btn-secondary"
                       onClick={() => dispatch({ type: 'RESTART' })}
                     >
@@ -388,7 +446,9 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                 {!cables.usbMouseConnected && (
                   <div className="monitor-warn-banner">
                     <span>
-                      USB-мышь не подключена. Подключите через заднюю панель ПК (нажмите на БП и Rear I/O в 3D-корпусе).
+                      {hideMonitorSpoilers
+                        ? 'USB-мышь не обнаружена.'
+                        : 'USB-мышь не подключена. Подключите через заднюю панель ПК (БП и Rear I/O).'}
                     </span>
                   </div>
                 )}

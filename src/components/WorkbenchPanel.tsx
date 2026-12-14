@@ -27,6 +27,7 @@ import {
 } from '../engine';
 import type { HardwareCategory } from '../types/hardware';
 import type { CompatibilityResult, RigState } from '../types/rig';
+import { getDimmSlotNames } from '../utils/portLabels';
 
 interface WorkbenchPanelProps {
   state: RigState;
@@ -54,11 +55,7 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
   const cooler = getCoolerById(state.coolerId) ?? null;
   const gpu = getGpuById(state.gpuId) ?? null;
   const psu = getPsuById(state.psuId) ?? null;
-
-  const totalRamGb = state.ramSticks.reduce((sum, stick) => {
-    const spec = getRamById(stick.ramId);
-    return sum + (spec ? spec.capacityGb : 0);
-  }, 0);
+  const dimmSlotNames = getDimmSlotNames(mb?.memorySlots ?? 4);
 
   const query = searchQuery.trim().toLowerCase();
 
@@ -331,6 +328,52 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
       aria-label="Верстак и каталог комплектующих"
     >
       <div className="workbench-panel-controls">
+        {/* Stand presets (moved from TopBar) */}
+        <div className="workbench-presets-section">
+          <div className="workbench-section-header">
+            <span className="workbench-section-title">Пресеты сборки</span>
+          </div>
+          <div
+            className="workbench-presets-group"
+            role="group"
+            aria-label="Пресеты стенда"
+          >
+            <button
+              type="button"
+              data-testid="preset-working-btn"
+              className="btn btn-xs btn-secondary workbench-preset-btn"
+              title="Загрузить исправную сборку"
+              onClick={() =>
+                dispatch({ type: 'LOAD_PRESET', preset: 'working' })
+              }
+            >
+              Рабочий
+            </button>
+            <button
+              type="button"
+              data-testid="preset-random-btn"
+              className="btn btn-xs btn-secondary workbench-preset-btn"
+              title="Собрать случайную совместимую конфигурацию"
+              onClick={() =>
+                dispatch({ type: 'LOAD_PRESET', preset: 'random' })
+              }
+            >
+              Случайный
+            </button>
+            <button
+              type="button"
+              data-testid="preset-empty-btn"
+              className="btn btn-xs btn-secondary workbench-preset-btn"
+              title="Очистить системный блок"
+              onClick={() =>
+                dispatch({ type: 'LOAD_PRESET', preset: 'empty' })
+              }
+            >
+              Пустой
+            </button>
+          </div>
+        </div>
+
         <div className="workbench-section-header">
           <span className="workbench-section-title">Установленные компоненты</span>
         </div>
@@ -379,12 +422,42 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
               </button>
             )}
           </div>
-          <div className="installed-chip">
-            <span>ОЗУ:</span>
-            <strong>
-              {state.ramSticks.length > 0 ? `${totalRamGb} ГБ (${state.ramSticks.length} шт.)` : 'Нет'}
-            </strong>
-          </div>
+          {state.ramSticks.length === 0 ? (
+            <div className="installed-chip">
+              <span>ОЗУ:</span>
+              <strong>Нет</strong>
+            </div>
+          ) : (
+            state.ramSticks
+              .slice()
+              .sort((a, b) => a.slotIndex - b.slotIndex)
+              .map((stick) => {
+                const spec = getRamById(stick.ramId);
+                const slotLabel =
+                  dimmSlotNames[stick.slotIndex] ?? `DIMM_${stick.slotIndex + 1}`;
+                return (
+                  <div
+                    key={stick.slotIndex}
+                    className="installed-chip"
+                    title={spec?.name}
+                  >
+                    <span>ОЗУ {slotLabel}:</span>
+                    <strong>{spec ? `${spec.capacityGb} ГБ` : stick.ramId}</strong>
+                    <button
+                      type="button"
+                      className="chip-remove"
+                      data-testid={`workbench-remove-ram-${stick.slotIndex}`}
+                      aria-label={`Снять модуль ОЗУ ${slotLabel}`}
+                      onClick={() =>
+                        dispatch({ type: 'REMOVE_RAM', slotIndex: stick.slotIndex })
+                      }
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })
+          )}
           <div className="installed-chip">
             <span>GPU:</span>
             <strong>{gpu?.name ?? 'Нет (iGPU)'}</strong>
@@ -399,16 +472,43 @@ export function WorkbenchPanel({ state, dispatch }: WorkbenchPanelProps) {
               </button>
             )}
           </div>
-          <div className="installed-chip">
-            <span>Диски:</span>
-            <strong>
-              {state.drives.length > 0
-                ? state.drives
-                    .map((d) => `${d.slotLabel}:${getStorageById(d.storageId)?.capacityGb ?? '?'}ГБ`)
-                    .join(', ')
-                : 'Нет'}
-            </strong>
-          </div>
+          {state.drives.length === 0 ? (
+            <div className="installed-chip">
+              <span>Диски:</span>
+              <strong>Нет</strong>
+            </div>
+          ) : (
+            state.drives.map((drive) => {
+              const spec = getStorageById(drive.storageId);
+              const kind = spec?.interface === 'M2_NVME' ? 'NVMe' : 'SATA';
+              return (
+                <div
+                  key={drive.instanceId}
+                  className="installed-chip"
+                  title={spec?.name}
+                >
+                  <span>{drive.slotLabel}:</span>
+                  <strong>
+                    {spec ? `${spec.capacityGb} ГБ ${kind}` : drive.storageId}
+                  </strong>
+                  <button
+                    type="button"
+                    className="chip-remove"
+                    data-testid={`workbench-remove-drive-${drive.instanceId}`}
+                    aria-label={`Удалить накопитель ${drive.slotLabel}`}
+                    onClick={() =>
+                      dispatch({
+                        type: 'REMOVE_STORAGE',
+                        instanceId: drive.instanceId,
+                      })
+                    }
+                  >
+                    ✕
+                  </button>
+                </div>
+              );
+            })
+          )}
           <div className="installed-chip">
             <span>БП:</span>
             <strong>{psu ? `${psu.name} (${psu.wattage}Вт)` : 'Нет'}</strong>

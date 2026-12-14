@@ -22,8 +22,14 @@ import {
 } from '../../src/utils/case3d';
 import {
   CASE_CAMERA_PRESETS,
+  CASE_CAMERA_ZOOM_BOUNDS,
   DEFAULT_DEOVERLAP_MAX_ITERATIONS,
+  clampCameraPan,
+  clampCameraZoom,
   clampOrbitAngles,
+  computeCameraDistanceForZoom,
+  computeZoomPanOnWheel,
+  computeZoomStep,
   deoverlapHotspots,
 } from '../../src/utils/scene3dLayout';
 import {
@@ -51,6 +57,7 @@ import {
   MOTHERBOARD_PORT_LABELS,
   PSU_PORT_LABELS,
   R2_PORT_LABEL_INVENTORY,
+  REAR_IO_INDIVIDUAL_PORT_LABELS,
   REAR_IO_PORT_LABELS,
   STORAGE_PORT_LABELS,
   formatVideoPortLabel,
@@ -59,6 +66,7 @@ import {
   getGpuVideoOutputsSummary,
   getJfp1PinoutLegend,
   getMonitorRearLabels,
+  getRearIoIndividualPortLabels,
   getRearIoPortSummary,
   getSataPortNames,
   getStorageDrivePinLabels,
@@ -147,31 +155,31 @@ describe('monitor3d helpers', () => {
     const mbVgaDvi = getMotherboardById('mb-asus-h81m-k')!; // ['VGA', 'DVI-D']
     const mbDviHdmi = getMotherboardById('mb-gb-b450m-ds3h')!; // ['DVI-D', 'HDMI']
     const mbHdmiDp = getMotherboardById('mb-msi-b550-a-pro')!; // ['HDMI', 'DisplayPort']
-    const gpuDviHdmi = getGpuById('gpu-gt-1030')!; // ['DVI-D', 'HDMI']
-    const gpuHdmiDp = getGpuById('gpu-rx-6400')!; // ['HDMI', 'DisplayPort']
-    const gpuDviHdmiDp = getGpuById('gpu-gtx-1050ti')!; // ['DVI-D', 'HDMI', 'DisplayPort']
+    const gpuVgaDviHdmi = getGpuById('gpu-gt-1030')!; // ['VGA', 'DVI-D', 'HDMI']
+    const gpuVgaHdmiDp = getGpuById('gpu-rx-6400')!; // ['VGA', 'HDMI', 'DisplayPort']
+    const gpu1050ti = getGpuById('gpu-gtx-1050ti')!; // ['VGA', 'HDMI', 'DisplayPort']
 
     it('returns { target: "none", port: null } when nextTarget is "none"', () => {
       expect(
-        resolveMonitorCableSelection('none', 'HDMI', 'DisplayPort', mbHdmiDp, gpuHdmiDp),
+        resolveMonitorCableSelection('none', 'HDMI', 'DisplayPort', mbHdmiDp, gpuVgaHdmiDp),
       ).toEqual({ target: 'none', port: null });
     });
 
     it('excludes DVI-D and picks first supported non-DVI-D port when switching targets', () => {
       // Mobo has ['DVI-D', 'HDMI'], currentPort is 'VGA', monitorInput is 'DisplayPort' -> falls back to 'HDMI'
       expect(
-        resolveMonitorCableSelection('mobo', 'VGA', 'DisplayPort', mbDviHdmi, gpuHdmiDp),
+        resolveMonitorCableSelection('mobo', 'VGA', 'DisplayPort', mbDviHdmi, gpuVgaHdmiDp),
       ).toEqual({ target: 'mobo', port: 'HDMI' });
 
       // Mobo has ['VGA', 'DVI-D'], switching from GPU DisplayPort with monitorInput HDMI -> falls back to 'VGA'
       expect(
-        resolveMonitorCableSelection('mobo', 'DisplayPort', 'HDMI', mbVgaDvi, gpuHdmiDp),
+        resolveMonitorCableSelection('mobo', 'DisplayPort', 'HDMI', mbVgaDvi, gpuVgaHdmiDp),
       ).toEqual({ target: 'mobo', port: 'VGA' });
 
-      // GPU has ['DVI-D', 'HDMI'], switching from mobo VGA with monitorInput DisplayPort -> falls back to 'HDMI'
+      // GPU has ['VGA', 'DVI-D', 'HDMI'], switching from DisplayPort with monitorInput DisplayPort -> falls back to 'VGA'
       expect(
-        resolveMonitorCableSelection('gpu', 'VGA', 'DisplayPort', mbVgaDvi, gpuDviHdmi),
-      ).toEqual({ target: 'gpu', port: 'HDMI' });
+        resolveMonitorCableSelection('gpu', 'DisplayPort', 'DisplayPort', mbHdmiDp, gpuVgaDviHdmi),
+      ).toEqual({ target: 'gpu', port: 'VGA' });
 
       // Even if DVI-D is somehow passed via an unsafe cast, DVI-D is never returned
       expect(
@@ -180,7 +188,7 @@ describe('monitor3d helpers', () => {
           'DVI-D' as unknown as MonitorInput,
           'DisplayPort',
           mbVgaDvi,
-          gpuDviHdmiDp,
+          gpu1050ti,
         ),
       ).toEqual({ target: 'gpu', port: 'DisplayPort' });
     });
@@ -188,23 +196,28 @@ describe('monitor3d helpers', () => {
     it('preserves valid currentPort on target and falls back to monitorInput when currentPort is null or unsupported', () => {
       // Preserves valid currentPort when switching from mobo -> gpu
       expect(
-        resolveMonitorCableSelection('gpu', 'DisplayPort', 'HDMI', mbHdmiDp, gpuHdmiDp),
+        resolveMonitorCableSelection('gpu', 'DisplayPort', 'HDMI', mbHdmiDp, gpuVgaHdmiDp),
       ).toEqual({ target: 'gpu', port: 'DisplayPort' });
+
+      // Preserves VGA on GPU matching monitor VGA input
+      expect(
+        resolveMonitorCableSelection('gpu', 'VGA', 'DisplayPort', mbVgaDvi, gpuVgaHdmiDp),
+      ).toEqual({ target: 'gpu', port: 'VGA' });
 
       // Preserves valid currentPort when switching from gpu -> mobo
       expect(
-        resolveMonitorCableSelection('mobo', 'HDMI', 'DisplayPort', mbHdmiDp, gpuHdmiDp),
+        resolveMonitorCableSelection('mobo', 'HDMI', 'DisplayPort', mbHdmiDp, gpuVgaHdmiDp),
       ).toEqual({ target: 'mobo', port: 'HDMI' });
 
       // Falls back to monitorInput when currentPort is null and monitorInput is supported
       expect(
-        resolveMonitorCableSelection('gpu', null, 'DisplayPort', mbVgaDvi, gpuDviHdmiDp),
+        resolveMonitorCableSelection('gpu', null, 'DisplayPort', mbVgaDvi, gpu1050ti),
       ).toEqual({ target: 'gpu', port: 'DisplayPort' });
 
-      // Falls back to monitorInput when currentPort is unsupported by target
+      // Falls back to monitorInput when currentPort is unsupported by target (GT 1030 lacks DisplayPort)
       expect(
-        resolveMonitorCableSelection('gpu', 'VGA', 'DisplayPort', mbVgaDvi, gpuHdmiDp),
-      ).toEqual({ target: 'gpu', port: 'DisplayPort' });
+        resolveMonitorCableSelection('gpu', 'DisplayPort', 'HDMI', mbHdmiDp, gpuVgaDviHdmi),
+      ).toEqual({ target: 'gpu', port: 'HDMI' });
     });
   });
 });
@@ -453,7 +466,8 @@ describe('case3d helpers', () => {
       }
     });
 
-    it('never exposes forbidden spoiler fields across all 17 fault scenarios', () => {
+    it('never exposes forbidden spoiler fields across all 24 fault scenarios', () => {
+      expect(ALL_FAULT_IDS).toHaveLength(24);
       const rng = deterministicRng(0.19);
       for (const faultId of ALL_FAULT_IDS) {
         const rig = generateFaultRig({ faultId, rng });
@@ -498,6 +512,64 @@ describe('scene3dLayout helpers', () => {
     expect(
       clampOrbitAngles(Number.NaN, Number.POSITIVE_INFINITY, 'cpu_ram'),
     ).toEqual({ yaw: 0, pitch: 0 });
+  });
+
+  it('clamps mouse-wheel camera zoom, scales camera distance, and computes zoom-toward-cursor pan bounds cleanly', () => {
+    expect(CASE_CAMERA_ZOOM_BOUNDS.psu_io.maxZoom).toBeGreaterThanOrEqual(2.5);
+    expect(CASE_CAMERA_ZOOM_BOUNDS.cpu_ram.maxZoom).toBeGreaterThanOrEqual(2.0);
+    expect(CASE_CAMERA_ZOOM_BOUNDS.overview.maxZoom).toBeGreaterThanOrEqual(1.5);
+
+    expect(clampCameraZoom(0.2, 'psu_io')).toBe(1.0);
+    expect(clampCameraZoom(9.9, 'psu_io')).toBe(CASE_CAMERA_ZOOM_BOUNDS.psu_io.maxZoom);
+    expect(clampCameraZoom(Number.NaN, 'psu_io')).toBe(1.0);
+
+    // Wheel up (negative deltaY) zooms in; wheel down (positive deltaY) zooms out
+    const zoomedIn = computeZoomStep(1.0, -120, 'psu_io');
+    expect(zoomedIn).toBeGreaterThan(1.0);
+    const zoomedOut = computeZoomStep(zoomedIn, 120, 'psu_io');
+    expect(zoomedOut).toBeCloseTo(1.0, 2);
+    expect(computeZoomStep(1.5, 0, 'psu_io')).toBe(1.5);
+
+    // Camera distance shrinks proportionally as zoom increases
+    const d1 = computeCameraDistanceForZoom(6.6, 1.0, 'psu_io');
+    const d2 = computeCameraDistanceForZoom(6.6, 2.0, 'psu_io');
+    expect(d2).toBeCloseTo(d1 / 2, 5);
+
+    // Pan automatically re-centers at 1.0x and clamps inside bounds when zoomed in
+    expect(clampCameraPan(1.5, -1.5, 1.0, 'psu_io')).toEqual({ panH: 0, panV: 0 });
+    const clampedMax = clampCameraPan(99, -99, 2.8, 'psu_io');
+    expect(clampedMax.panH).toBeCloseTo(CASE_CAMERA_ZOOM_BOUNDS.psu_io.maxPanHorizontal, 5);
+    expect(clampedMax.panV).toBeCloseTo(-CASE_CAMERA_ZOOM_BOUNDS.psu_io.maxPanVertical, 5);
+
+    // Zooming in toward upper-right quadrant shifts panH > 0 and panV > 0; zooming out shrinks pan back to 0
+    const panIn = computeZoomPanOnWheel({
+      panH: 0,
+      panV: 0,
+      prevZoom: 1.0,
+      nextZoom: 1.8,
+      ndcX: 0.6,
+      ndcY: 0.5,
+      baseDistance: 6.6,
+      fovDeg: 45,
+      aspect: 1.3,
+      zone: 'psu_io',
+    });
+    expect(panIn.panH).toBeGreaterThan(0);
+    expect(panIn.panV).toBeGreaterThan(0);
+
+    const panOut = computeZoomPanOnWheel({
+      panH: panIn.panH,
+      panV: panIn.panV,
+      prevZoom: 1.8,
+      nextZoom: 1.0,
+      ndcX: 0.6,
+      ndcY: 0.5,
+      baseDistance: 6.6,
+      fovDeg: 45,
+      aspect: 1.3,
+      zone: 'psu_io',
+    });
+    expect(panOut).toEqual({ panH: 0, panV: 0 });
   });
 
   it('separates colliding 3D projected hotspots and clamps every pin inside viewport padding', () => {
@@ -853,6 +925,22 @@ describe('portLabels R2 inventory, pure helpers & zero-spoiler invariants (M1)',
     expect(REAR_IO_PORT_LABELS.usbKeyboard.silkscreen).toBe('USB Клав.');
     expect(REAR_IO_PORT_LABELS.usbMouse.silkscreen).toBe('USB Мышь');
     expect(REAR_IO_PORT_LABELS.usbFlash.silkscreen).toBe('USB Флешка');
+    expect(REAR_IO_PORT_LABELS.vga.silkscreen).toBe('VGA');
+    expect(REAR_IO_PORT_LABELS.hdmi.silkscreen).toBe('HDMI');
+    expect(REAR_IO_PORT_LABELS.displayPort.silkscreen).toBe('DP');
+    expect(REAR_IO_PORT_LABELS.lanRj45.silkscreen).toBe('LAN RJ-45');
+    expect(REAR_IO_PORT_LABELS.audio35mm.silkscreen).toBe('Audio 3.5mm');
+    expect(getRearIoIndividualPortLabels()).toBe(REAR_IO_INDIVIDUAL_PORT_LABELS);
+    expect(REAR_IO_INDIVIDUAL_PORT_LABELS.map((e) => e.silkscreen)).toEqual([
+      'VGA',
+      'HDMI',
+      'DP',
+      'USB Клав.',
+      'USB Мышь',
+      'USB Флешка',
+      'LAN RJ-45',
+      'Audio 3.5mm',
+    ]);
 
     // GPU
     expect(GPU_PORT_LABELS.pcie6Plus2.label).toBe('PCIe 6+2 pin');
@@ -926,13 +1014,14 @@ describe('portLabels R2 inventory, pure helpers & zero-spoiler invariants (M1)',
     expect(getRearIoPortSummary(mbNoVideo).videoText).toBe('Rear I/O: нет видео');
     expect(getRearIoPortSummary(null).videoText).toBe('Rear I/O: нет видео');
 
-    const gpuHdmiDp = getGpuById('gpu-rx-6400')!;
-    expect(getGpuVideoOutputLabels(gpuHdmiDp)).toEqual(['HDMI', 'DP']);
-    expect(getGpuVideoOutputLabels(gpuHdmiDp, { compact: false })).toEqual([
+    const gpuVgaHdmiDp = getGpuById('gpu-rx-6400')!;
+    expect(getGpuVideoOutputLabels(gpuVgaHdmiDp)).toEqual(['VGA', 'HDMI', 'DP']);
+    expect(getGpuVideoOutputLabels(gpuVgaHdmiDp, { compact: false })).toEqual([
+      'VGA',
       'HDMI',
       'DisplayPort',
     ]);
-    expect(getGpuVideoOutputsSummary(gpuHdmiDp)).toBe('Видеовыходы GPU: HDMI · DP');
+    expect(getGpuVideoOutputsSummary(gpuVgaHdmiDp)).toBe('Видеовыходы GPU: VGA · HDMI · DP');
     expect(getGpuVideoOutputLabels(null)).toEqual([]);
     expect(getGpuVideoOutputsSummary(null)).toBe('Видеовыходы GPU: нет');
 

@@ -31,18 +31,25 @@ export interface FaultCatalogEntry {
 export const ALL_FAULT_IDS: readonly FaultId[] = [
   'sata_no_power',
   'sata_no_data',
+  'sata_both_disconnected',
   'monitor_on_mobo_with_dgpu',
   'psu_switch_off',
   'ac_cord_unplugged',
+  'psu_off_and_ac_unplugged',
   'missing_atx_24pin',
   'missing_cpu_power',
+  'both_atx_and_eps_disconnected',
   'missing_gpu_power',
   'gpu_unseated',
+  'gpu_unseated_and_no_power',
   'ram_unseated',
   'missing_fpanel_power_sw',
   'cpu_fan_disconnected',
+  'usb_keyboard_disconnected',
+  'usb_mouse_disconnected',
   'wrong_boot_order',
   'monitor_wrong_input',
+  'monitor_vga_mismatch_on_gpu',
   'monitor_power_off',
   'monitor_cable_disconnected',
   'no_os_installed',
@@ -89,6 +96,27 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
     ],
     theoryRu:
       'Узкий 7-контактный кабель SATA Data содержит дифференциальные пары TX/RX для обмена данными между контроллером диска и чипсетом материнской платы. Даже если шпиндель HDD крутится или SSD получает питание от БП, без линии данных UEFI BIOS не сможет обнаружить накопитель.',
+    targetZone: 'storage',
+  },
+  sata_both_disconnected: {
+    id: 'sata_both_disconnected',
+    titleRu: 'SATA-накопитель полностью отключён (Data + Power)',
+    descriptionRu:
+      'От системного SATA-накопителя отключены оба кабеля: 7-pin SATA Data и 15-pin SATA Power.',
+    symptomRu:
+      'ПК проходит POST (код A2), но системный накопитель отсутствует в UEFI BIOS ([Не обнаружен]), и загрузка завершается ошибкой Boot Failure.',
+    causeRu:
+      'К системному SATA-накопителю не подключены одновременно сигнальный шлейф SATA Data (7-pin) и кабель питания SATA Power (15-pin).',
+    actionRu:
+      'Выключите ПК, откройте зону «Накопители», подключите оба разъёма — SATA Data и SATA Power — к системному диску и включите ПК.',
+    stepsRu: [
+      'Выключите системный блок перед коммутацией внутренних кабелей.',
+      'Перейдите в зону «Накопители» и осмотрите оба разъёма на системном SATA-диске.',
+      'Подключите 7-pin кабель данных SATA Data и широкий 15-pin кабель питания SATA Power.',
+      'Включите ПК и убедитесь, что диск определился и ОС загрузилась.',
+    ],
+    theoryRu:
+      'После замены корпуса или профилактики часто забывают подключить оба шлейфа к 2.5" SATA SSD или 3.5" HDD. Для работы SATA-диска обязательны оба подключения: сигнальная линия SATA Data к чипсету платы и питание SATA Power от БП.',
     targetZone: 'storage',
   },
   monitor_on_mobo_with_dgpu: {
@@ -147,11 +175,32 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
     stepsRu: [
       'Перейдите в зону «БП и периферия» для осмотра задней панели системного блока.',
       'Проверьте вход IEC 220В на блоке питания — кабель питания отсутствует.',
-      'Нажмите «Подключить сетевой кабель 220В» (проверьте также, что тумблер в положении «I»).',
-      'Нажмите «Включить ПК» и подтвердите загрузку ОС.',
+      'Подключите сетевой кабель 220В (проверьте также, что тумблер в положении «I»).',
+      'Нажмите «Включить» и подтвердите загрузку ОС.',
     ],
     theoryRu:
       'Диагностика неисправности «ПК не включается» всегда начинается с первичной цепи питания: розетка -> сетевой шнур IEC C13 -> тумблер БП -> индикатор дежурного питания +5VSB на плате. Отсутствие свечения светодиода 5VSB сразу указывает на обрыв до материнской платы.',
+    targetZone: 'psu_io',
+  },
+  psu_off_and_ac_unplugged: {
+    id: 'psu_off_and_ac_unplugged',
+    titleRu: 'БП обесточен: шнур 220В и тумблер «O»',
+    descriptionRu:
+      'Сетевой кабель 220В отключён от разъёма IEC C14, а тумблер БП переведён в положение «O» (выкл.).',
+    symptomRu:
+      'ПК не реагирует на кнопку включения, светодиод дежурного питания 3V3SB / 5VSB не горит даже после подключения одного только кабеля 220В.',
+    causeRu:
+      'Двойной разрыв первичной цепи 220В: не подключён сетевой кабель питания IEC C13 и выключен сетевой тумблер БП («O»).',
+    actionRu:
+      'Откройте зону «БП и периферия», подключите сетевой кабель 220В к разъёму IEC C14, переведите тумблер БП в положение «I» и включите ПК.',
+    stepsRu: [
+      'Откройте зону «БП и периферия» для осмотра задней панели блока питания.',
+      'Подключите лежащий рядом сетевой кабель 220В в разъём IEC C14.',
+      'Переведите тумблер БП из положения «O» в положение «I» — появится дежурное питание 3V3SB.',
+      'Включите ПК и загрузите рабочий стол ОС.',
+    ],
+    theoryRu:
+      'При вводе нового стенда в эксплуатацию оба элемента первичной цепи питания могут быть разомкнуты одновременно. После подключения шнура 220В обязательно проверяйте положение клавиши «I / O» на БП и индикатор 3V3SB на POST-карте.',
     targetZone: 'psu_io',
   },
   missing_atx_24pin: {
@@ -196,6 +245,27 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
       'Современные процессоры потребляют 65–250 Вт и питаются через многофазный преобразователь VRM на материнской плате от отдельной линии +12В разъёма EPS 4+4 pin (CPU_PWR). Без него плата получает 24-pin и раскручивает вентиляторы, но процессор не стартует — POST останавливается на первом шаге (горит LED CPU).',
     targetZone: 'power_panel',
   },
+  both_atx_and_eps_disconnected: {
+    id: 'both_atx_and_eps_disconnected',
+    titleRu: 'Отключены ATX 24-pin и CPU_PWR 8-pin',
+    descriptionRu:
+      'От материнской платы отключены одновременно основная колодка ATX 24-pin и питание процессора CPU_PWR (4+4 pin EPS).',
+    symptomRu:
+      'При исправном 220В и тумблере БП «I» дежурное питание 3V3SB не горит; после подключения 24-pin плата стартует, но останавливается на коде 00 с горящим LED CPU.',
+    causeRu:
+      'Оба силовых кабеля питания материнской платы отключены: ATX 24-pin (дежурное 5VSB и основные шины) и CPU_PWR 8-pin EPS (+12В для VRM процессора).',
+    actionRu:
+      'Выключите ПК, откройте зону «Питание / F_PANEL», подключите оба кабеля — ATX 24-pin и CPU_PWR (4+4 pin EPS) — затем включите ПК.',
+    stepsRu: [
+      'Убедитесь, что системный блок выключен, прежде чем работать внутри корпуса.',
+      'Перейдите в зону «Питание / F_PANEL».',
+      'Подключите основную 24-контактную колодку ATX_PWR1 и 8-контактный кабель CPU_PWR1 (4+4 EPS).',
+      'Включите ПК, убедитесь в прохождении POST и загрузите ОС.',
+    ],
+    theoryRu:
+      'Для полноценного запуска материнской платы требуются обе силовые магистрали от БП: ATX 24-pin отвечает за дежурное питание +5VSB, команду PS_ON# и чипсет, а отдельный EPS 4+4 pin питает фазы VRM процессора. Пошаговая диагностика по 3V3SB и коду POST 00 позволяет выявить оба обрыва.',
+    targetZone: 'power_panel',
+  },
   missing_gpu_power: {
     id: 'missing_gpu_power',
     titleRu: 'Отключено питание видеокарты (PCIe 6+2 pin)',
@@ -231,11 +301,33 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
     stepsRu: [
       'Выключите питание системного блока перед работой с комплектующими.',
       'Перейдите в зону «Видеокарта» и осмотрите посадку видеокарты в слоте PCIe x16.',
-      'Дожмите видеокарту в слот до щелчка фиксатора (клик прямо по карте или кнопка «Вставить до щелчка»).',
+      'Дожмите видеокарту в слот до щелчка фиксатора (клик прямо по карте или по защёлке).',
       'Включите ПК, убедитесь, что код d6 исчез, POST пройден (A2) и ОС загружается.',
     ],
     theoryRu:
       'Неполная посадка видеокарты в слот PCIe x16 часто возникает при перекосе монтажной планки корпуса или слабом нажатии при сборке. Из-за отсутствия контакта по линиям PCIe инициализация видеоадаптера не происходит — POST-карта фиксирует код d6 (No Console Output Devices).',
+    targetZone: 'gpu_pcie',
+  },
+  gpu_unseated_and_no_power: {
+    id: 'gpu_unseated_and_no_power',
+    titleRu: 'Видеокарта не защёлкнута и без питания PCIe',
+    descriptionRu:
+      'Дискретная видеокарта не до конца вставлена в слот PCIe x16, а кабель доп. питания PCIe 6+2 pin отключён.',
+    symptomRu:
+      'Вентиляторы крутятся, горит LED VGA (код POST d6, 1 длинный + 3 коротких сигнала), нет изображения; после фиксации карты VBIOS сообщает об отсутствии питания PCIe.',
+    causeRu:
+      'Двойная ошибка монтажа видеокарты: перекос в слоте PCIe x16 (защёлка открыта) и отключённый кабель дополнительного питания PCIe 6+2 pin от БП.',
+    actionRu:
+      'Выключите ПК, перейдите в зону «Видеокарта», дожмите карту в слот PCIe x16 до щелчка и подключите кабель PCIe 6+2 pin, затем включите ПК.',
+    stepsRu: [
+      'Выключите питание системного блока перед работой внутри корпуса.',
+      'Откройте зону «Видеокарта» и осмотрите посадку в слоте PCIe x16 и разъём питания на торце карты.',
+      'Зафиксируйте видеокарту в слоте PCIe x16 до щелчка защёлки.',
+      'Подключите кабель дополнительного питания PCIe 6+2 pin.',
+      'Включите ПК, проверьте прохождение POST (код A2) и загрузите ОС.',
+    ],
+    theoryRu:
+      'На демоэкзамене после монтажа видеокарты необходимо контролировать два условия: полную посадку контактной группы в слоте PCIe x16 с закрытием фиксатора и подключение всех разъёмов дополнительного питания PCIe 6+2 pin для карт с TDP выше 75 Вт.',
     targetZone: 'gpu_pcie',
   },
   ram_unseated: {
@@ -301,6 +393,48 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
       'Материнская плата считывает импульсы таходатчика (3-й контакт разъёма 4-pin PWM) для контроля работы кулера процессора. Если обороты равны 0 RPM, UEFI BIOS останавливает загрузку с предупреждением «CPU Fan Error!», чтобы предотвратить перегрев процессора.',
     targetZone: 'cpu_ram',
   },
+  usb_keyboard_disconnected: {
+    id: 'usb_keyboard_disconnected',
+    titleRu: 'Не подключена USB-клавиатура',
+    descriptionRu:
+      'USB-клавиатура отключена от разъёма USB на задней панели системного блока (Rear I/O).',
+    symptomRu:
+      'ПК запускается и выводит изображение, но POST останавливается на коде 98 с ошибкой «Keyboard Error or No Keyboard Present».',
+    causeRu:
+      'Кабель USB-клавиатуры не вставлен в разъём USB на задней панели материнской платы (Rear I/O).',
+    actionRu:
+      'Откройте зону «БП и периферия» (задняя панель), подключите USB-клавиатуру в порт USB Клав. и продолжите загрузку ОС.',
+    stepsRu: [
+      'Откройте зону «БП и периферия» (задняя панель корпуса) — USB-кабель можно подключать без выключения ПК.',
+      'Найдите порт «USB Клав.» на панели Rear I/O (или лежащий рядом кабель USB-клавиатуры).',
+      'Нажмите на порт «USB Клав.» или на разъём кабеля, чтобы подключить клавиатуру.',
+      'На экране монитора нажмите «Продолжить загрузку →» (или перезапустите ПК) и загрузите ОС.',
+    ],
+    theoryRu:
+      'На этапе DXE инициализации консоли ввода (AMI UEFI POST-код 98 — Console Input Devices Connect) прошивка опрашивает подключённые HID-клавиатуры. При включённой проверке Halt On All Errors отсутствие клавиатуры останавливает POST с сообщением «Keyboard Error or No Keyboard Present».',
+    targetZone: 'psu_io',
+  },
+  usb_mouse_disconnected: {
+    id: 'usb_mouse_disconnected',
+    titleRu: 'Не подключена USB-мышь',
+    descriptionRu:
+      'USB-мышь отключена от разъёма USB на задней панели системного блока (Rear I/O).',
+    symptomRu:
+      'ПК запускается и выводит изображение, но POST останавливается на коде 99 с ошибкой «Mouse Error: USB Pointer Device Not Detected».',
+    causeRu:
+      'Кабель USB-мыши не вставлен в разъём USB на задней панели материнской платы (Rear I/O).',
+    actionRu:
+      'Откройте зону «БП и периферия» (задняя панель), подключите USB-мышь в порт USB Мышь и продолжите загрузку ОС.',
+    stepsRu: [
+      'Откройте зону «БП и периферия» (задняя панель корпуса) — USB-периферию можно подключать без выключения ПК.',
+      'Найдите порт «USB Мышь» на панели Rear I/O (или лежащий рядом кабель USB-мыши).',
+      'Нажмите на порт «USB Мышь» или на кабель, чтобы подключить манипулятор.',
+      'На экране монитора нажмите «Продолжить загрузку →» (или перезапустите ПК) и загрузите ОС.',
+    ],
+    theoryRu:
+      'При сборке и приёмке рабочего места на демоэкзамене проверяется подключение всех обязательных устройств ввода HID (клавиатура и мышь) в порты USB Rear I/O. На этапе инициализации устройств ввода (POST-код 99) отсутствие указательного устройства фиксируется как ошибка периферии.',
+    targetZone: 'psu_io',
+  },
   wrong_boot_order: {
     id: 'wrong_boot_order',
     titleRu: 'Неверный порядок загрузки в BIOS',
@@ -332,15 +466,34 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
     causeRu:
       'На мониторе активен один видеовход (например, DisplayPort или VGA), тогда как видеокабель физически подключён к другому порту.',
     actionRu:
-      'Перейдите в зону «БП и периферия» и переключите входной сигнал монитора на порт, к которому подключён видеокабель.',
+      'Переключите входной сигнал монитора (на задней панели 3D-монитора) на порт, к которому подключён видеокабель.',
     stepsRu: [
-      'Откройте зону «БП и периферия» и проверьте схему подключения видеокабеля.',
-      'Посмотрите, в какой именно разъём (VGA, HDMI или DisplayPort) вставлен кабель от ПК.',
-      'В списке «Входной сигнал на мониторе» выберите тот же интерфейс, что и у кабеля.',
+      'Откройте зону «БП и периферия» и проверьте, к какому порту (VGA, HDMI или DP) подключён видеокабель ПК.',
+      'Поверните 3D-монитор тыльной стороной и выберите соответствующий видеовход.',
       'Убедитесь в появлении изображения на мониторе и загрузите ОС.',
     ],
     theoryRu:
       'Учебные и профессиональные мониторы оснащаются несколькими входами (VGA, HDMI, DisplayPort). Если автоопределение входа отключено или сбито, монитор опрашивает неподключённый порт и показывает OSD «NO SIGNAL», несмотря на полностью исправный системный блок.',
+    targetZone: 'psu_io',
+  },
+  monitor_vga_mismatch_on_gpu: {
+    id: 'monitor_vga_mismatch_on_gpu',
+    titleRu: 'Несоответствие входа монитора для VGA на видеокарте',
+    descriptionRu:
+      'Видеокабель подключён к порту VGA дискретной видеокарты, но на мониторе выбран цифровой вход (HDMI или DisplayPort).',
+    symptomRu:
+      'ПК проходит POST без ошибок (код A2, 1 короткий сигнал), но на мониторе отображается OSD «НЕТ СИГНАЛА (NO SIGNAL)».',
+    causeRu:
+      'Видеокабель подключён к порту VGA (D-Sub 15-pin) видеокарты, а монитор ожидает сигнал по HDMI или DisplayPort.',
+    actionRu:
+      'Переключите входной сигнал на задней панели 3D-монитора на VGA (либо переставьте кабель на порт видеокарты, совпадающий с входом монитора).',
+    stepsRu: [
+      'Откройте зону «БП и периферия» и при необходимости приблизьте колёсиком мыши планку видеокарты: видеокабель подключён в синий разъём VGA.',
+      'Поверните 3D-монитор тыльной стороной и переключите активный видеовход на VGA (либо переключите кабель видеокарты на совпадающий порт HDMI / DP).',
+      'Дождитесь появления изображения и завершите загрузку рабочего стола ОС.',
+    ],
+    theoryRu:
+      'При подключении монитора через аналоговый разъём VGA (D-Sub 15-pin) на видеокарте активный вход монитора в меню OSD обязан быть переключён на VGA; при активном цифровом входе HDMI или DisplayPort экран останется в режиме NO SIGNAL.',
     targetZone: 'psu_io',
   },
   monitor_power_off: {
@@ -455,6 +608,20 @@ function createOffPostResult(state: RigState): PostResult {
   };
 }
 
+export function pickRandomFaultId(
+  excludeFaultId?: FaultId | null,
+  rng: () => number = Math.random,
+): FaultId {
+  const candidates = excludeFaultId
+    ? ALL_FAULT_IDS.filter((id) => id !== excludeFaultId)
+    : [...ALL_FAULT_IDS];
+  const pool = candidates.length > 0 ? candidates : ALL_FAULT_IDS;
+  const raw = rng();
+  const normalized = Number.isFinite(raw) ? ((raw % 1) + 1) % 1 : 0;
+  const idx = Math.floor(normalized * pool.length) % pool.length;
+  return pool[idx];
+}
+
 export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
   const rng = options.rng ?? Math.random;
   let chosenFault = options.faultId;
@@ -462,11 +629,7 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
     options.isMystery !== undefined ? options.isMystery : !options.faultId;
 
   if (!chosenFault) {
-    const candidates = options.excludeFaultId
-      ? ALL_FAULT_IDS.filter((id) => id !== options.excludeFaultId)
-      : [...ALL_FAULT_IDS];
-    const idx = Math.floor(rng() * candidates.length) % candidates.length;
-    chosenFault = candidates[idx];
+    chosenFault = pickRandomFaultId(options.excludeFaultId, rng);
   }
 
   const rigOpts: RandomRigOptions = {
@@ -477,6 +640,7 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
   switch (chosenFault) {
     case 'sata_no_power':
     case 'sata_no_data':
+    case 'sata_both_disconnected':
       rigOpts.requireSataPrimaryDrive = true;
       break;
     case 'monitor_on_mobo_with_dgpu':
@@ -484,10 +648,12 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       rigOpts.requireMoboVideoOutput = true;
       break;
     case 'missing_gpu_power':
+    case 'gpu_unseated_and_no_power':
       rigOpts.requireDiscreteGpu = true;
       rigOpts.requireGpuExternalPower = true;
       break;
     case 'gpu_unseated':
+    case 'monitor_vga_mismatch_on_gpu':
       rigOpts.requireDiscreteGpu = true;
       break;
     case 'wrong_boot_order':
@@ -524,6 +690,14 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       );
       break;
 
+    case 'sata_both_disconnected':
+      base.drives = base.drives.map((drive, idx) =>
+        idx === 0
+          ? { ...drive, sataDataConnected: false, sataPowerConnected: false }
+          : drive,
+      );
+      break;
+
     case 'monitor_on_mobo_with_dgpu': {
       const sharedPort = base.cables.monitorCable.port ?? 'HDMI';
       base.cables.monitorCable = {
@@ -543,11 +717,21 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       base.cables.psuSwitchOn = true;
       break;
 
+    case 'psu_off_and_ac_unplugged':
+      base.cables.acCordConnected = false;
+      base.cables.psuSwitchOn = false;
+      break;
+
     case 'missing_atx_24pin':
       base.cables.atx24Pin = false;
       break;
 
     case 'missing_cpu_power':
+      base.cables.epsCpuPower = false;
+      break;
+
+    case 'both_atx_and_eps_disconnected':
+      base.cables.atx24Pin = false;
       base.cables.epsCpuPower = false;
       break;
 
@@ -557,6 +741,11 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
 
     case 'gpu_unseated':
       base.gpuSeated = false;
+      break;
+
+    case 'gpu_unseated_and_no_power':
+      base.gpuSeated = false;
+      base.cables.gpuPowerConnected = false;
       break;
 
     case 'ram_unseated': {
@@ -576,6 +765,14 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       base.cables.cpuFanConnected = false;
       break;
 
+    case 'usb_keyboard_disconnected':
+      base.cables.usbKeyboardConnected = false;
+      break;
+
+    case 'usb_mouse_disconnected':
+      base.cables.usbMouseConnected = false;
+      break;
+
     case 'wrong_boot_order':
       base.bootOrder = ['drive-2', 'drive-1'];
       base.bios.pendingBootOrder = ['drive-2', 'drive-1'];
@@ -587,6 +784,17 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       const wrongInput =
         otherInputs[Math.floor(rng() * otherInputs.length) % otherInputs.length];
       base.monitor.inputSource = wrongInput;
+      break;
+    }
+
+    case 'monitor_vga_mismatch_on_gpu': {
+      base.cables.monitorCable = {
+        target: 'gpu',
+        port: 'VGA',
+      };
+      const wrongInputs: readonly MonitorInput[] = ['HDMI', 'DisplayPort'];
+      base.monitor.inputSource =
+        wrongInputs[Math.floor(rng() * wrongInputs.length) % wrongInputs.length];
       break;
     }
 
@@ -669,6 +877,30 @@ export function isFaultConditionFixed(state: RigState): boolean {
       return hasSataOsDetected && !anyMissingDataSata;
     }
 
+    case 'sata_both_disconnected': {
+      const detectedIds = new Set(getDetectedDriveIds(state));
+      const hasSataOsDetected = state.drives.some((drive) => {
+        const spec = getStorageById(drive.storageId);
+        return (
+          spec &&
+          spec.interface !== 'M2_NVME' &&
+          drive.hasOs &&
+          drive.sataDataConnected &&
+          drive.sataPowerConnected &&
+          detectedIds.has(drive.instanceId)
+        );
+      });
+      const anyUnwiredSata = state.drives.some((drive) => {
+        const spec = getStorageById(drive.storageId);
+        return (
+          spec &&
+          spec.interface !== 'M2_NVME' &&
+          (!drive.sataDataConnected || !drive.sataPowerConnected)
+        );
+      });
+      return hasSataOsDetected && !anyUnwiredSata;
+    }
+
     case 'monitor_on_mobo_with_dgpu':
       return (
         state.gpuId !== null &&
@@ -682,11 +914,17 @@ export function isFaultConditionFixed(state: RigState): boolean {
     case 'ac_cord_unplugged':
       return state.cables.acCordConnected && state.cables.psuSwitchOn;
 
+    case 'psu_off_and_ac_unplugged':
+      return state.cables.acCordConnected && state.cables.psuSwitchOn;
+
     case 'missing_atx_24pin':
       return state.cables.atx24Pin;
 
     case 'missing_cpu_power':
       return state.cables.epsCpuPower;
+
+    case 'both_atx_and_eps_disconnected':
+      return state.cables.atx24Pin && state.cables.epsCpuPower;
 
     case 'missing_gpu_power': {
       const gpu = getGpuById(state.gpuId);
@@ -697,6 +935,13 @@ export function isFaultConditionFixed(state: RigState): boolean {
 
     case 'gpu_unseated':
       return state.gpuId !== null && state.gpuSeated;
+
+    case 'gpu_unseated_and_no_power': {
+      const gpu = getGpuById(state.gpuId);
+      if (!gpu) return false;
+      const needed = getRequiredGpuPcieConnectors(gpu);
+      return state.gpuSeated && (needed === 0 || state.cables.gpuPowerConnected);
+    }
 
     case 'ram_unseated':
       return (
@@ -709,11 +954,27 @@ export function isFaultConditionFixed(state: RigState): boolean {
     case 'cpu_fan_disconnected':
       return state.cables.cpuFanConnected;
 
+    case 'usb_keyboard_disconnected':
+      return state.cables.usbKeyboardConnected;
+
+    case 'usb_mouse_disconnected':
+      return state.cables.usbMouseConnected;
+
     case 'wrong_boot_order':
       return evaluateBootTarget(state).screenPhase === 'os_desktop';
 
     case 'monitor_wrong_input':
       return (
+        state.monitor.powerOn &&
+        state.cables.monitorCable.port !== null &&
+        state.monitor.inputSource === state.cables.monitorCable.port &&
+        evaluateVideoSignal(state, true).hasSignal
+      );
+
+    case 'monitor_vga_mismatch_on_gpu':
+      return (
+        state.gpuId !== null &&
+        state.cables.monitorCable.target === 'gpu' &&
         state.monitor.powerOn &&
         state.cables.monitorCable.port !== null &&
         state.monitor.inputSource === state.cables.monitorCable.port &&
@@ -748,7 +1009,9 @@ export function isFaultResolved(state: RigState): boolean {
     state.activeFaultId !== null &&
     isFaultConditionFixed(state) &&
     state.powerState === 'on' &&
-    state.screenPhase === 'os_desktop'
+    state.screenPhase === 'os_desktop' &&
+    state.postResult.ok &&
+    state.postResult.videoSignal.hasSignal
   );
 }
 
@@ -757,7 +1020,8 @@ export function getHint(state: RigState): HintInfo {
     if (!isFaultConditionFixed(state)) {
       const entry = FAULT_CATALOG[state.activeFaultId];
       if (
-        state.activeFaultId === 'monitor_wrong_input' &&
+        (state.activeFaultId === 'monitor_wrong_input' ||
+          state.activeFaultId === 'monitor_vga_mismatch_on_gpu') &&
         state.cables.monitorCable.port
       ) {
         const cablePort = state.cables.monitorCable.port;
@@ -765,11 +1029,10 @@ export function getHint(state: RigState): HintInfo {
           titleRu: entry.titleRu,
           symptomRu: `Системный блок проходит POST, но на мониторе выбран вход ${state.monitor.inputSource} вместо порта кабеля (${cablePort}).`,
           causeRu: entry.causeRu,
-          actionRu: `Перейдите в зону «БП и периферия» и переключите входной сигнал монитора на ${cablePort}.`,
+          actionRu: `Переключите входной сигнал монитора с ${state.monitor.inputSource} на ${cablePort} (или переставьте видеокабель на соответствующий порт).`,
           stepsRu: [
-            'Откройте зону «БП и периферия».',
-            `Проверьте, что видеокабель подключён к порту ${cablePort}.`,
-            `Переключите «Входной сигнал на мониторе» с ${state.monitor.inputSource} на ${cablePort}.`,
+            'Откройте зону «БП и периферия» и убедитесь, к какому порту подключён видеокабель.',
+            `Поверните 3D-монитор тыльной стороной и переключите активный вход с ${state.monitor.inputSource} на ${cablePort}.`,
             'Проверьте появление изображения и завершите загрузку ОС.',
           ],
           theoryRu: entry.theoryRu,
@@ -794,9 +1057,9 @@ export function getHint(state: RigState): HintInfo {
         symptomRu: 'Аппаратная или программная проблема уже исправлена.',
         causeRu: 'Системный блок сейчас выключен.',
         actionRu:
-          'Нажмите кнопку «Включить ПК» на верхней панели и проверьте успешную загрузку ОС.',
+          'Нажмите кнопку «Включить» на верхней панели и проверьте успешную загрузку ОС.',
         stepsRu: [
-          'Нажмите «Включить ПК» на верхней панели.',
+          'Нажмите «Включить» на верхней панели.',
           'На экране POST нажмите «Продолжить загрузку →».',
           'Дождитесь загрузки рабочего стола ОС для зачёта задачи.',
         ],
@@ -814,15 +1077,15 @@ export function getHint(state: RigState): HintInfo {
         causeRu:
           state.screenPhase === 'post_logo'
             ? 'ПК остановился на экране POST-заставки.'
-            : 'Требуется перезагрузка для проверки запуска ОС.',
+            : 'Требуется перезапуск для проверки старта ОС.',
         actionRu:
           state.screenPhase === 'post_logo'
             ? 'Нажмите «Продолжить загрузку →» на экране монитора, чтобы загрузить рабочий стол ОС.'
-            : 'Нажмите «Перезагрузить» на верхней панели и убедитесь в загрузке рабочего стола ОС.',
+            : 'Выключите и снова включите ПК (или нажмите «Перезагрузить ПК» на экране монитора), чтобы загрузить ОС.',
         stepsRu: [
           state.screenPhase === 'post_logo'
             ? 'Нажмите «Продолжить загрузку →» на экране монитора.'
-            : 'Нажмите «Перезагрузить» на верхней панели.',
+            : 'Выключите и включите ПК кнопкой питания (либо перезагрузите с экрана монитора).',
           'Подтвердите успешный выход на рабочий стол ОС.',
         ],
         theoryRu:
@@ -837,10 +1100,10 @@ export function getHint(state: RigState): HintInfo {
       symptomRu: 'ПК прошёл POST и загрузил операционную систему.',
       causeRu: `Сценарий «${solvedEntry.titleRu}» полностью выполнен.`,
       actionRu:
-        'Можно перейти к следующей задаче, нажав «Случайная неисправность» или открыв «Журнал подготовки».',
+        'Можно перейти к следующей задаче, нажав «Случайный сбой» или выбрав другой сценарий из списка на верхней панели.',
       stepsRu: [
-        'Нажмите «Случайная неисправность» для новой случайной конфигурации ПК и нового дефекта.',
-        'Или откройте кнопку «Прогресс» в верхней панели, чтобы выбрать нерешённые сценарии.',
+        'Нажмите «Случайный сбой» для новой случайной конфигурации ПК и нового дефекта.',
+        'Или выберите конкретный сценарий в выпадающем списке на верхней панели.',
       ],
       theoryRu: solvedEntry.theoryRu,
       targetZone: 'overview',
@@ -896,22 +1159,38 @@ export function getHint(state: RigState): HintInfo {
       post.errorCode === 'no_video_outputs'
     ) {
       targetZone = 'gpu_pcie';
+    } else if (
+      post.errorCode === 'missing_usb_keyboard' ||
+      post.errorCode === 'missing_usb_mouse'
+    ) {
+      targetZone = 'psu_io';
     }
+
+    const isUsbError =
+      post.errorCode === 'missing_usb_keyboard' ||
+      post.errorCode === 'missing_usb_mouse';
 
     return {
       titleRu: 'Ошибка прохождения POST',
       symptomRu: post.beepCodeRu ?? 'ПК не завершает POST.',
       causeRu:
         post.errorMessageRu ?? 'Обнаружена аппаратная проблема при старте.',
-      actionRu:
-        'Выключите ПК, устраните указанную проблему в соответствующей зоне 2D-схемы и снова запустите систему.',
-      stepsRu: [
-        'Выключите ПК перед изменением внутренних компонентов.',
-        'Перейдите в указанную зону схемы и устраните неисправность.',
-        'Включите ПК для повторного прохождения POST.',
-      ],
+      actionRu: isUsbError
+        ? 'Откройте зону «БП и периферия» (задняя панель) и подключите USB-клавиатуру и USB-мышь.'
+        : 'Выключите ПК, устраните указанную проблему в соответствующей зоне 3D-корпуса и снова запустите систему.',
+      stepsRu: isUsbError
+        ? [
+            'Откройте зону «БП и периферия» (задняя панель ПК).',
+            'Подключите недостающий USB-кабель (клавиатуру или мышь) в разъём Rear I/O.',
+            'Продолжите загрузку ОС на экране монитора.',
+          ]
+        : [
+            'Выключите ПК перед изменением внутренних компонентов.',
+            'Перейдите в указанную зону 3D-корпуса и устраните неисправность.',
+            'Включите ПК для повторного прохождения POST.',
+          ],
       theoryRu:
-        'Во время POST плата последовательно инициализирует CPU -> DRAM -> VGA -> BOOT, отражая этап отказа на индикаторах EZ Debug LED и звуковых сигналах спикера.',
+        'Во время POST плата последовательно инициализирует CPU -> DRAM -> VGA -> устройства ввода -> BOOT, отражая этап отказа на индикаторах EZ Debug LED, POST-карте и звуковых сигналах спикера.',
       targetZone,
     };
   }
@@ -986,8 +1265,8 @@ export function getHint(state: RigState): HintInfo {
     causeRu: 'Комплектующие и кабели подключены правильно.',
     actionRu: 'Вы можете тестировать сборку, зайти в BIOS или работать в ОС.',
     stepsRu: [
-      'Используйте «Случайная сборка» для изучения разных сокетов и типов ОЗУ (DDR3/DDR4/DDR5).',
-      'Или переключитесь в «Тренировка», чтобы отработать поиск 17 неисправностей.',
+      'Используйте «Случайный» в Верстаке для изучения разных сокетов и типов ОЗУ (DDR3/DDR4/DDR5).',
+      'Или переключитесь в «Тренировка», чтобы отработать поиск 24 неисправностей.',
     ],
     theoryRu:
       'Исправная сборка проходит POST за 1 короткий сигнал спикера без горящих светодиодов EZ Debug и передаёт управление загрузчику ОС.',

@@ -7,6 +7,7 @@ import {
 } from '../../src/data';
 import {
   ALL_FAULT_IDS,
+  POST_CODE_REFERENCE,
   evaluateBootTarget,
   generateFaultRig,
   getBiosBootTargets,
@@ -17,6 +18,7 @@ import {
   getPostCardSnapshot,
   isFaultConditionFixed,
   isFaultResolved,
+  pickRandomFaultId,
   rigReducer,
   type RigAction,
 } from '../../src/engine';
@@ -272,18 +274,40 @@ describe('Simulation Engine (M2)', () => {
       expect(wrongInput.postResult.videoSignal.reasonRu).toContain('DisplayPort');
       expect(wrongInput.screenPhase).toBe('no_signal');
 
-      // Disconnected USB keyboard blocks ENTER_BIOS and ENTER_BOOT_MENU with notice
+      // Disconnected USB keyboard halts POST on post_error ('98'), blocks BIOS/Boot Menu, and recovers live on plug-in
       const noKb = dispatchAll(createWorkingRigState(), [
         { type: 'TOGGLE_USB_KEYBOARD', connected: false },
         { type: 'POWER_ON' },
       ]);
-      expect(noKb.screenPhase).toBe('post_logo');
+      expect(noKb.screenPhase).toBe('post_error');
+      expect(noKb.postResult.errorCode).toBe('missing_usb_keyboard');
+      expect(noKb.postResult.errorMessageRu).toContain('Keyboard Error or No Keyboard Present');
+      expect(getPostCardSnapshot(noKb).code).toBe('98');
       const tryBios = rigReducer(noKb, { type: 'ENTER_BIOS' });
-      expect(tryBios.screenPhase).toBe('post_logo');
+      expect(tryBios.screenPhase).toBe('post_error');
       expect(tryBios.lastNoticeRu).toContain('USB-клавиатура');
       const tryBootMenu = rigReducer(noKb, { type: 'ENTER_BOOT_MENU' });
-      expect(tryBootMenu.screenPhase).toBe('post_logo');
+      expect(tryBootMenu.screenPhase).toBe('post_error');
       expect(tryBootMenu.lastNoticeRu).toContain('USB-клавиатура');
+
+      const kbRecovered = rigReducer(noKb, { type: 'TOGGLE_USB_KEYBOARD', connected: true });
+      expect(kbRecovered.postResult.ok).toBe(true);
+      expect(kbRecovered.screenPhase).toBe('post_logo');
+
+      // Disconnected USB mouse halts POST on post_error ('99'), still allows ENTER_BIOS, and recovers live on plug-in
+      const noMouse = dispatchAll(createWorkingRigState(), [
+        { type: 'TOGGLE_USB_MOUSE', connected: false },
+        { type: 'POWER_ON' },
+      ]);
+      expect(noMouse.screenPhase).toBe('post_error');
+      expect(noMouse.postResult.errorCode).toBe('missing_usb_mouse');
+      expect(noMouse.postResult.errorMessageRu).toContain('Mouse Error: USB Pointer Device Not Detected');
+      expect(getPostCardSnapshot(noMouse).code).toBe('99');
+      const mouseBios = rigReducer(noMouse, { type: 'ENTER_BIOS' });
+      expect(mouseBios.screenPhase).toBe('bios');
+      const mouseRecovered = rigReducer(noMouse, { type: 'TOGGLE_USB_MOUSE', connected: true });
+      expect(mouseRecovered.postResult.ok).toBe(true);
+      expect(mouseRecovered.screenPhase).toBe('post_logo');
     });
   });
 
@@ -596,7 +620,7 @@ describe('Simulation Engine (M2)', () => {
     });
   });
 
-  describe('5. All 16 Fault Scenarios, Randomized Builds, Hints & Repair Verification', () => {
+  describe('5. All 24 Fault Scenarios, Randomized Builds, Hints & Repair Verification', () => {
     const repairFlows: Record<
       FaultId,
       {
@@ -629,6 +653,32 @@ describe('Simulation Engine (M2)', () => {
             instanceId: rig.drives[0]!.instanceId,
             connected: true,
           }),
+      },
+      sata_both_disconnected: {
+        checkSymptom: (rig) => {
+          const booted = powerOnAndContinue(rig);
+          expect(booted.screenPhase).toBe('boot_error');
+          expect(getDetectedDriveIds(booted)).toEqual([]);
+          const halfFixed = rigReducer(rig, {
+            type: 'TOGGLE_SATA_DATA',
+            instanceId: rig.drives[0]!.instanceId,
+            connected: true,
+          });
+          expect(isFaultConditionFixed(halfFixed)).toBe(false);
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            {
+              type: 'TOGGLE_SATA_DATA',
+              instanceId: rig.drives[0]!.instanceId,
+              connected: true,
+            },
+            {
+              type: 'TOGGLE_SATA_POWER',
+              instanceId: rig.drives[0]!.instanceId,
+              connected: true,
+            },
+          ]),
       },
       monitor_on_mobo_with_dgpu: {
         checkSymptom: (rig) => {
@@ -663,6 +713,24 @@ describe('Simulation Engine (M2)', () => {
         repair: (rig) =>
           rigReducer(rig, { type: 'TOGGLE_AC_CORD', connected: true }),
       },
+      psu_off_and_ac_unplugged: {
+        checkSymptom: (rig) => {
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.powerState).toBe('off');
+          expect(on.postResult.hasStandbyPower).toBe(false);
+          expect(on.postResult.errorCode).toBe('no_ac_power');
+          const onlyAc = rigReducer(rig, { type: 'TOGGLE_AC_CORD', connected: true });
+          expect(isFaultConditionFixed(onlyAc)).toBe(false);
+          const stillOff = rigReducer(onlyAc, { type: 'POWER_ON' });
+          expect(stillOff.powerState).toBe('off');
+          expect(stillOff.postResult.errorCode).toBe('psu_switch_off');
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_AC_CORD', connected: true },
+            { type: 'TOGGLE_PSU_SWITCH', on: true },
+          ]),
+      },
       missing_atx_24pin: {
         checkSymptom: (rig) => {
           const on = rigReducer(rig, { type: 'POWER_ON' });
@@ -681,6 +749,27 @@ describe('Simulation Engine (M2)', () => {
           expect(on.screenPhase).toBe('no_signal');
         },
         repair: (rig) => rigReducer(rig, { type: 'TOGGLE_EPS_CPU', connected: true }),
+      },
+      both_atx_and_eps_disconnected: {
+        checkSymptom: (rig) => {
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.powerState).toBe('off');
+          expect(on.postResult.hasStandbyPower).toBe(false);
+          expect(on.postResult.errorCode).toBe('missing_atx_24pin');
+          const onlyAtx = dispatchAll(rig, [
+            { type: 'TOGGLE_ATX_24PIN', connected: true },
+            { type: 'POWER_ON' },
+          ]);
+          expect(onlyAtx.postResult.ledStatus.cpu).toBe(true);
+          expect(onlyAtx.postResult.errorCode).toBe('missing_cpu_power');
+          expect(getPostCardSnapshot(onlyAtx).code).toBe('00');
+          expect(isFaultConditionFixed(onlyAtx)).toBe(false);
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_ATX_24PIN', connected: true },
+            { type: 'TOGGLE_EPS_CPU', connected: true },
+          ]),
       },
       missing_gpu_power: {
         checkSymptom: (rig) => {
@@ -735,6 +824,27 @@ describe('Simulation Engine (M2)', () => {
         },
         repair: (rig) => rigReducer(rig, { type: 'TOGGLE_GPU_SEATED', seated: true }),
       },
+      gpu_unseated_and_no_power: {
+        checkSymptom: (rig) => {
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.postResult.ledStatus.vga).toBe(true);
+          expect(on.postResult.errorCode).toBe('gpu_unseated');
+          expect(on.screenPhase).toBe('no_signal');
+          expect(getPostCardSnapshot(on).code).toBe('d6');
+          const onlySeated = dispatchAll(rig, [
+            { type: 'TOGGLE_GPU_SEATED', seated: true },
+            { type: 'POWER_ON' },
+          ]);
+          expect(onlySeated.postResult.errorCode).toBe('missing_gpu_power');
+          expect(onlySeated.screenPhase).toBe('post_error');
+          expect(isFaultConditionFixed(onlySeated)).toBe(false);
+        },
+        repair: (rig) =>
+          dispatchAll(rig, [
+            { type: 'TOGGLE_GPU_SEATED', seated: true },
+            { type: 'TOGGLE_GPU_POWER', connected: true },
+          ]),
+      },
       ram_unseated: {
         checkSymptom: (rig) => {
           const on = rigReducer(rig, { type: 'POWER_ON' });
@@ -769,6 +879,32 @@ describe('Simulation Engine (M2)', () => {
         },
         repair: (rig) => rigReducer(rig, { type: 'TOGGLE_CPU_FAN', connected: true }),
       },
+      usb_keyboard_disconnected: {
+        checkSymptom: (rig) => {
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.screenPhase).toBe('post_error');
+          expect(on.postResult.errorCode).toBe('missing_usb_keyboard');
+          expect(on.postResult.errorMessageRu).toContain(
+            'Keyboard Error or No Keyboard Present',
+          );
+          expect(getPostCardSnapshot(on).code).toBe('98');
+        },
+        repair: (rig) =>
+          rigReducer(rig, { type: 'TOGGLE_USB_KEYBOARD', connected: true }),
+      },
+      usb_mouse_disconnected: {
+        checkSymptom: (rig) => {
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.screenPhase).toBe('post_error');
+          expect(on.postResult.errorCode).toBe('missing_usb_mouse');
+          expect(on.postResult.errorMessageRu).toContain(
+            'Mouse Error: USB Pointer Device Not Detected',
+          );
+          expect(getPostCardSnapshot(on).code).toBe('99');
+        },
+        repair: (rig) =>
+          rigReducer(rig, { type: 'TOGGLE_USB_MOUSE', connected: true }),
+      },
       wrong_boot_order: {
         checkSymptom: (rig) => {
           const booted = powerOnAndContinue(rig);
@@ -792,6 +928,21 @@ describe('Simulation Engine (M2)', () => {
           rigReducer(rig, {
             type: 'SET_MONITOR_INPUT',
             inputSource: rig.cables.monitorCable.port!,
+          }),
+      },
+      monitor_vga_mismatch_on_gpu: {
+        checkSymptom: (rig) => {
+          expect(rig.gpuId).toBeTruthy();
+          expect(rig.cables.monitorCable).toEqual({ target: 'gpu', port: 'VGA' });
+          expect(['HDMI', 'DisplayPort']).toContain(rig.monitor.inputSource);
+          const on = rigReducer(rig, { type: 'POWER_ON' });
+          expect(on.postResult.ok).toBe(true);
+          expect(on.screenPhase).toBe('no_signal');
+        },
+        repair: (rig) =>
+          rigReducer(rig, {
+            type: 'SET_MONITOR_INPUT',
+            inputSource: 'VGA',
           }),
       },
       monitor_power_off: {
@@ -848,8 +999,8 @@ describe('Simulation Engine (M2)', () => {
       },
     };
 
-    it('covers all 17 FaultId scenarios across randomized builds: symptom, Russian hint with theory, repair, and verified OS recovery', () => {
-      expect(ALL_FAULT_IDS).toHaveLength(17);
+    it('covers all 24 FaultId scenarios across randomized builds: symptom, Russian hint with theory, repair, and verified OS recovery', () => {
+      expect(ALL_FAULT_IDS).toHaveLength(24);
 
       let seed = 424242;
       const rng = () => {
@@ -915,8 +1066,10 @@ describe('Simulation Engine (M2)', () => {
       expect(seenSockets.size).toBeGreaterThanOrEqual(5);
     });
 
-    it('tracks isMysteryFault, hintUsedForCurrentFault, random Free Build preset, and avoids repeating excludeFaultId', () => {
+    it('tracks isMysteryFault, hintUsedForCurrentFault, START_RANDOM_FAULT / pickRandomFaultId non-repetition, and random Free Build preset', () => {
       for (const excluded of ALL_FAULT_IDS) {
+        const picked = pickRandomFaultId(excluded, () => 0);
+        expect(picked).not.toBe(excluded);
         const generated = generateFaultRig({ excludeFaultId: excluded, rng: () => 0 });
         expect(generated.activeFaultId).not.toBe(excluded);
         expect(generated.isMysteryFault).toBe(true);
@@ -928,6 +1081,13 @@ describe('Simulation Engine (M2)', () => {
       });
       expect(mystery.isMysteryFault).toBe(true);
       expect(mystery.hintUsedForCurrentFault).toBe(false);
+
+      const nextMystery = rigReducer(mystery, {
+        type: 'START_RANDOM_FAULT',
+        rng: () => 0,
+      });
+      expect(nextMystery.isMysteryFault).toBe(true);
+      expect(nextMystery.activeFaultId).not.toBe(mystery.activeFaultId);
 
       const withHint = rigReducer(mystery, { type: 'TOGGLE_HINT', open: true });
       expect(withHint.hintUsedForCurrentFault).toBe(true);
@@ -986,6 +1146,21 @@ describe('Simulation Engine (M2)', () => {
       ]);
       expect(getPostCardSnapshot(noFan).code).toBe('F2');
 
+      const noKbd = dispatchAll(workingOff, [
+        { type: 'TOGGLE_USB_KEYBOARD', connected: false },
+        { type: 'POWER_ON' },
+      ]);
+      expect(getPostCardSnapshot(noKbd).code).toBe('98');
+
+      const noMouse = dispatchAll(workingOff, [
+        { type: 'TOGGLE_USB_MOUSE', connected: false },
+        { type: 'POWER_ON' },
+      ]);
+      expect(getPostCardSnapshot(noMouse).code).toBe('99');
+      expect(POST_CODE_REFERENCE.map((e) => e.code)).toEqual(
+        expect.arrayContaining(['98', '99']),
+      );
+
       const postLogo = rigReducer(workingOff, { type: 'POWER_ON' });
       expect(getPostCardSnapshot(postLogo).code).toBe('A2');
 
@@ -996,7 +1171,7 @@ describe('Simulation Engine (M2)', () => {
       expect(getPostCardSnapshot(desktop).code).toBe('A0');
     });
 
-    it('emits zero coaching directives in Training Mode automatic outputs across all 17 FaultIds while keeping getHint actionable', () => {
+    it('emits zero coaching directives in Training Mode automatic outputs across all 24 FaultIds while keeping getHint actionable', () => {
       const coachingPattern =
         /Проверьте|Убедитесь|Сделайте|каталоге|в зоне|перейдите|Boot Priority|Boot Menu/i;
 

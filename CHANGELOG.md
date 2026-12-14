@@ -5,6 +5,42 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Зум колёсиком на задней панели, свободные кабели на верстаке, VGA на видеокартах, 24 сценария и чистая шапка / Rear-Panel Wheel Zoom, Loose Desk Cables, GPU VGA Port, 24 Fault Scenarios & Streamlined UI
+
+### 🇷🇺 Русский
+- **Добавлено:**
+  - Плавное приближение колёсиком мыши (`1.0×–2.8×`) и панорамирование на 3D-системном блоке (особенно на задней панели `psu_io` с автоматическим скрытием вспомогательных меток вне экрана при глубоком приближении) и чёткие неблокирующие всплывающие подсказки при наведении на порты и кабели.
+  - Отображение отключённых кабелей прямо на столе верстака рядом с системным блоком на задней панели (`psu_io`): сетевой кабель `220V IEC C13` (слева), видеокабель (слева), загрузочная `USB 3.0`-флешка, кабель `USB Клав.` (`KBD`) и кабель `USB Мышь` (`MOUSE`) (справа) — каждый кабель можно подключить прямым 3D-кликом, при этом общий обзор (`overview`) остаётся на 100% без спойлеров.
+  - Физический 15-контактный синий порт `VGA` (с 3×5 отверстиями и шестигранными стойками) добавлен на все 24 дискретные видеокарты (`gpus.ts` и 3D-планка GPU), полностью совпадая с `VGA`-входом монитора.
+  - Повышена детализация и чёткость шелкографии задней панели (`2048×4096` / `1024×2048` / `1024×512`) с индивидуальной подписью каждого порта (`VGA`, `HDMI`, `DP`, `DVI-D`, `USB 2.0 Клав.`, `USB 2.0 Мышь`, `USB 3.0 Флешка`, `LAN RJ-45`, `AUDIO 3.5mm` `OUT/MIC/IN`, `220V IEC C14`, `I / O`).
+  - Расширен пул сценариев неисправностей с **17 до 24** (+`usb_keyboard_disconnected` с кодом AMI `98`, `usb_mouse_disconnected` с кодом AMI `99` и 2 короткими звуковыми сигналами POST, `sata_both_disconnected`, `psu_off_and_ac_unplugged`, `both_atx_and_eps_disconnected`, `gpu_unseated_and_no_power`, `monitor_vga_mismatch_on_gpu`) с защитой от немедленного повтора при запуске случайного сбоя.
+  - Обновлены и пройдены тесты: **168/168** unit-тестов Vitest и **11/11** E2E-тестов Playwright в Chrome (полное покрытие всех 24 сценариев, зума колёсиком, клика по лежащему на столе кабелю 220В, пресетов в Верстаке и отсутствия убранных кнопок).
+- **Изменено:**
+  - Пресеты сборки (`Рабочий`, `Случайный`, `Пустой`) перенесены из верхней панели внутрь выдвижной панели «Верстак», туда же добавлены индивидуальные кнопки снятия модулей ОЗУ и накопителей.
+  - Кнопка возврата `← Обзор 3D` перенесена непосредственно в левый верхний угол 3D-окна системного блока и выделена контрастным акцентом без пересечения с индикатором зума.
+  - В шапке сделан акцент на кнопке «Случайный сбой» рядом со списком 24 сценариев и кнопкой «Подсказка».
+- **Удалено:**
+  - Полностью убраны трекер прогресса (`progress-btn`, `ProgressModal`), кнопка переключения звука в шапке (звук системного спикера всегда включён) и кнопка перезагрузки (`restart-btn`) из верхней панели.
+  - Полностью убраны нижние подсказки и панель действий под системным блоком (`.overview-status-bar` и `CloseUpActionStrip`) — освобождённая высота отдана 3D-сцене.
+
+### 🇬🇧 English
+- **Added:**
+  - Smooth mouse-wheel zoom (`1.0×–2.8×`) and drag-panning on the 3D system unit (with macro inspection on the rear panel `psu_io`, automatic fading of off-screen margin labels during deep zoom, and non-blocking hover tooltips on ports and cables).
+  - Unplugged rear cables rendered visibly resting on the workbench surface beside the PC tower in `psu_io`: `220V IEC C13` power cord and video cable on the left, bootable `USB 3.0` flash drive, `KBD` USB keyboard cord, and `MOUSE` USB mouse cord on the right — every loose cable is directly clickable in 3D while keeping `overview` 100% spoiler-free.
+  - Physical cobalt-blue 15-pin `VGA` port (with 3×5 pin holes and twin hex jackscrews) added across all 24 discrete GPUs (`gpus.ts` and the 3D GPU expansion bracket), matching the monitor's `VGA` input.
+  - Upgraded rear-panel silkscreen resolution (`2048×4096` / `1024×2048` / `1024×512`) with crisp individual markings beside every port (`VGA`, `HDMI`, `DP`, `DVI-D`, `USB 2.0 Клав.`, `USB 2.0 Мышь`, `USB 3.0 Флешка`, `LAN RJ-45`, `AUDIO 3.5mm` `OUT/MIC/IN`, `220V IEC C14`, `I / O`).
+  - Expanded fault scenarios from **17 to 24** (+`usb_keyboard_disconnected` with AMI POST code `98`, `usb_mouse_disconnected` with AMI POST code `99` and 2 short POST beeps, `sata_both_disconnected`, `psu_off_and_ac_unplugged`, `both_atx_and_eps_disconnected`, `gpu_unseated_and_no_power`, `monitor_vga_mismatch_on_gpu`), preventing immediate repeats on random scenario launch.
+  - Expanded automated coverage to **168/168** Vitest unit tests and **11/11** Playwright Chrome E2E specs verifying all 24 scenarios, rear wheel-zoom, clicking loose desk cables, Workbench presets, and removal of deprecated controls.
+- **Changed:**
+  - Moved the 3 rig presets (`Рабочий`, `Случайный`, `Пустой`) from the TopBar inside the Workbench Drawer alongside individual remove buttons for installed RAM modules and storage drives.
+  - Repositioned `← Обзор 3D` directly into the top-left corner of the 3D system unit stage with high-contrast styling clear of the zoom indicator.
+  - Highlighted `Случайный сбой` prominently in the streamlined single-row TopBar beside the 24-scenario selector and `Подсказка`.
+- **Removed:**
+  - Completely removed the Progress Tracker (`progress-btn`, `ProgressModal`), TopBar sound toggle button (POST speaker audio is always enabled), and TopBar reboot button (`restart-btn`).
+  - Completely removed all bottom hints and action strips beneath the 3D system unit (`.overview-status-bar` and `CloseUpActionStrip`), expanding the 3D viewport height cleanly.
+
+---
+
 ## [2026-12-14] — Укрупнение задней панели 3D-монитора, реалистичные 3D-порты и очистка управления / Close-Up 3D Monitor Rear Zoom, Realistic 3D Ports & Streamlined Controls
 
 ### 🇷🇺 Русский

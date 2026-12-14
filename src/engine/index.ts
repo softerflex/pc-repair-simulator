@@ -20,6 +20,7 @@ export {
   evaluateVideoSignal,
   getDetectedDriveIds,
   getPostCardSnapshot,
+  isRenderablePostErrorCode,
   type PostCodeReferenceEntry,
 } from './postEngine';
 
@@ -66,6 +67,7 @@ export {
   getHint,
   isFaultConditionFixed,
   isFaultResolved,
+  pickRandomFaultId,
   type FaultCatalogEntry,
   type GenerateFaultOptions,
 } from './faultGenerator';

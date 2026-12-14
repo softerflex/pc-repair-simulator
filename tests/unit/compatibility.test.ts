@@ -331,12 +331,14 @@ describe('Hardware Compatibility Matrix (M1)', () => {
   });
 
   describe('Monitor Video Cable Port Rules', () => {
-    const gpu1030 = mustGet(getGpuById('gpu-gt-1030'), 'gt1030'); // DVI-D, HDMI (no VGA/DP)
-    const gpu3060 = mustGet(getGpuById('gpu-rtx-3060'), 'rtx3060'); // HDMI, DP (no VGA)
+    const gpu1030 = mustGet(getGpuById('gpu-gt-1030'), 'gt1030'); // VGA, DVI-D, HDMI (no DP)
+    const gpu3060 = mustGet(getGpuById('gpu-rtx-3060'), 'rtx3060'); // VGA, HDMI, DP
 
     it('excludes DVI-D from monitor inputs and validates VGA/HDMI/DisplayPort against target ports', () => {
       // DVI-D exists as a legacy port on hardware (e.g. GT 1030), but Monitor only accepts VGA/HDMI/DisplayPort
       expect(gpu1030.videoOutputs).toContain('DVI-D');
+      expect(gpu1030.videoOutputs).toContain('VGA');
+      expect(gpu3060.videoOutputs).toContain('VGA');
       expect(MONITOR.inputs).not.toContain('DVI-D');
       expect(MONITOR.inputs).toEqual(['VGA', 'HDMI', 'DisplayPort']);
 
@@ -357,16 +359,16 @@ describe('Hardware Compatibility Matrix (M1)', () => {
       expect(am3Hdmi.compatible).toBe(false);
       expect(am3Hdmi.code).toBe('NO_ONBOARD_VIDEO_PORTS');
 
-      // GPU ports
+      // GPU ports (every GPU includes VGA matching monitor VGA input; GT 1030 lacks DisplayPort)
+      expect(canAttachMonitorCable('gpu', 'VGA', mbB660D4, gpu1030).compatible).toBe(true);
       expect(canAttachMonitorCable('gpu', 'HDMI', mbB660D4, gpu1030).compatible).toBe(true);
-      expect(canAttachMonitorCable('gpu', 'DisplayPort', mbB660D4, gpu1030).code).toBe(
-        'GPU_PORT_MISSING',
-      );
+      const gpu1030Dp = canAttachMonitorCable('gpu', 'DisplayPort', mbB660D4, gpu1030);
+      expect(gpu1030Dp.compatible).toBe(false);
+      expect(gpu1030Dp.code).toBe('GPU_PORT_MISSING');
+
+      expect(canAttachMonitorCable('gpu', 'VGA', mbB660D4, gpu3060).compatible).toBe(true);
       expect(canAttachMonitorCable('gpu', 'HDMI', mbB660D4, gpu3060).compatible).toBe(true);
       expect(canAttachMonitorCable('gpu', 'DisplayPort', mbB660D4, gpu3060).compatible).toBe(true);
-      const gpuVga = canAttachMonitorCable('gpu', 'VGA', mbB660D4, gpu3060);
-      expect(gpuVga.compatible).toBe(false);
-      expect(gpuVga.code).toBe('GPU_PORT_MISSING');
     });
   });
 
