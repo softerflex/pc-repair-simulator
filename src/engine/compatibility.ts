@@ -344,7 +344,7 @@ export function canAttachMonitorCable(
       compatible: false,
       severity: 'error',
       code: 'MONITOR_PORT_REQUIRED',
-      reasonRu: 'Выберите тип видеоразъёма (VGA, HDMI или DisplayPort)',
+      reasonRu: 'Выберите тип видеоразъёма (HDMI или DisplayPort)',
     };
   }
 

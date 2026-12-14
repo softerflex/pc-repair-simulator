@@ -24,9 +24,9 @@ export const MONITOR: MonitorPeripheralSpec = {
   type: 'monitor',
   resolution: '1920x1080',
   diagonalInches: 24,
-  inputs: ['VGA', 'HDMI', 'DisplayPort'],
+  inputs: ['HDMI', 'DisplayPort'],
   descriptionRu:
-    'Учебный монитор 24" (1920x1080) с цифровыми и аналоговым входами VGA, HDMI и DisplayPort.',
+    'Учебный монитор 24" (1920x1080) с цифровыми входами HDMI и DisplayPort.',
 };
 
 export const BOOTABLE_USB: PeripheralSpec = {

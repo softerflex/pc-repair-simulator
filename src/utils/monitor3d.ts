@@ -5,7 +5,6 @@ export const MONITOR_MAX_YAW = 180;
 const SNAP_THRESHOLD_DEG = 22;
 
 export const MONITOR_VIDEO_INPUTS: readonly MonitorInput[] = [
-  'VGA',
   'HDMI',
   'DisplayPort',
 ];
@@ -74,16 +73,6 @@ export interface MonitorPortDescriptor {
 }
 
 export const MONITOR_PORT_DESCRIPTORS: readonly MonitorPortDescriptor[] = [
-  {
-    id: 'VGA',
-    kind: 'video',
-    label: 'VGA',
-    shortLabel: 'VGA',
-    specLabel: 'D-Sub 15-pin',
-    silkscreen: 'VGA',
-    pinTestId: 'monitor-3d-pin-VGA',
-    rearButtonTestId: 'monitor-rear-input-VGA',
-  },
   {
     id: 'HDMI',
     kind: 'video',
@@ -356,7 +345,7 @@ export function resolveMonitorCableSelection(
       : (mb?.onboardVideoOutputs ?? []);
 
   const availablePorts = rawPorts.filter(
-    (port): port is MonitorInput => port !== 'DVI-D',
+    (port): port is MonitorInput => port === 'HDMI' || port === 'DisplayPort',
   );
 
   const port: MonitorInput =

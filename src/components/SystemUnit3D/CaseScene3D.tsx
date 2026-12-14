@@ -29,7 +29,6 @@ import {
   buildPcCaseScene,
   type BuiltPcScene,
   type SceneHotspotAnchor,
-  type ScenePortTagAnchor,
 } from './pcCaseBuilder';
 
 interface CaseScene3DProps {
@@ -48,7 +47,6 @@ export function CaseScene3D({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pinElementsRef = useRef<Map<string, HTMLElement>>(new Map());
-  const tagElementsRef = useRef<Map<string, HTMLElement>>(new Map());
   const leaderLineRefs = useRef<Map<string, SVGLineElement>>(new Map());
   const leaderDotRefs = useRef<Map<string, SVGCircleElement>>(new Map());
   const ledElementRef = useRef<HTMLElement | null>(null);
@@ -69,7 +67,6 @@ export function CaseScene3D({
   const [hoveredTooltip, setHoveredTooltip] = useState<string | null>(null);
   const [zoomDisplay, setZoomDisplay] = useState(1);
   const [hotspots, setHotspots] = useState<SceneHotspotAnchor[]>([]);
-  const [portTags, setPortTags] = useState<ScenePortTagAnchor[]>([]);
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
 
   const summary = useMemo(() => getCaseOverviewSummary(state), [state]);
@@ -229,34 +226,13 @@ export function CaseScene3D({
       });
     }
 
-    const hidePassiveTagsForMacroZoom =
-      zoneRef.current === 'psu_io' && camStateRef.current.zoom > 1.35;
-
-    const tagInputs = hidePassiveTagsForMacroZoom
-      ? []
-      : built.portTags.map((tag) => {
-          tmp.copy(tag.worldPos).project(camera);
-          const px = (tmp.x * 0.5 + 0.5) * width;
-          const py = (-tmp.y * 0.5 + 0.5) * height;
-          const el = tagElementsRef.current.get(tag.id);
-          const measuredW = el ? el.offsetWidth : 124;
-          const measuredH = el ? el.offsetHeight : 28;
-          return {
-            id: `tag:${tag.id}`,
-            x: px,
-            y: py,
-            width: Math.max(64, measuredW),
-            height: Math.max(22, measuredH),
-          };
-        });
-
     const pad =
       zoneRef.current === 'overview'
         ? { top: 44, right: 10, bottom: 10, left: 10 }
         : { top: 58, right: 10, bottom: 12, left: 10 };
 
     const resolved = deoverlapHotspots(
-      [...pinInputs, ...tagInputs],
+      pinInputs,
       width,
       height,
       pad,
@@ -267,14 +243,6 @@ export function CaseScene3D({
     const resolvedById = new Map(resolved.map((p) => [p.id, p]));
 
     // Phase 2: batch all DOM style & SVG leader writes
-    if (hidePassiveTagsForMacroZoom) {
-      for (const tag of built.portTags) {
-        const tagEl = tagElementsRef.current.get(tag.id);
-        if (tagEl) {
-          tagEl.style.opacity = '0';
-        }
-      }
-    }
     for (const hiddenId of hiddenPinIds) {
       const hiddenEl = pinElementsRef.current.get(hiddenId);
       if (hiddenEl) {
@@ -283,22 +251,12 @@ export function CaseScene3D({
       }
     }
     for (const pos of resolved) {
-      if (pos.id.startsWith('tag:')) {
-        const tagId = pos.id.slice(4);
-        const tagEl = tagElementsRef.current.get(tagId);
-        if (tagEl) {
-          tagEl.style.left = `${pos.x}px`;
-          tagEl.style.top = `${pos.y}px`;
-          tagEl.style.opacity = '1';
-        }
-      } else {
-        const el = pinElementsRef.current.get(pos.id);
-        if (el) {
-          el.style.left = `${pos.x}px`;
-          el.style.top = `${pos.y}px`;
-          el.style.opacity = '1';
-          el.style.pointerEvents = '';
-        }
+      const el = pinElementsRef.current.get(pos.id);
+      if (el) {
+        el.style.left = `${pos.x}px`;
+        el.style.top = `${pos.y}px`;
+        el.style.opacity = '1';
+        el.style.pointerEvents = '';
       }
     }
 
@@ -344,17 +302,6 @@ export function CaseScene3D({
           spot.id,
           hiddenPinIds.has(spot.id) ? undefined : resolvedById.get(spot.id),
           spot.anchorWorldPos,
-        );
-      }
-    }
-    for (const tag of built.portTags) {
-      if (tag.anchorWorldPos) {
-        updateLeader(
-          `tag:${tag.id}`,
-          hidePassiveTagsForMacroZoom
-            ? undefined
-            : resolvedById.get(`tag:${tag.id}`),
-          tag.anchorWorldPos,
         );
       }
     }
@@ -418,10 +365,10 @@ export function CaseScene3D({
           preserveDrawingBuffer: true,
           powerPreference: 'high-performance',
         });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 2));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.12;
+        renderer.toneMappingExposure = 1.08;
         renderer.setSize(initialW, initialH, false);
         rendererRef.current = renderer;
 
@@ -659,6 +606,21 @@ export function CaseScene3D({
 
     const nextBuilt = buildPcCaseScene(state);
 
+    const maxAnisotropy = Math.min(
+      16,
+      rendererRef.current?.capabilities.getMaxAnisotropy() ?? 16,
+    );
+    nextBuilt.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m && 'map' in m && m.map instanceof THREE.Texture) {
+            m.map.anisotropy = maxAnisotropy;
+          }
+        }
+      }
+    });
+
     if (scene) {
       if (builtRef.current) {
         scene.remove(builtRef.current.root);
@@ -673,7 +635,6 @@ export function CaseScene3D({
     hotspotsVersionRef.current += 1;
     lastProjKeyRef.current = '';
     setHotspots(nextBuilt.hotspots);
-    setPortTags(nextBuilt.portTags);
 
     // Project pins once with active camera pose so DOM layout stays clean (preserving zoom/pan across cable clicks!)
     let projRafId = 0;
@@ -767,7 +728,7 @@ export function CaseScene3D({
       container.clientHeight,
       true,
     );
-  }, [hotspots, portTags, state.activeZoomZone]);
+  }, [hotspots, state.activeZoomZone]);
 
   // Raycast helper for direct 3D mesh clicks and hover
   const pickInteractiveAt = (
@@ -1022,33 +983,9 @@ export function CaseScene3D({
         )}
       </div>
 
-      {/* Crisp thin SVG leader lines connecting margin labels straight to physical 3D ports */}
+      {/* Crisp thin SVG leader lines connecting interactive margin pins straight to physical 3D ports */}
       {!isOverview && (
         <svg className="scene3d-leaders-layer" aria-hidden="true">
-          {portTags
-            .filter((tag) => Boolean(tag.anchorWorldPos))
-            .map((tag) => {
-              const key = `tag:${tag.id}`;
-              return (
-                <g key={key} className="scene3d-leader scene3d-leader-tag">
-                  <line
-                    ref={(el) => {
-                      if (el) leaderLineRefs.current.set(key, el);
-                      else leaderLineRefs.current.delete(key);
-                    }}
-                    opacity="0"
-                  />
-                  <circle
-                    ref={(el) => {
-                      if (el) leaderDotRefs.current.set(key, el);
-                      else leaderDotRefs.current.delete(key);
-                    }}
-                    r="3.2"
-                    opacity="0"
-                  />
-                </g>
-              );
-            })}
           {hotspots
             .filter((spot) => Boolean(spot.anchorWorldPos))
             .map((spot) => {
@@ -1096,38 +1033,8 @@ export function CaseScene3D({
         </div>
       )}
 
-      {/* Projected non-overlapping 3D interactive hotspots & passive port tags (synced with Three.js camera) */}
+      {/* Projected non-overlapping 3D interactive hotspots (synced with Three.js camera) */}
       <div className="scene3d-pins-layer">
-        {!isOverview &&
-          portTags.map((tag) => (
-            <div
-              key={tag.id}
-              ref={(el) => {
-                if (el) {
-                  tagElementsRef.current.set(tag.id, el);
-                } else {
-                  tagElementsRef.current.delete(tag.id);
-                }
-              }}
-              data-testid={tag.testId}
-              className="scene3d-port-tag"
-              style={{ left: '50%', top: '50%' }}
-              aria-hidden="true"
-            >
-              <span
-                className="scene3d-port-tag-text"
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  lineHeight: 1.15,
-                  minWidth: 0,
-                }}
-              >
-                <strong>{tag.label}</strong>
-                {tag.sublabel && <small>{tag.sublabel}</small>}
-              </span>
-            </div>
-          ))}
         {hotspots.map((spot) => {
           const isHighlighted =
             hoveredHitId === spot.testId ||

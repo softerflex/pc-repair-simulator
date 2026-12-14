@@ -51,7 +51,7 @@ const VALID_SOCKETS: SocketType[] = [
 ];
 
 const VALID_MEMORY_TYPES: MemoryType[] = ['DDR3', 'DDR4', 'DDR5'];
-const VALID_VIDEO_PORTS: VideoPort[] = ['VGA', 'DVI-D', 'HDMI', 'DisplayPort'];
+const VALID_VIDEO_PORTS: VideoPort[] = ['HDMI', 'DisplayPort'];
 
 describe('Hardware Catalog Integrity (M1)', () => {
   describe('CPUs', () => {
@@ -161,9 +161,7 @@ describe('Hardware Catalog Integrity (M1)', () => {
         expect(gpu.recommendedPsuWatts).toBeGreaterThanOrEqual(300);
         expect(gpu.powerConnectors.pcie8Pin).toBeGreaterThanOrEqual(0);
         expect(gpu.powerConnectors.pcie6Pin).toBeGreaterThanOrEqual(0);
-        expect(gpu.videoOutputs.length).toBeGreaterThan(0);
-        expect(gpu.videoOutputs.length).toBeLessThanOrEqual(4);
-        expect(gpu.videoOutputs).toContain('VGA');
+        expect(gpu.videoOutputs).toEqual(['HDMI', 'DisplayPort']);
         for (const port of gpu.videoOutputs) {
           expect(VALID_VIDEO_PORTS).toContain(port);
         }
@@ -209,6 +207,9 @@ describe('Hardware Catalog Integrity (M1)', () => {
       expect(am3Boards.length).toBeGreaterThanOrEqual(2);
       for (const am3 of am3Boards) {
         expect(am3.onboardVideoOutputs).toEqual([]);
+      }
+      for (const mb of MOTHERBOARDS.filter((m) => m.socket !== 'AM3+')) {
+        expect(mb.onboardVideoOutputs).toEqual(['HDMI', 'DisplayPort']);
       }
     });
   });
@@ -269,12 +270,12 @@ describe('Hardware Catalog Integrity (M1)', () => {
       }
     });
 
-    it('defines generalized USB Keyboard, Mouse, Monitor (VGA/HDMI/DisplayPort), and Bootable USB', () => {
+    it('defines generalized USB Keyboard, Mouse, Monitor (HDMI/DisplayPort), and Bootable USB', () => {
       expect(KEYBOARD.type).toBe('keyboard');
       expect(MOUSE.type).toBe('mouse');
       expect(BOOTABLE_USB.type).toBe('bootable_usb');
       expect(MONITOR.type).toBe('monitor');
-      expect(MONITOR.inputs).toEqual(['VGA', 'HDMI', 'DisplayPort']);
+      expect(MONITOR.inputs).toEqual(['HDMI', 'DisplayPort']);
       expect(PERIPHERALS.KEYBOARD).toBe(KEYBOARD);
       expect(PERIPHERALS.MOUSE).toBe(MOUSE);
       expect(PERIPHERALS.MONITOR).toBe(MONITOR);

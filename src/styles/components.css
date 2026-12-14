@@ -550,7 +550,8 @@
 .system-unit-mobo-chip {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--text-muted);
+  font-weight: 600;
+  color: var(--text-secondary);
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   background: var(--bg-surface-alt);
@@ -862,9 +863,9 @@
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--text-secondary);
-  background: rgba(250, 248, 243, 0.88);
-  border: 1px solid rgba(185, 176, 159, 0.8);
+  color: var(--text-primary);
+  background: rgba(252, 250, 246, 0.94);
+  border: 1px solid rgba(145, 136, 120, 0.85);
   border-radius: var(--radius-sm);
   padding: 3px 8px;
   backdrop-filter: blur(4px);
@@ -874,9 +875,9 @@
   font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
-  color: var(--text-secondary);
-  background: rgba(250, 248, 243, 0.9);
-  border: 1px solid rgba(185, 176, 159, 0.85);
+  color: var(--text-primary);
+  background: rgba(252, 250, 246, 0.94);
+  border: 1px solid rgba(145, 136, 120, 0.85);
   border-radius: var(--radius-sm);
   padding: 3px 8px;
   backdrop-filter: blur(4px);
@@ -932,15 +933,6 @@
   stroke: #181c22;
   stroke-width: 1.5;
   transition: fill 0.12s ease;
-}
-
-.scene3d-leader.scene3d-leader-tag line {
-  stroke: rgba(203, 213, 225, 0.62);
-}
-
-.scene3d-leader.scene3d-leader-tag circle {
-  fill: #cbd5e1;
-  stroke: #181c22;
 }
 
 .scene3d-leader.is-hovered line {
@@ -1009,12 +1001,12 @@
   min-height: 34px;
   padding: 4px 9px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(35, 39, 44, 0.32);
-  background: rgba(250, 248, 243, 0.92);
+  border: 1px solid rgba(35, 39, 44, 0.44);
+  background: rgba(252, 250, 246, 0.96);
   color: var(--text-primary);
   text-align: left;
   backdrop-filter: blur(4px);
-  box-shadow: 0 2px 6px rgba(24, 27, 32, 0.12);
+  box-shadow: 0 2px 8px rgba(20, 24, 30, 0.16);
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
   max-width: 196px;
 }
@@ -1047,17 +1039,24 @@
 }
 
 .scene3d-pin-text strong {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 700;
+  color: #14171c;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.scene3d-pin:hover .scene3d-pin-text strong,
+.scene3d-pin.is-hovered .scene3d-pin-text strong {
+  color: #faf8f3;
+}
+
 .scene3d-pin-text small {
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  color: #47505c;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1065,7 +1064,7 @@
 
 .scene3d-pin:hover .scene3d-pin-text small,
 .scene3d-pin.is-hovered .scene3d-pin-text small {
-  color: #d6cfc2;
+  color: #e5dfd4;
 }
 
 .scene3d-pin.is-selected {
@@ -1079,50 +1078,6 @@
 
 .monitor-3d-viewport .scene3d-pin {
   max-width: 240px;
-}
-
-.scene3d-port-tag {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
-  z-index: 4;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 1px;
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(30, 67, 50, 0.36);
-  background: rgba(242, 238, 229, 0.94);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1.2;
-  box-shadow: 0 1px 4px rgba(24, 27, 32, 0.12);
-  max-width: 220px;
-}
-
-.scene3d-port-tag strong {
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--accent-pcb);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.scene3d-port-tag small {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  white-space: normal;
-  line-height: 1.2;
-  max-width: 100%;
 }
 
 .scene3d-fallback-note {
@@ -1172,7 +1127,7 @@
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: #47505c;
   white-space: nowrap;
   user-select: none;
   -webkit-user-select: none;
@@ -1354,7 +1309,7 @@
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #b8c0cc;
+  color: #d1d8e3;
   white-space: nowrap;
 }
 
@@ -1364,8 +1319,8 @@
   padding: 1px 6px;
   border-radius: 3px;
   background: #13161b;
-  border: 1px solid #343a44;
-  color: #cbd5e1;
+  border: 1px solid #475161;
+  color: #e2e8f0;
   white-space: nowrap;
 }
 
@@ -1415,8 +1370,8 @@
   margin: 0;
   padding: 2px 6px;
   text-align: center;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 11.5px;
+  color: #47505c;
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
@@ -1452,17 +1407,17 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
-  color: #d7dde5;
+  color: #e6ecf4;
 }
 
 .monitor-input-pill {
   padding: 1px 7px;
   border-radius: var(--radius-sm);
-  border: 1px solid #444d59;
+  border: 1px solid #546072;
   background: #14181e;
   font-size: 10.5px;
   font-family: var(--font-mono);
-  color: #dce3ec;
+  color: #e6ecf4;
 }
 
 .monitor-rear-compact-grid {
@@ -1474,7 +1429,7 @@
 
 .monitor-rear-inputs-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   min-width: 0;
 }
@@ -1518,16 +1473,16 @@
 }
 
 .monitor-rear-port-info strong {
-  font-size: 11.5px;
-  color: #f8fafc;
+  font-size: 12px;
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .monitor-rear-port-info small {
-  font-size: 9.5px;
-  color: #9aa3b2;
+  font-size: 10px;
+  color: #c4ccd8;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1626,16 +1581,16 @@
 }
 
 .monitor-power-btn-text strong {
-  font-size: 11px;
-  color: #f8fafc;
+  font-size: 11.5px;
+  color: #ffffff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .monitor-power-btn-text small {
-  font-size: 9.5px;
-  color: #9aa3b2;
+  font-size: 10px;
+  color: #c4ccd8;
   white-space: nowrap;
 }
 
@@ -1656,7 +1611,7 @@
   gap: 6px;
   font-size: 11px;
   font-weight: 600;
-  color: #cbd5e1;
+  color: #e2e8f0;
   min-width: 0;
 }
 
@@ -1683,8 +1638,8 @@
 .monitor-rear-cable-summary {
   grid-column: 1 / -1;
   margin: 0;
-  font-size: 10.5px;
-  color: #cbd5e1;
+  font-size: 11px;
+  color: #dce4ef;
 }
 
 /* ==================== MONITOR LIVE SCREEN PHASES ==================== */
@@ -1726,7 +1681,7 @@
 
 .monitor-muted-title {
   margin: 0;
-  color: #9ca3af;
+  color: #cbd5e1;
   font-size: 12.5px;
   max-width: 340px;
 }
@@ -1757,7 +1712,7 @@
 .osd-diag {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #cbd5e1;
+  color: #e2e8f0;
 }
 
 .monitor-post-screen {
@@ -1780,8 +1735,8 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 11px;
-  color: #9ca3af;
-  border-bottom: 1px solid #1f2937;
+  color: #cbd5e1;
+  border-bottom: 1px solid #263244;
   padding-bottom: 6px;
 }
 
@@ -1817,7 +1772,7 @@
 }
 
 .post-summary-grid span {
-  color: #9ca3af;
+  color: #b8c2cf;
   font-size: 10.5px;
 }
 
@@ -2780,8 +2735,8 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
-  font-size: 11px;
-  color: var(--text-muted);
+  font-size: 11.5px;
+  color: #4b525d;
 }
 
 .catalog-item-reason {
@@ -3115,10 +3070,6 @@
     height: 440px;
   }
 
-  .monitor-rear-inputs-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .bios-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3180,20 +3131,6 @@
 
   .scene3d-pin-text strong {
     font-size: 11px;
-  }
-
-  .scene3d-port-tag {
-    max-width: 164px;
-    padding: 2px 6px;
-    font-size: 9.5px;
-  }
-
-  .scene3d-port-tag strong {
-    font-size: 9.5px;
-  }
-
-  .scene3d-port-tag small {
-    font-size: 8.5px;
   }
 
   .scene3d-hud-chip {

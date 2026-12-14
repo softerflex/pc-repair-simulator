@@ -50,7 +50,7 @@ export type FaultId =
   | 'usb_mouse_disconnected'
   | 'wrong_boot_order'
   | 'monitor_wrong_input'
-  | 'monitor_vga_mismatch_on_gpu'
+  | 'monitor_off_and_wrong_input'
   | 'monitor_power_off'
   | 'monitor_cable_disconnected'
   | 'no_os_installed';

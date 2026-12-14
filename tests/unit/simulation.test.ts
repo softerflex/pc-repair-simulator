@@ -23,6 +23,7 @@ import {
   type RigAction,
 } from '../../src/engine';
 import type { FaultId, MonitorInput, RigState } from '../../src/types/rig';
+import { getShortPostBeepLabelRu } from '../../src/utils/postAudio';
 
 function dispatchAll(initial: RigState, actions: RigAction[]): RigState {
   return actions.reduce((acc, action) => rigReducer(acc, action), initial);
@@ -786,9 +787,7 @@ describe('Simulation Engine (M2)', () => {
           const mb = on.motherboardId
             ? getMotherboardById(on.motherboardId)
             : undefined;
-          const onboardPort = mb?.onboardVideoOutputs.find(
-            (p): p is MonitorInput => p !== 'DVI-D',
-          );
+          const onboardPort = mb?.onboardVideoOutputs[0];
           if (onboardPort) {
             const moboCable = dispatchAll(on, [
               { type: 'SET_MONITOR_CABLE', target: 'mobo', port: onboardPort },
@@ -930,20 +929,39 @@ describe('Simulation Engine (M2)', () => {
             inputSource: rig.cables.monitorCable.port!,
           }),
       },
-      monitor_vga_mismatch_on_gpu: {
+      monitor_off_and_wrong_input: {
         checkSymptom: (rig) => {
           expect(rig.gpuId).toBeTruthy();
-          expect(rig.cables.monitorCable).toEqual({ target: 'gpu', port: 'VGA' });
-          expect(['HDMI', 'DisplayPort']).toContain(rig.monitor.inputSource);
+          expect(rig.cables.monitorCable.target).toBe('gpu');
+          expect(['HDMI', 'DisplayPort']).toContain(rig.cables.monitorCable.port);
+          expect(rig.monitor.powerOn).toBe(false);
+          expect(rig.monitor.inputSource).not.toBe(rig.cables.monitorCable.port);
+
           const on = rigReducer(rig, { type: 'POWER_ON' });
           expect(on.postResult.ok).toBe(true);
-          expect(on.screenPhase).toBe('no_signal');
+          expect(on.screenPhase).toBe('off');
+
+          // Turning monitor ON alone still produces no_signal because input is mismatched
+          const onlyPowerOn = rigReducer(on, { type: 'TOGGLE_MONITOR_POWER', powerOn: true });
+          expect(onlyPowerOn.screenPhase).toBe('no_signal');
+          expect(isFaultConditionFixed(onlyPowerOn)).toBe(false);
+
+          // Switching input alone while monitor is OFF keeps screen off
+          const onlyInputFixed = rigReducer(on, {
+            type: 'SET_MONITOR_INPUT',
+            inputSource: rig.cables.monitorCable.port!,
+          });
+          expect(onlyInputFixed.screenPhase).toBe('off');
+          expect(isFaultConditionFixed(onlyInputFixed)).toBe(false);
         },
         repair: (rig) =>
-          rigReducer(rig, {
-            type: 'SET_MONITOR_INPUT',
-            inputSource: 'VGA',
-          }),
+          dispatchAll(rig, [
+            { type: 'TOGGLE_MONITOR_POWER', powerOn: true },
+            {
+              type: 'SET_MONITOR_INPUT',
+              inputSource: rig.cables.monitorCable.port!,
+            },
+          ]),
       },
       monitor_power_off: {
         checkSymptom: (rig) => {
@@ -965,9 +983,9 @@ describe('Simulation Engine (M2)', () => {
           const gpu = getGpuById(rig.gpuId);
           const mb = getMotherboardById(rig.motherboardId);
           const target = gpu ? 'gpu' : 'mobo';
-          const ports = (
-            gpu ? gpu.videoOutputs : (mb?.onboardVideoOutputs ?? [])
-          ).filter((p): p is MonitorInput => p !== 'DVI-D');
+          const ports: MonitorInput[] = gpu
+            ? [...gpu.videoOutputs]
+            : [...(mb?.onboardVideoOutputs ?? [])];
           const port = ports.includes(rig.monitor.inputSource)
             ? rig.monitor.inputSource
             : ports[0]!;
@@ -1151,12 +1169,26 @@ describe('Simulation Engine (M2)', () => {
         { type: 'POWER_ON' },
       ]);
       expect(getPostCardSnapshot(noKbd).code).toBe('98');
+      expect(
+        getShortPostBeepLabelRu(
+          noKbd.postResult.errorCode,
+          noKbd.postResult.ok,
+          noKbd.postResult.beepCodeRu,
+        ),
+      ).toBe('2 коротких');
 
       const noMouse = dispatchAll(workingOff, [
         { type: 'TOGGLE_USB_MOUSE', connected: false },
         { type: 'POWER_ON' },
       ]);
       expect(getPostCardSnapshot(noMouse).code).toBe('99');
+      expect(
+        getShortPostBeepLabelRu(
+          noMouse.postResult.errorCode,
+          noMouse.postResult.ok,
+          noMouse.postResult.beepCodeRu,
+        ),
+      ).toBe('2 коротких');
       expect(POST_CODE_REFERENCE.map((e) => e.code)).toEqual(
         expect.arrayContaining(['98', '99']),
       );

@@ -331,51 +331,50 @@ describe('Hardware Compatibility Matrix (M1)', () => {
   });
 
   describe('Monitor Video Cable Port Rules', () => {
-    const gpu1030 = mustGet(getGpuById('gpu-gt-1030'), 'gt1030'); // VGA, DVI-D, HDMI (no DP)
-    const gpu3060 = mustGet(getGpuById('gpu-rtx-3060'), 'rtx3060'); // VGA, HDMI, DP
+    const gpu1030 = mustGet(getGpuById('gpu-gt-1030'), 'gt1030'); // HDMI, DisplayPort
+    const gpu3060 = mustGet(getGpuById('gpu-rtx-3060'), 'rtx3060'); // HDMI, DisplayPort
 
-    it('excludes DVI-D from monitor inputs and validates VGA/HDMI/DisplayPort against target ports', () => {
-      // DVI-D exists as a legacy port on hardware (e.g. GT 1030), but Monitor only accepts VGA/HDMI/DisplayPort
-      expect(gpu1030.videoOutputs).toContain('DVI-D');
-      expect(gpu1030.videoOutputs).toContain('VGA');
-      expect(gpu3060.videoOutputs).toContain('VGA');
-      expect(MONITOR.inputs).not.toContain('DVI-D');
-      expect(MONITOR.inputs).toEqual(['VGA', 'HDMI', 'DisplayPort']);
+    it('unifies Monitor, GPU, and Motherboard video ports strictly to HDMI and DisplayPort', () => {
+      expect(MONITOR.inputs).toEqual(['HDMI', 'DisplayPort']);
+      expect(gpu1030.videoOutputs).toEqual(['HDMI', 'DisplayPort']);
+      expect(gpu3060.videoOutputs).toEqual(['HDMI', 'DisplayPort']);
 
       // target === 'none' is always valid; missing port / missing target are blocked
       expect(canAttachMonitorCable('none', null, null, null).compatible).toBe(true);
       expect(canAttachMonitorCable('mobo', null, mbH61, null).code).toBe('MONITOR_PORT_REQUIRED');
-      expect(canAttachMonitorCable('mobo', 'VGA', null, null).code).toBe('NO_MOTHERBOARD');
+      expect(canAttachMonitorCable('mobo', 'HDMI', null, null).code).toBe('NO_MOTHERBOARD');
       expect(canAttachMonitorCable('gpu', 'HDMI', mbB660D4, null).code).toBe('NO_GPU');
 
-      // H61 only has VGA onboard
-      expect(canAttachMonitorCable('mobo', 'VGA', mbH61, null).compatible).toBe(true);
-      const h61Hdmi = canAttachMonitorCable('mobo', 'HDMI', mbH61, null);
-      expect(h61Hdmi.compatible).toBe(false);
-      expect(h61Hdmi.code).toBe('MOBO_PORT_MISSING');
+      // Standard non-AM3+ motherboards expose both HDMI and DisplayPort
+      expect(canAttachMonitorCable('mobo', 'HDMI', mbH61, null).compatible).toBe(true);
+      expect(canAttachMonitorCable('mobo', 'DisplayPort', mbH61, null).compatible).toBe(true);
+      const moboOnlyHdmi = { ...mbH61, onboardVideoOutputs: ['HDMI' as const] };
+      const moboMissingDp = canAttachMonitorCable('mobo', 'DisplayPort', moboOnlyHdmi, null);
+      expect(moboMissingDp.compatible).toBe(false);
+      expect(moboMissingDp.code).toBe('MOBO_PORT_MISSING');
 
       // AM3+ has no onboard video ports at all
       const am3Hdmi = canAttachMonitorCable('mobo', 'HDMI', mbAm3, null);
       expect(am3Hdmi.compatible).toBe(false);
       expect(am3Hdmi.code).toBe('NO_ONBOARD_VIDEO_PORTS');
 
-      // GPU ports (every GPU includes VGA matching monitor VGA input; GT 1030 lacks DisplayPort)
-      expect(canAttachMonitorCable('gpu', 'VGA', mbB660D4, gpu1030).compatible).toBe(true);
+      // GPU ports support HDMI and DisplayPort; missing port check still guards custom specs
       expect(canAttachMonitorCable('gpu', 'HDMI', mbB660D4, gpu1030).compatible).toBe(true);
-      const gpu1030Dp = canAttachMonitorCable('gpu', 'DisplayPort', mbB660D4, gpu1030);
-      expect(gpu1030Dp.compatible).toBe(false);
-      expect(gpu1030Dp.code).toBe('GPU_PORT_MISSING');
-
-      expect(canAttachMonitorCable('gpu', 'VGA', mbB660D4, gpu3060).compatible).toBe(true);
+      expect(canAttachMonitorCable('gpu', 'DisplayPort', mbB660D4, gpu1030).compatible).toBe(true);
       expect(canAttachMonitorCable('gpu', 'HDMI', mbB660D4, gpu3060).compatible).toBe(true);
       expect(canAttachMonitorCable('gpu', 'DisplayPort', mbB660D4, gpu3060).compatible).toBe(true);
+
+      const gpuOnlyHdmi = { ...gpu3060, videoOutputs: ['HDMI' as const] };
+      const gpuMissingDp = canAttachMonitorCable('gpu', 'DisplayPort', mbB660D4, gpuOnlyHdmi);
+      expect(gpuMissingDp.compatible).toBe(false);
+      expect(gpuMissingDp.code).toBe('GPU_PORT_MISSING');
     });
   });
 
   describe('Full Rig Validation Summary', () => {
     it('reports errors on an incompatible rig configuration', () => {
       const state = createWorkingRigState();
-      state.motherboardId = mbH61.id; // LGA1155, DDR3, 0 M.2
+      state.motherboardId = mbAm3.id; // AM3+, DDR3, 0 M.2, 0 onboard video
       state.ramSticks = [{ slotIndex: 0, ramId: ramDdr4.id, seated: true }];
       state.drives = [
         {
@@ -395,7 +394,7 @@ describe('Hardware Compatibility Matrix (M1)', () => {
       expect(codes).toContain('CPU_SOCKET_MISMATCH');
       expect(codes).toContain('RAM_TYPE_MISMATCH');
       expect(codes).toContain('M2_SLOTS_FULL');
-      expect(codes).toContain('MOBO_PORT_MISSING');
+      expect(codes).toContain('NO_ONBOARD_VIDEO_PORTS');
     });
   });
 });

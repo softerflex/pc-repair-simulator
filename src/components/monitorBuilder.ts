@@ -60,87 +60,60 @@ function createCanvasTexture(
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
   tex.needsUpdate = true;
   return tex;
 }
 
 function createRockerLabelTexture(symbol: 'I' | 'O'): THREE.CanvasTexture | null {
-  return createCanvasTexture(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#20262e';
+  return createCanvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#181e26';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 76px Consolas, monospace';
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 156px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(symbol, w / 2, h / 2 + 4);
+    ctx.fillText(symbol, w / 2, h / 2 + 8);
   });
 }
 
-/** Realistic 3x5 pin-hole texture for the cobalt-blue VGA D-Sub 15-pin socket face */
-function createVgaSocketTexture(): THREE.CanvasTexture | null {
-  return createCanvasTexture(256, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#1d4ed8';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#60a5fa';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-
-    // 3 staggered rows of 5 dark contact pin sockets (classic DE-15 pattern)
-    const rows = [
-      { y: 34, offsetX: 0 },
-      { y: 64, offsetX: 16 },
-      { y: 94, offsetX: 0 },
-    ];
-    for (const row of rows) {
-      for (let i = 0; i < 5; i += 1) {
-        const cx = 44 + row.offsetX + i * 38;
-        ctx.fillStyle = '#090d16';
-        ctx.beginPath();
-        ctx.arc(cx, row.y, 9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#93c5fd';
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-      }
-    }
-  });
-}
-
-/** Realistic recessed dark HDMI/DP contact pin texture */
+/** High-DPI recessed dark HDMI/DP contact pin texture */
 function createDigitalPortInteriorTexture(
   kind: 'HDMI' | 'DisplayPort',
 ): THREE.CanvasTexture | null {
-  return createCanvasTexture(256, 96, (ctx, w, h) => {
-    ctx.fillStyle = '#0b0e14';
+  return createCanvasTexture(512, 192, (ctx, w, h) => {
+    ctx.fillStyle = '#070a0f';
     ctx.fillRect(0, 0, w, h);
 
     // Inner contact wafer bar
-    const barY = kind === 'HDMI' ? 40 : 48;
-    const barH = 16;
+    const barY = kind === 'HDMI' ? 80 : 96;
+    const barH = 34;
     ctx.fillStyle = '#1f2937';
-    ctx.fillRect(22, barY, w - 44, barH);
+    ctx.fillRect(42, barY, w - 84, barH);
 
     // Gleaming gold contact teeth across wafer
-    const pinCount = kind === 'HDMI' ? 10 : 10;
-    const spacing = (w - 64) / pinCount;
-    ctx.fillStyle = '#f5bd38';
+    const pinCount = 10;
+    const spacing = (w - 124) / pinCount;
+    ctx.fillStyle = '#f8c33c';
     for (let i = 0; i < pinCount; i += 1) {
-      const px = 34 + i * spacing;
-      ctx.fillRect(px, barY + 2, spacing * 0.56, barH - 4);
+      const px = 66 + i * spacing;
+      ctx.fillRect(px, barY + 5, spacing * 0.58, barH - 10);
     }
 
     // Top metallic shell bevel highlight
-    ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
   });
 }
 
-/** High-DPI (2048×1344) technical silkscreen on the monitor's rear housing */
+/** High-DPI (2048×1344) matte ultra-sharp technical silkscreen on the monitor's rear housing */
 function createRearSilkscreenTexture(
   housingWidth: number,
   housingHeight: number,
@@ -150,40 +123,40 @@ function createRearSilkscreenTexture(
   rockerCoord: { x: number; y: number },
 ): THREE.CanvasTexture | null {
   return createCanvasTexture(2048, 1344, (ctx, w, h) => {
-    // Realistic matte slate-charcoal monitor enclosure (high contrast vs dark sockets & bright labels)
-    ctx.fillStyle = '#2d343e';
+    // Deep matte graphite-slate enclosure for maximum contrast with razor-sharp white typography
+    ctx.fillStyle = '#222831';
     ctx.fillRect(0, 0, w, h);
 
     // Molded bevel border
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.22)';
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
     ctx.lineWidth = 6;
     ctx.strokeRect(24, 24, w - 48, h - 48);
 
     // Subtle divider lines separating Left Video Bay | Center VESA | Right Power Bay
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.26)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(w * 0.37, 130);
-    ctx.lineTo(w * 0.37, h - 64);
-    ctx.moveTo(w * 0.63, 130);
-    ctx.lineTo(w * 0.63, h - 64);
+    ctx.moveTo(w * 0.37, 136);
+    ctx.lineTo(w * 0.37, h - 60);
+    ctx.moveTo(w * 0.63, 136);
+    ctx.lineTo(w * 0.63, h - 60);
     ctx.stroke();
 
-    // Top model & VESA header markings
-    ctx.fillStyle = '#f1f5f9';
-    ctx.font = '700 34px Consolas, monospace';
+    // Crisp bold top model & VESA header markings
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 40px Consolas, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText('DISPLAY 24" IPS FHD', 54, 78);
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 28px Consolas, monospace';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = '700 32px Consolas, monospace';
     ctx.fillText('VESA 100×100', w / 2, 78);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '700 26px Consolas, monospace';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = '700 30px Consolas, monospace';
     ctx.fillText('AC 220V ~ 50/60Hz', w - 54, 78);
 
     // Helper mapping turntable local (x, y) to texture pixels on the -Z rear plane (local +X is viewer LEFT!)
@@ -192,7 +165,7 @@ function createRearSilkscreenTexture(
       cy: (0.5 - (ly - housingCenterY) / housingHeight) * h,
     });
 
-    // Helper drawing a sharp technical silkscreen callout pill directly on the housing
+    // Helper drawing an ultra-crisp dark engraved silkscreen callout plate directly on the housing
     const drawCallout = (
       title: string,
       sub: string,
@@ -203,43 +176,49 @@ function createRearSilkscreenTexture(
       targetEdgeX: number,
     ) => {
       ctx.save();
-      ctx.font = '700 32px "Segoe UI", Consolas, sans-serif';
+      const maxBoxW = Math.max(210, Math.abs(targetEdgeX - x) - 24);
+      let titleSize = 38;
+      ctx.font = `800 ${titleSize}px "Segoe UI", Consolas, sans-serif`;
+      while (ctx.measureText(title).width + 44 > maxBoxW && titleSize > 26) {
+        titleSize -= 2;
+        ctx.font = `800 ${titleSize}px "Segoe UI", Consolas, sans-serif`;
+      }
       const titleW = ctx.measureText(title).width;
-      ctx.font = '600 21px Consolas, monospace';
+      ctx.font = '700 24px Consolas, monospace';
       const subW = ctx.measureText(sub).width;
-      const boxW = Math.max(titleW, subW) + 32;
-      const boxH = 78;
+      const boxW = Math.min(maxBoxW, Math.max(titleW, subW) + 40);
+      const boxH = 104;
       const boxX = align === 'left' ? x : x - boxW;
       const boxY = y - boxH / 2;
 
-      // Dark engraved plate with crisp accent stripe
-      ctx.fillStyle = 'rgba(15, 20, 27, 0.84)';
+      // Deep matte black engraved plate with bright border & bold accent bar
+      ctx.fillStyle = '#0d1218';
       ctx.fillRect(boxX, boxY, boxW, boxH);
-      ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.58)';
+      ctx.lineWidth = 3.5;
       ctx.strokeRect(boxX, boxY, boxW, boxH);
 
       ctx.fillStyle = accentColor;
-      ctx.fillRect(align === 'left' ? boxX : boxX + boxW - 8, boxY, 8, boxH);
+      ctx.fillRect(align === 'left' ? boxX : boxX + boxW - 10, boxY, 10, boxH);
 
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
-      const textX = align === 'left' ? boxX + 18 : boxX + boxW - 18;
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 32px "Segoe UI", Consolas, sans-serif';
-      ctx.fillText(title, textX, y - 14);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = '600 21px Consolas, monospace';
-      ctx.fillText(sub, textX, y + 19);
+      const textX = align === 'left' ? boxX + 20 : boxX + boxW - 20;
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `800 ${titleSize}px "Segoe UI", Consolas, sans-serif`;
+      ctx.fillText(title, textX, y - 18);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 24px Consolas, monospace';
+      ctx.fillText(sub, textX, y + 24);
 
-      // Clean horizontal guide tick connecting silkscreen callout directly to the 3D port bay edge
+      // Crisp horizontal guide tick connecting silkscreen callout directly to the 3D port bay edge
       const lineStartX = align === 'left' ? boxX + boxW + 6 : boxX - 6;
       if (
-        (align === 'left' && targetEdgeX > lineStartX + 8) ||
-        (align === 'right' && targetEdgeX < lineStartX - 8)
+        (align === 'left' && targetEdgeX > lineStartX + 6) ||
+        (align === 'right' && targetEdgeX < lineStartX - 6)
       ) {
         ctx.strokeStyle = accentColor;
-        ctx.lineWidth = 4;
+        ctx.lineWidth = 5;
         ctx.beginPath();
         ctx.moveTo(lineStartX, y);
         ctx.lineTo(targetEdgeX, y);
@@ -247,20 +226,20 @@ function createRearSilkscreenTexture(
 
         ctx.fillStyle = accentColor;
         ctx.beginPath();
-        ctx.arc(targetEdgeX, y, 6, 0, Math.PI * 2);
+        ctx.arc(targetEdgeX, y, 7, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     };
 
-    // ==================== LEFT BAY: VIDEO INPUTS ====================
+    // ==================== LEFT BAY: VIDEO INPUTS (HDMI & DisplayPort ONLY) ====================
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#93c5fd';
-    ctx.font = '700 28px Consolas, monospace';
-    ctx.fillText('ВИДЕОВХОДЫ (VIDEO IN)', 54, 412);
+    ctx.fillStyle = '#bae6fd';
+    ctx.font = '800 34px Consolas, monospace';
+    ctx.fillText('ВИДЕОВХОДЫ (VIDEO IN)', 44, 412);
 
-    // Port plate outer left edge on texture (local x = 0.76 + 0.30 = 1.06)
-    const videoPlateLeftEdgePx = toPx(1.09, 0).cx;
+    // Port plate outer left edge on texture (local x = 0.70 + 0.30 = 1.00)
+    const videoPlateLeftEdgePx = toPx(1.02, 0).cx;
 
     const videoLabels: Array<{
       port: MonitorInput;
@@ -269,21 +248,15 @@ function createRearSilkscreenTexture(
       accent: string;
     }> = [
       {
-        port: 'VGA',
-        title: MONITOR_PORT_LABELS.vga.silkscreen,
-        sub: 'D-Sub 15-pin',
-        accent: '#3b82f6',
-      },
-      {
         port: 'HDMI',
         title: MONITOR_PORT_LABELS.hdmi.silkscreen,
-        sub: 'Цифровой',
+        sub: 'HDMI · Цифровой',
         accent: '#f59e0b',
       },
       {
         port: 'DisplayPort',
-        title: 'DP',
-        sub: 'DisplayPort',
+        title: 'DisplayPort',
+        sub: 'DP · Цифровой',
         accent: '#38bdf8',
       },
     ];
@@ -293,7 +266,7 @@ function createRearSilkscreenTexture(
       drawCallout(
         item.title,
         item.sub,
-        48,
+        42,
         p.cy,
         'left',
         item.accent,
@@ -303,18 +276,18 @@ function createRearSilkscreenTexture(
 
     // ==================== RIGHT BAY: AC POWER & ROCKER SWITCH ====================
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#fcd34d';
-    ctx.font = '700 28px Consolas, monospace';
-    ctx.fillText('ПИТАНИЕ (AC 220V)', w - 54, 412);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '800 34px Consolas, monospace';
+    ctx.fillText('ПИТАНИЕ (AC 220V)', w - 44, 412);
 
-    const powerPlateRightEdgePx = toPx(-1.09, 0).cx;
+    const powerPlateRightEdgePx = toPx(-1.02, 0).cx;
     const iecPx = toPx(iecCoord.x, iecCoord.y);
     const swPx = toPx(rockerCoord.x, rockerCoord.y);
 
     drawCallout(
       '220V IEC C14',
       'Сетевой шнур',
-      w - 48,
+      w - 42,
       iecPx.cy,
       'right',
       '#f59e0b',
@@ -324,7 +297,7 @@ function createRearSilkscreenTexture(
     drawCallout(
       'Тумблер I / O',
       'ВКЛ / ВЫКЛ',
-      w - 48,
+      w - 42,
       swPx.cy,
       'right',
       '#22c55e',
@@ -356,7 +329,7 @@ function createTrapezoidShellGeometry(
     shape.lineTo(-hwTop, -hh + notch);
     shape.closePath();
   } else {
-    // Classic HDMI / VGA symmetric trapezoid (wider top, chamfered lower corners)
+    // Classic HDMI symmetric trapezoid (wider top, chamfered lower corners)
     const stepY = -hh * 0.25;
     shape.moveTo(-hwTop, hh);
     shape.lineTo(hwTop, hh);
@@ -468,7 +441,7 @@ function drawScreenMirrorCanvas(
       screenPhase === 'boot_error'
         ? 'BOOT FAILURE'
         : postResult.errorCode === 'missing_gpu_power'
-          ? 'VGA BIOS'
+          ? 'GPU POWER'
           : 'POST ERROR',
       46,
       110,
@@ -701,25 +674,11 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       metalness: 0.75,
     }),
   );
-  const matVgaBlue = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x2563eb,
-      roughness: 0.38,
-      metalness: 0.08,
-    }),
-  );
   const matWireBlack = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x1d2128,
       roughness: 0.5,
       metalness: 0.08,
-    }),
-  );
-  const matFerrite = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x2d333d,
-      roughness: 0.42,
-      metalness: 0.22,
     }),
   );
   const matHitProxy = trackMat(
@@ -931,23 +890,26 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   });
   interactiveMeshes.push(bezelPowerMesh);
 
-  // Reusable in-place 512x320 screen CanvasTexture mirror inside recessed screen cavity
+  // Reusable in-place 1024x640 screen CanvasTexture mirror inside recessed screen cavity
   let screenCanvas: HTMLCanvasElement | null = null;
   let screenCtx: CanvasRenderingContext2D | null = null;
   let screenTexture: THREE.CanvasTexture | null = null;
 
   if (typeof document !== 'undefined') {
     screenCanvas = document.createElement('canvas');
-    screenCanvas.width = 512;
-    screenCanvas.height = 320;
+    screenCanvas.width = 1024;
+    screenCanvas.height = 640;
     screenCtx = screenCanvas.getContext('2d');
     if (screenCtx) {
-      drawScreenMirrorCanvas(screenCtx, 512, 320, initialState);
+      drawScreenMirrorCanvas(screenCtx, 1024, 640, initialState);
     }
     screenTexture = trackTex(new THREE.CanvasTexture(screenCanvas));
     if (screenTexture) {
       screenTexture.colorSpace = THREE.SRGBColorSpace;
-      screenTexture.anisotropy = 4;
+      screenTexture.anisotropy = 16;
+      screenTexture.minFilter = THREE.LinearMipmapLinearFilter;
+      screenTexture.magFilter = THREE.LinearFilter;
+      screenTexture.generateMipmaps = true;
       screenTexture.needsUpdate = true;
     }
   }
@@ -1105,13 +1067,13 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   const rearFaceZ = rearHousingCenterZ - H.rearHousingDepth / 2;
 
   // Well-spaced coordinates on rear housing (remember: local +X is viewer LEFT when rotated 180°!)
+  // Two centered large video ports (HDMI + DisplayPort ONLY) with wide outer silkscreen margins
   const portCoords: Record<MonitorInput, { x: number; y: number }> = {
-    VGA: { x: 0.76, y: 0.14 },
-    HDMI: { x: 0.76, y: -0.24 },
-    DisplayPort: { x: 0.76, y: -0.62 },
+    HDMI: { x: 0.7, y: 0.02 },
+    DisplayPort: { x: 0.7, y: -0.44 },
   };
-  const iecCoord = { x: -0.78, y: -0.02 };
-  const rockerCoord = { x: -0.78, y: -0.56 };
+  const iecCoord = { x: -0.7, y: -0.02 };
+  const rockerCoord = { x: -0.7, y: -0.56 };
 
   const rearSilkTex = trackTex(
     createRearSilkscreenTexture(
@@ -1123,12 +1085,13 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       rockerCoord,
     ),
   );
+  // Matte low-metalness surface prevents specular glare from washing out crisp silkscreen typography
   const rearSilkMat = trackMat(
     new THREE.MeshStandardMaterial({
       ...(rearSilkTex ? { map: rearSilkTex } : {}),
-      color: rearSilkTex ? 0xffffff : 0x2d343e,
-      roughness: 0.56,
-      metalness: 0.1,
+      color: rearSilkTex ? 0xffffff : 0x222831,
+      roughness: 0.74,
+      metalness: 0.04,
     }),
   );
   const rearSilkPlane = new THREE.Mesh(
@@ -1144,25 +1107,25 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   rearSilkPlane.position.set(0, H.rearHousingCenterY, rearFaceZ - 0.004);
   turntable.add(rearSilkPlane);
 
-  // Left Video Bay: recessed brushed-aluminum I/O shield plate for crisp port silhouette contrast!
+  // Left Video Bay: recessed brushed-aluminum I/O shield plate framing the 2 centered digital ports!
   addBox(
     turntable,
     0.6,
-    1.18,
+    1.08,
     0.024,
     matPlasticBlack,
-    0.76,
-    -0.24,
+    0.7,
+    -0.21,
     rearFaceZ - 0.014,
   );
   addBox(
     turntable,
     0.54,
-    1.12,
+    1.02,
     0.028,
     matIoPlate,
-    0.76,
-    -0.24,
+    0.7,
+    -0.21,
     rearFaceZ - 0.018,
   );
 
@@ -1173,7 +1136,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     1.18,
     0.024,
     matPlasticBlack,
-    -0.78,
+    -0.7,
     -0.24,
     rearFaceZ - 0.014,
   );
@@ -1183,19 +1146,9 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     1.12,
     0.028,
     matCaseTrim,
-    -0.78,
+    -0.7,
     -0.24,
     rearFaceZ - 0.018,
-  );
-
-  const vgaTex = trackTex(createVgaSocketTexture());
-  const matVgaFace = trackMat(
-    new THREE.MeshStandardMaterial({
-      ...(vgaTex ? { map: vgaTex } : {}),
-      color: vgaTex ? 0xffffff : 0x2563eb,
-      roughness: 0.42,
-      metalness: 0.08,
-    }),
   );
 
   const hdmiInnerTex = trackTex(createDigitalPortInteriorTexture('HDMI'));
@@ -1203,8 +1156,8 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     new THREE.MeshStandardMaterial({
       ...(hdmiInnerTex ? { map: hdmiInnerTex } : {}),
       color: hdmiInnerTex ? 0xffffff : 0x0b0e14,
-      roughness: 0.35,
-      metalness: 0.2,
+      roughness: 0.38,
+      metalness: 0.16,
     }),
   );
 
@@ -1213,15 +1166,15 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     new THREE.MeshStandardMaterial({
       ...(dpInnerTex ? { map: dpInnerTex } : {}),
       color: dpInnerTex ? 0xffffff : 0x0b0e14,
-      roughness: 0.35,
-      metalness: 0.2,
+      roughness: 0.38,
+      metalness: 0.16,
     }),
   );
 
   const portSocketPositions = {} as Record<MonitorInput, THREE.Vector3>;
   const portRingMats = {} as Record<MonitorInput, THREE.MeshStandardMaterial>;
 
-  (['VGA', 'HDMI', 'DisplayPort'] as MonitorInput[]).forEach((port) => {
+  (['HDMI', 'DisplayPort'] as MonitorInput[]).forEach((port) => {
     const coord = portCoords[port];
     const pGroup = new THREE.Group();
     turntable.add(pGroup);
@@ -1240,8 +1193,8 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     // Outer status/selection indicator bezel around port
     addBox(
       pGroup,
-      0.46,
-      0.24,
+      0.48,
+      0.28,
       0.026,
       ringMat,
       coord.x,
@@ -1249,60 +1202,17 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       rearFaceZ - 0.032,
     );
 
-    if (port === 'VGA') {
-      // Classic DE-15 D-Sub: chrome D-shell flange + vivid cobalt-blue 15-pin insulator protruding clearly in front + twin hex jackscrews!
-      const vgaMetalShell = new THREE.Mesh(
-        trackGeom(createTrapezoidShellGeometry(0.32, 0.26, 0.145, 0.036, false)),
-        matChrome,
-      );
-      vgaMetalShell.position.set(coord.x, coord.y, rearFaceZ - 0.048);
-      pGroup.add(vgaMetalShell);
-
-      // Cobalt-blue recessed 15-pin block cleanly in front of chrome flange (outer -Z face at rearFaceZ - 0.084!)
-      const vgaCore = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.24, 0.105, 0.032)),
-        [
-          matVgaBlue,
-          matVgaBlue,
-          matVgaBlue,
-          matVgaBlue,
-          matVgaBlue,
-          matVgaFace,
-        ],
-      );
-      vgaCore.position.set(coord.x, coord.y, rearFaceZ - 0.068);
-      pGroup.add(vgaCore);
-
-      // Twin protruding silver hexagonal jackscrew standoffs (unmistakable VGA hallmark!)
-      for (const sx of [-0.188, 0.188]) {
-        const hexNut = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.03, 0.03, 0.072, 6)),
-          matChrome,
-        );
-        hexNut.rotation.x = Math.PI / 2;
-        hexNut.position.set(coord.x + sx, coord.y, rearFaceZ - 0.062);
-        pGroup.add(hexNut);
-
-        const hole = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.012, 0.012, 0.078, 8)),
-          matPlasticBlack,
-        );
-        hole.rotation.x = Math.PI / 2;
-        hole.position.set(coord.x + sx, coord.y, rearFaceZ - 0.064);
-        pGroup.add(hole);
-      }
-    } else if (port === 'HDMI') {
+    if (port === 'HDMI') {
       // Authentic beveled trapezoidal HDMI Type-A chrome outer shroud + deep black cavity + gleaming gold contact bar!
       const hdmiShell = new THREE.Mesh(
-        trackGeom(createTrapezoidShellGeometry(0.34, 0.25, 0.125, 0.036, false)),
+        trackGeom(createTrapezoidShellGeometry(0.38, 0.28, 0.145, 0.038, false)),
         matChrome,
       );
       hdmiShell.position.set(coord.x, coord.y, rearFaceZ - 0.048);
       pGroup.add(hdmiShell);
 
-      // Deep dark inner HDMI slot clearly proud of chrome flange (outer -Z face at rearFaceZ - 0.080!)
       const hdmiCavity = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.265, 0.072, 0.024)),
+        trackGeom(new THREE.BoxGeometry(0.295, 0.084, 0.026)),
         [
           matPlasticBlack,
           matPlasticBlack,
@@ -1315,12 +1225,11 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       hdmiCavity.position.set(coord.x, coord.y + 0.006, rearFaceZ - 0.068);
       pGroup.add(hdmiCavity);
 
-      // Gleaming gold contact tongue clearly visible inside dark HDMI slot
       addBox(
         pGroup,
-        0.2,
-        0.018,
-        0.026,
+        0.225,
+        0.022,
+        0.028,
         matGold,
         coord.x,
         coord.y + 0.006,
@@ -1329,15 +1238,14 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     } else {
       // Authentic asymmetric DisplayPort chrome shell with single notched corner + deep dark cavity + gold contacts!
       const dpShell = new THREE.Mesh(
-        trackGeom(createTrapezoidShellGeometry(0.34, 0.34, 0.135, 0.036, true)),
+        trackGeom(createTrapezoidShellGeometry(0.38, 0.38, 0.155, 0.038, true)),
         matChrome,
       );
       dpShell.position.set(coord.x, coord.y, rearFaceZ - 0.048);
       pGroup.add(dpShell);
 
-      // Deep dark inner DP cavity clearly proud of chrome shell (outer -Z face at rearFaceZ - 0.080!)
       const dpCavity = new THREE.Mesh(
-        trackGeom(new THREE.BoxGeometry(0.265, 0.08, 0.024)),
+        trackGeom(new THREE.BoxGeometry(0.295, 0.092, 0.026)),
         [
           matPlasticBlack,
           matPlasticBlack,
@@ -1352,9 +1260,9 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
 
       addBox(
         pGroup,
-        0.2,
-        0.018,
-        0.026,
+        0.225,
+        0.022,
+        0.028,
         matGold,
         coord.x,
         coord.y - 0.004,
@@ -1365,11 +1273,11 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     // Invisible generous click hitbox spanning port + nearby silkscreen label so clicking is effortless!
     addBox(
       pGroup,
-      0.92,
-      0.32,
+      0.98,
+      0.38,
       0.18,
       matHitProxy,
-      coord.x + 0.16,
+      coord.x + 0.18,
       coord.y,
       rearFaceZ - 0.06,
     );
@@ -1582,66 +1490,29 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     if (target !== 'none') {
       const sock = portSocketPositions[port] ?? portSocketPositions.HDMI;
 
-      if (port === 'VGA') {
-        // Iconic cobalt-blue molded VGA D-Sub hood with twin knurled thumbscrews + ferrite choke!
-        const hood = new THREE.Mesh(
-          trackDynamicGeom(new THREE.BoxGeometry(0.28, 0.135, 0.2)),
-          matVgaBlue,
+      // Sleek molded HDMI / DisplayPort plug with gold collar & ribbed grip
+      const hood = new THREE.Mesh(
+        trackDynamicGeom(new THREE.BoxGeometry(0.26, 0.125, 0.19)),
+        matPlugDark,
+      );
+      hood.position.set(sock.x, sock.y, sock.z - 0.095);
+      cableGroup.add(hood);
+
+      const collar = new THREE.Mesh(
+        trackDynamicGeom(new THREE.BoxGeometry(0.22, 0.092, 0.032)),
+        matGold,
+      );
+      collar.position.set(sock.x, sock.y, sock.z - 0.005);
+      cableGroup.add(collar);
+
+      if (port === 'DisplayPort') {
+        // Silver DisplayPort mechanical push-latch button on top of plug hood
+        const latchBtn = new THREE.Mesh(
+          trackDynamicGeom(new THREE.BoxGeometry(0.115, 0.03, 0.09)),
+          matChrome,
         );
-        hood.position.set(sock.x, sock.y, sock.z - 0.1);
-        cableGroup.add(hood);
-
-        for (const sx of [-0.175, 0.175]) {
-          const thumb = new THREE.Mesh(
-            trackDynamicGeom(new THREE.CylinderGeometry(0.026, 0.026, 0.16, 10)),
-            matVgaBlue,
-          );
-          thumb.rotation.x = Math.PI / 2;
-          thumb.position.set(sock.x + sx, sock.y, sock.z - 0.08);
-          cableGroup.add(thumb);
-
-          const tip = new THREE.Mesh(
-            trackDynamicGeom(new THREE.CylinderGeometry(0.015, 0.015, 0.03, 10)),
-            matChrome,
-          );
-          tip.rotation.x = Math.PI / 2;
-          tip.position.set(sock.x + sx, sock.y, sock.z - 0.17);
-          cableGroup.add(tip);
-        }
-
-        // Ferrite core cylinder on VGA cable
-        const ferrite = new THREE.Mesh(
-          trackDynamicGeom(new THREE.CylinderGeometry(0.058, 0.058, 0.16, 14)),
-          matFerrite,
-        );
-        ferrite.rotation.x = Math.PI / 2 - 0.45;
-        ferrite.position.set(sock.x - 0.06, sock.y - 0.14, sock.z - 0.34);
-        cableGroup.add(ferrite);
-      } else {
-        // Sleek molded HDMI / DisplayPort plug with gold collar & ribbed grip
-        const hood = new THREE.Mesh(
-          trackDynamicGeom(new THREE.BoxGeometry(0.24, 0.115, 0.19)),
-          matPlugDark,
-        );
-        hood.position.set(sock.x, sock.y, sock.z - 0.095);
-        cableGroup.add(hood);
-
-        const collar = new THREE.Mesh(
-          trackDynamicGeom(new THREE.BoxGeometry(0.2, 0.085, 0.03)),
-          matGold,
-        );
-        collar.position.set(sock.x, sock.y, sock.z - 0.005);
-        cableGroup.add(collar);
-
-        if (port === 'DisplayPort') {
-          // Silver DisplayPort mechanical push-latch button on top of plug hood
-          const latchBtn = new THREE.Mesh(
-            trackDynamicGeom(new THREE.BoxGeometry(0.11, 0.028, 0.09)),
-            matChrome,
-          );
-          latchBtn.position.set(sock.x, sock.y + 0.065, sock.z - 0.09);
-          cableGroup.add(latchBtn);
-        }
+        latchBtn.position.set(sock.x, sock.y + 0.07, sock.z - 0.09);
+        cableGroup.add(latchBtn);
       }
 
       // Strain-relief sleeve
@@ -1709,19 +1580,9 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
 
   const rearAnchors: MonitorRearAnchor[] = [
     {
-      id: 'VGA',
-      kind: 'video',
-      testId: descById.get('VGA')!.pinTestId,
-      label: MONITOR_PORT_LABELS.vga.label,
-      sublabel: MONITOR_PORT_LABELS.vga.sublabel,
-      ariaLabel: 'Выбрать вход VGA на мониторе',
-      localPos: new THREE.Vector3(portCoords.VGA.x, portCoords.VGA.y, rearFaceZ - 0.08),
-      interactive: true,
-    },
-    {
       id: 'HDMI',
       kind: 'video',
-      testId: descById.get('HDMI')!.pinTestId,
+      testId: descById.get('HDMI')?.pinTestId ?? 'monitor-3d-pin-HDMI',
       label: MONITOR_PORT_LABELS.hdmi.label,
       sublabel: MONITOR_PORT_LABELS.hdmi.sublabel,
       ariaLabel: 'Выбрать вход HDMI на мониторе',
@@ -1731,7 +1592,8 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     {
       id: 'DisplayPort',
       kind: 'video',
-      testId: descById.get('DisplayPort')!.pinTestId,
+      testId:
+        descById.get('DisplayPort')?.pinTestId ?? 'monitor-3d-pin-DisplayPort',
       label: MONITOR_PORT_LABELS.displayPort.label,
       sublabel: MONITOR_PORT_LABELS.displayPort.sublabel,
       ariaLabel: 'Выбрать вход DisplayPort на мониторе',
@@ -1745,7 +1607,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     {
       id: 'iec_c14',
       kind: 'power_inlet',
-      testId: descById.get('iec_c14')!.pinTestId,
+      testId: descById.get('iec_c14')?.pinTestId ?? 'monitor-3d-tag-iec-c14',
       label: MONITOR_PORT_LABELS.iecC14.label,
       sublabel: MONITOR_PORT_LABELS.iecC14.sublabel,
       ariaLabel: 'Разъём питания 220V IEC C14',
@@ -1755,7 +1617,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     {
       id: 'power_switch',
       kind: 'power_switch',
-      testId: descById.get('power_switch')!.pinTestId,
+      testId: descById.get('power_switch')?.pinTestId ?? 'monitor-3d-pin-power',
       label: MONITOR_PORT_LABELS.rearPowerSwitch.label,
       sublabel: MONITOR_PORT_LABELS.rearPowerSwitch.sublabel,
       ariaLabel: 'Выключатель питания монитора (I / O)',
@@ -1768,7 +1630,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   let currentHoveredHitId: string | null = null;
 
   const applyPortHighlights = (state: RigState) => {
-    for (const port of ['VGA', 'HDMI', 'DisplayPort'] as MonitorInput[]) {
+    for (const port of ['HDMI', 'DisplayPort'] as MonitorInput[]) {
       const mat = portRingMats[port];
       const isSelected = state.monitor.inputSource === port;
       const isHovered = currentHoveredHitId === `monitor-3d-port-${port}`;

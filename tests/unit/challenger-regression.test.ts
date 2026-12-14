@@ -164,9 +164,7 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
         } else {
           expect(totalConn).toBe(0);
         }
-        expect(
-          gpu.videoOutputs.some((p) => p === 'VGA' || p === 'HDMI' || p === 'DisplayPort'),
-        ).toBe(true);
+        expect(gpu.videoOutputs).toEqual(['HDMI', 'DisplayPort']);
       }
 
       for (const mb of MOTHERBOARDS) {
@@ -257,7 +255,7 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
         return seed / 4294967296;
       };
       const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)];
-      const ports: MonitorInput[] = ['VGA', 'HDMI', 'DisplayPort'];
+      const ports: MonitorInput[] = ['HDMI', 'DisplayPort'];
       const zones = ['overview', 'cpu_ram', 'power_panel', 'gpu_pcie', 'storage', 'psu_io'] as const;
       const biosTabs = ['main', 'monitor', 'boot', 'exit'] as const;
 
@@ -732,20 +730,20 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
         expect(built.bezelLedMat.emissiveIntensity).toBe(0);
 
         // Rapid 100-cycle dynamic state + screen mirror update stress
-        const ports: MonitorInput[] = ['VGA', 'HDMI', 'DisplayPort'];
+        const ports: MonitorInput[] = ['HDMI', 'DisplayPort'];
         for (let i = 0; i < 100; i += 1) {
           const next: RigState = {
             ...state,
             monitor: {
               powerOn: i % 2 === 0,
-              inputSource: ports[i % 3],
+              inputSource: ports[i % 2],
             },
             cables: {
               ...state.cables,
               monitorCable:
                 i % 4 === 0
                   ? { target: 'none', port: null }
-                  : { target: i % 2 === 0 ? 'gpu' : 'mobo', port: ports[i % 3] },
+                  : { target: i % 2 === 0 ? 'gpu' : 'mobo', port: ports[i % 2] },
             },
           };
           updateMonitorScreenTexture(built, next);
@@ -776,8 +774,9 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
       }
     });
 
-    it('separates all 5 rear Monitor3D pins/tags across desktop, laptop, and mobile at yaw 91°/135°/180°', () => {
+    it('separates all 4 rear Monitor3D pins/tags across desktop, laptop, and mobile at yaw 91°/135°/180°', () => {
       const built = buildMonitorScene(createWorkingRigState());
+      expect(built.rearAnchors).toHaveLength(4);
       try {
         const viewports = [
           { w: 720, h: 320 },

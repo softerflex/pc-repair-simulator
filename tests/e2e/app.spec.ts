@@ -243,16 +243,16 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
       errs.push(`[${zone}] Failed to sample 3D canvas: ${String(e)}`);
     }
 
-    // Verify every projected 3D hotspot button and passive port tag stays within viewport bounds with zero overlap
+    // Verify zero green .scene3d-port-tag / .scene3d-leader-tag pills anywhere across all zones
     const pins = Array.from(
       viewport.querySelectorAll<HTMLButtonElement>('.scene3d-pin'),
     );
     const portTags = Array.from(
-      viewport.querySelectorAll<HTMLElement>('.scene3d-port-tag'),
+      viewport.querySelectorAll<HTMLElement>('.scene3d-port-tag, .scene3d-leader-tag'),
     );
 
-    if (viewport.classList.contains('scene3d-overview') && portTags.length > 0) {
-      errs.push(`[${zone}] Overview must have 0 .scene3d-port-tag elements (found ${portTags.length})`);
+    if (portTags.length > 0) {
+      errs.push(`[${zone}] Green .scene3d-port-tag / .scene3d-leader-tag must be completely removed (found ${portTags.length})`);
     }
 
     const rects: { label: string; r: DOMRect }[] = [];
@@ -563,31 +563,21 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     for (const item of zones) {
       await openZoneFromOverview(page, item.nodeTestId, item.zone);
       await assert3DSceneClean(page, `Test1 ${item.zone}`);
+      await expect(page.locator('.scene3d-port-tag')).toHaveCount(0);
+      await expect(page.locator('.scene3d-leader-tag')).toHaveCount(0);
       if (item.zone === 'cpu_ram') {
         await expect(page.getByTestId('svg-cpu-fan-plug')).toContainText('CPU_FAN 4-pin');
-        await expect(page.getByTestId('case-tag-dimm')).toContainText('DIMM');
       } else if (item.zone === 'power_panel') {
         await expect(page.getByTestId('svg-atx-24pin-plug')).toContainText('ATX_PWR1 24-pin');
         await expect(page.getByTestId('svg-eps-cpu-plug')).toContainText('CPU_PWR1 8-pin');
         await expect(page.getByTestId('svg-fpanel-pwr-plug')).toContainText('JFP1 / F_PANEL');
-        const jfpLegend = page.getByTestId('case-tag-jfp1-pinout');
-        await expect(jfpLegend).toContainText('PWR_SW');
-        await expect(jfpLegend).toContainText('RESET_SW');
-        await expect(jfpLegend).toContainText('PWR_LED');
-        await expect(jfpLegend).toContainText('HDD_LED');
       } else if (item.zone === 'gpu_pcie') {
         await expect(page.getByTestId('svg-gpu-seat')).toContainText('PCIe x16');
         await expect(page.getByTestId('svg-gpu-power-plug')).toContainText('PCIe 6+2 pin');
       } else if (item.zone === 'storage') {
-        await expect(page.getByTestId('case-tag-m2')).toContainText('M.2');
-        await expect(page.getByTestId('case-tag-sata')).toContainText('SATA');
         await expect(page.getByTestId('svg-sata-data-drive-1')).toContainText('7-pin SATA Data');
         await expect(page.getByTestId('svg-sata-power-drive-1')).toContainText('15-pin SATA Power');
       } else if (item.zone === 'psu_io') {
-        await expect(page.getByTestId('case-tag-rear-io')).toContainText('Rear I/O');
-        await expect(page.getByTestId('case-tag-rear-usb')).toContainText('USB');
-        await expect(page.getByTestId('case-tag-gpu-outputs')).toContainText('Видеовыходы GPU');
-        await expect(page.getByTestId('case-tag-gpu-outputs')).toContainText('VGA');
         await expect(page.getByTestId('svg-ac-cord')).toContainText('220V IEC C14');
         await expect(page.getByTestId('svg-psu-switch')).toContainText('I / O');
         await expect(page.getByTestId('svg-usb-keyboard')).toBeVisible();
@@ -595,27 +585,28 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
         await expect(page.getByTestId('svg-bootable-usb')).toBeVisible();
         await expect(page.getByTestId('scene3d-zoom-readout')).toContainText('1.0×');
 
-        // Mouse-wheel zoom on PC Rear Panel zooms in cleanly without scrolling page
+        // Mouse-wheel zoom on PC Rear Panel reaches full 4.0x smoothly without scrolling page
         const vpBox = await page.locator('.scene3d-viewport').boundingBox();
         expect(vpBox).not.toBeNull();
         await page.mouse.move(vpBox!.x + vpBox!.width * 0.5, vpBox!.y + vpBox!.height * 0.48);
-        for (let step = 0; step < 5; step += 1) {
+        for (let step = 0; step < 12; step += 1) {
           await page.mouse.wheel(0, -140);
-          await page.waitForTimeout(40);
+          await page.waitForTimeout(30);
         }
-        const zoomedVal = Number.parseFloat(
-          (await page.locator('.scene3d-viewport').getAttribute('data-camera-zoom')) ?? '1',
+        await expect(page.locator('.scene3d-viewport')).toHaveAttribute(
+          'data-camera-zoom',
+          '4.00',
         );
-        expect(zoomedVal).toBeGreaterThan(1.5);
+        await expect(page.getByTestId('scene3d-zoom-readout')).toContainText('4.0×');
         await expect(page.getByTestId('scene3d-zoom-readout')).toHaveClass(/is-zoomed/);
         const scrollAfterWheel = await page.evaluate(() => window.scrollY);
         expect(scrollAfterWheel).toBe(0);
-        await assert3DSceneClean(page, 'Test1 psu_io zoomed');
+        await assert3DSceneClean(page, 'Test1 psu_io zoomed 4.0x');
 
         // Zoom back out smoothly to 1.0x
-        for (let step = 0; step < 6; step += 1) {
+        for (let step = 0; step < 14; step += 1) {
           await page.mouse.wheel(0, 160);
-          await page.waitForTimeout(35);
+          await page.waitForTimeout(25);
         }
         await expect(page.locator('.scene3d-viewport')).toHaveAttribute(
           'data-camera-zoom',
@@ -782,16 +773,38 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     }));
     expect(rearHeightMetrics.scrollH).toBeLessThanOrEqual(rearHeightMetrics.innerH + 2);
 
+    // Monitor rear panel exposes ONLY HDMI and DisplayPort (zero VGA / zero DVI-D)
+    await expect(page.getByTestId('monitor-rear-input-VGA')).toHaveCount(0);
+    await expect(page.getByTestId('monitor-rear-panel')).not.toContainText('VGA');
+    await expect(page.getByTestId('monitor-rear-panel')).not.toContainText('DVI-D');
+    await expect(
+      page.locator('[data-testid="monitor-rear-cable-port"] option'),
+    ).toHaveCount(2);
+
     // Click rear input & power controls + bare 3D canvas ports on the zoomed-in rear panel
     const monCanvasBox = await page
       .getByTestId('monitor-3d-canvas')
       .boundingBox();
     expect(monCanvasBox).not.toBeNull();
-    // Click bare 3D DisplayPort area (left-lower video bay on zoomed rear canvas)
-    await page.mouse.click(
-      monCanvasBox!.x + monCanvasBox!.width * 0.3,
-      monCanvasBox!.y + monCanvasBox!.height * 0.72,
-    );
+    // Sweep bare 3D DisplayPort area (lower-left video bay on zoomed rear canvas)
+    let dpClicked = false;
+    for (const fy of [0.64, 0.68, 0.60, 0.72]) {
+      const mx = monCanvasBox!.x + monCanvasBox!.width * 0.3;
+      const my = monCanvasBox!.y + monCanvasBox!.height * fy;
+      await page.mouse.move(mx, my);
+      await page.waitForTimeout(35);
+      const hudText =
+        (await page
+          .locator('.monitor-3d-hover-hud')
+          .textContent()
+          .catch(() => '')) ?? '';
+      if (hudText.includes('DisplayPort')) {
+        await page.mouse.click(mx, my);
+        dpClicked = true;
+        break;
+      }
+    }
+    expect(dpClicked, 'Expected bare 3D DisplayPort socket to be clickable').toBe(true);
     await expect(
       page.getByTestId('monitor-rear-input-DisplayPort'),
     ).toHaveAttribute('aria-pressed', 'true');
@@ -799,17 +812,25 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
       'OSD вход: DisplayPort',
     );
 
-    // Click bare 3D VGA port (left-upper video bay)
-    await page.mouse.click(
-      monCanvasBox!.x + monCanvasBox!.width * 0.3,
-      monCanvasBox!.y + monCanvasBox!.height * 0.34,
-    );
-    await expect(page.getByTestId('monitor-rear-input-VGA')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-
-    await page.getByTestId('monitor-rear-input-HDMI').click();
+    // Sweep bare 3D HDMI port (upper-left video bay)
+    let hdmiClicked = false;
+    for (const fy of [0.40, 0.44, 0.36, 0.48]) {
+      const mx = monCanvasBox!.x + monCanvasBox!.width * 0.3;
+      const my = monCanvasBox!.y + monCanvasBox!.height * fy;
+      await page.mouse.move(mx, my);
+      await page.waitForTimeout(35);
+      const hudText =
+        (await page
+          .locator('.monitor-3d-hover-hud')
+          .textContent()
+          .catch(() => '')) ?? '';
+      if (hudText.includes('HDMI')) {
+        await page.mouse.click(mx, my);
+        hdmiClicked = true;
+        break;
+      }
+    }
+    expect(hdmiClicked, 'Expected bare 3D HDMI socket to be clickable').toBe(true);
     await expect(page.getByTestId('monitor-rear-input-HDMI')).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -835,9 +856,6 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await page.getByTestId('monitor-rear-cable-target').selectOption('mobo');
     await expect(page.getByTestId('monitor-rear-cable-port')).toBeEnabled();
     await page.getByTestId('monitor-rear-cable-target').selectOption('gpu');
-    // GPU now includes physical VGA output matching monitor VGA input!
-    await page.getByTestId('monitor-rear-cable-port').selectOption('VGA');
-    await page.getByTestId('monitor-rear-input-VGA').click();
     await page
       .getByTestId('monitor-rear-cable-port')
       .selectOption('DisplayPort');

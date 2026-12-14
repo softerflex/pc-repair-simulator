@@ -23,10 +23,8 @@ export interface PortLabelEntry {
 }
 
 export const VIDEO_PORT_SHORT_LABELS: Record<VideoPort, string> = {
-  VGA: 'VGA',
   HDMI: 'HDMI',
   DisplayPort: 'DP',
-  'DVI-D': 'DVI-D',
 };
 
 export const MOTHERBOARD_PORT_LABELS = {
@@ -116,7 +114,7 @@ export const REAR_IO_PORT_LABELS = {
     zone: 'psu_io',
     label: 'Rear I/O',
     silkscreen: 'REAR I/O',
-    pinout: ['VGA', 'HDMI', 'DP'] as const,
+    pinout: ['HDMI', 'DP'] as const,
     testId: 'case-tag-rear-io',
     interactive: false,
   },
@@ -155,15 +153,6 @@ export const REAR_IO_PORT_LABELS = {
     label: 'USB Флешка',
     silkscreen: 'USB Флешка',
     testId: 'svg-bootable-usb',
-    interactive: true,
-  },
-  vga: {
-    id: 'rear-io-vga',
-    area: 'rear_io',
-    zone: 'psu_io',
-    label: 'VGA',
-    sublabel: 'D-Sub 15-pin',
-    silkscreen: 'VGA',
     interactive: true,
   },
   hdmi: {
@@ -205,7 +194,6 @@ export const REAR_IO_PORT_LABELS = {
 } as const satisfies Record<string, PortLabelEntry>;
 
 export const REAR_IO_INDIVIDUAL_PORT_LABELS: readonly PortLabelEntry[] = [
-  REAR_IO_PORT_LABELS.vga,
   REAR_IO_PORT_LABELS.hdmi,
   REAR_IO_PORT_LABELS.displayPort,
   REAR_IO_PORT_LABELS.usbKeyboard,
@@ -241,7 +229,7 @@ export const GPU_PORT_LABELS = {
     zone: 'psu_io',
     label: 'Видеовыходы GPU',
     silkscreen: 'GPU PCIe',
-    pinout: ['VGA', 'HDMI', 'DP', 'DVI-D'] as const,
+    pinout: ['HDMI', 'DP'] as const,
     testId: 'case-tag-gpu-outputs',
     interactive: false,
   },
@@ -289,16 +277,6 @@ export const PSU_PORT_LABELS = {
 } as const satisfies Record<string, PortLabelEntry>;
 
 export const MONITOR_PORT_LABELS = {
-  vga: {
-    id: 'mon-vga',
-    area: 'monitor',
-    zone: 'monitor_rear',
-    label: 'VGA',
-    sublabel: 'D-Sub 15-pin',
-    silkscreen: 'VGA',
-    testId: 'monitor-3d-pin-VGA',
-    interactive: true,
-  },
   hdmi: {
     id: 'mon-hdmi',
     area: 'monitor',

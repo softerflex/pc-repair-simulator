@@ -74,45 +74,45 @@ export interface CameraZoomBounds {
 
 /**
  * Per-zone camera zoom and pan bounds.
- * `psu_io` allows deep 2.8x macro inspection with full vertical pan from top Rear I/O
- * down to middle GPU ports, bottom PSU IEC C14 / I-O switch, and loose cables on the desk.
+ * Allows smooth macro inspection up to 4.0x with full pan reach across
+ * top Rear I/O, middle GPU bracket, bottom PSU IEC C14 / I-O switch, and loose desk cables.
  */
 export const CASE_CAMERA_ZOOM_BOUNDS: Record<ZoomZoneId, CameraZoomBounds> = {
   overview: {
     minZoom: 1.0,
-    maxZoom: 1.8,
-    maxPanHorizontal: 1.15,
-    maxPanVertical: 0.95,
+    maxZoom: 4.0,
+    maxPanHorizontal: 2.1,
+    maxPanVertical: 2.0,
   },
   cpu_ram: {
     minZoom: 1.0,
-    maxZoom: 2.2,
-    maxPanHorizontal: 0.95,
-    maxPanVertical: 0.85,
+    maxZoom: 4.0,
+    maxPanHorizontal: 1.25,
+    maxPanVertical: 1.15,
   },
   power_panel: {
     minZoom: 1.0,
-    maxZoom: 2.2,
-    maxPanHorizontal: 1.05,
-    maxPanVertical: 1.1,
+    maxZoom: 4.0,
+    maxPanHorizontal: 1.35,
+    maxPanVertical: 1.45,
   },
   gpu_pcie: {
     minZoom: 1.0,
-    maxZoom: 2.2,
-    maxPanHorizontal: 1.05,
-    maxPanVertical: 0.85,
+    maxZoom: 4.0,
+    maxPanHorizontal: 1.35,
+    maxPanVertical: 1.1,
   },
   storage: {
     minZoom: 1.0,
-    maxZoom: 2.2,
-    maxPanHorizontal: 1.05,
-    maxPanVertical: 1.0,
+    maxZoom: 4.0,
+    maxPanHorizontal: 1.35,
+    maxPanVertical: 1.3,
   },
   psu_io: {
     minZoom: 1.0,
-    maxZoom: 2.8,
-    maxPanHorizontal: 1.65,
-    maxPanVertical: 2.15,
+    maxZoom: 4.0,
+    maxPanHorizontal: 1.95,
+    maxPanVertical: 2.38,
   },
 };
 
@@ -165,7 +165,10 @@ export function clampCameraPan(
     return { panH: 0, panV: 0 };
   }
 
-  const panRamp = Math.max(0.25, (bounds.maxZoom - bounds.minZoom) * 0.55);
+  const panRamp = Math.min(
+    1.35,
+    Math.max(0.25, (bounds.maxZoom - bounds.minZoom) * 0.45),
+  );
   const panScale = Math.min(1, Math.max(0, (safeZoom - bounds.minZoom) / panRamp));
   const limitH = bounds.maxPanHorizontal * panScale;
   const limitV = bounds.maxPanVertical * panScale;

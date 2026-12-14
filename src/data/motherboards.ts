@@ -19,7 +19,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 0,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 4,
   },
   {
@@ -39,7 +39,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 0,
     sataPorts: 6,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
   {
@@ -59,7 +59,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 0,
     sataPorts: 8,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
 
@@ -81,7 +81,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 0,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 4,
   },
   {
@@ -101,7 +101,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 0,
     sataPorts: 6,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
 
@@ -165,7 +165,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 0,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 4,
   },
   {
@@ -185,7 +185,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 1,
     sataPorts: 6,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
 
@@ -207,7 +207,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 1,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 4,
   },
   {
@@ -227,7 +227,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 2,
     sataPorts: 6,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
   {
@@ -247,7 +247,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 1,
     sataPorts: 6,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'DisplayPort'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
 
@@ -269,7 +269,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 0,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 4,
   },
   {
@@ -289,7 +289,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 1,
     sataPorts: 6,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
   {
@@ -331,7 +331,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 1,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
   {
@@ -371,7 +371,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 2,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'HDMI', 'DisplayPort'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
 
@@ -435,7 +435,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 1,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['VGA', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 6,
   },
   {
@@ -455,7 +455,7 @@ export const MOTHERBOARDS: MotherboardSpec[] = [
     m2Slots: 1,
     sataPorts: 4,
     epsConnectors: 1,
-    onboardVideoOutputs: ['DVI-D', 'HDMI'],
+    onboardVideoOutputs: ['HDMI', 'DisplayPort'],
     rearUsbPorts: 8,
   },
   {

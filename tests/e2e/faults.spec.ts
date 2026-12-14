@@ -145,10 +145,10 @@ async function assert3DSceneClean(page: Page, zoneLabel: string) {
       viewport.querySelectorAll<HTMLButtonElement>('.scene3d-pin'),
     );
     const portTags = Array.from(
-      viewport.querySelectorAll<HTMLElement>('.scene3d-port-tag'),
+      viewport.querySelectorAll<HTMLElement>('.scene3d-port-tag, .scene3d-leader-tag'),
     );
-    if (viewport.classList.contains('scene3d-overview') && portTags.length > 0) {
-      errs.push(`[${zone}] Overview must have 0 .scene3d-port-tag elements`);
+    if (portTags.length > 0) {
+      errs.push(`[${zone}] Green .scene3d-port-tag / .scene3d-leader-tag must be completely removed (found ${portTags.length})`);
     }
 
     const rects: { label: string; r: DOMRect }[] = [];
@@ -728,7 +728,7 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     expect(errors).toEqual([]);
   });
 
-  test('diagnoses and repairs all 7 new fault scenarios (USB Keyboard/Mouse POST 98/99, compound power/SATA/GPU faults, and GPU VGA mismatch)', async ({
+  test('diagnoses and repairs all 7 new fault scenarios (USB Keyboard/Mouse POST 98/99, compound power/SATA/GPU faults, and monitor off + wrong digital input)', async ({
     page,
   }) => {
     test.setTimeout(60_000);
@@ -818,14 +818,20 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
     await page.getByTestId('post-continue-btn').click();
     await verifyRecoveredOs(page);
 
-    // 24. monitor_vga_mismatch_on_gpu (showcases physical VGA port on discrete GPUs!)
-    await selectFault(page, 'monitor_vga_mismatch_on_gpu');
+    // 24. monitor_off_and_wrong_input (HDMI/DisplayPort digital mismatch + monitor power OFF)
+    await selectFault(page, 'monitor_off_and_wrong_input');
     await page.getByTestId('power-btn').click();
-    await expect(page.getByTestId('monitor-phase-no_signal')).toBeVisible();
-    await openHintAndVerifyTarget(page, /VGA/i, /БП, Rear I\/O/i);
+    await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
+    await expect(page.getByTestId('monitor-phase-off')).toHaveText('');
+    await openHintAndVerifyTarget(page, /монитор|вход/i, /БП, Rear I\/O/i);
     await rotateMonitorByDrag(page, 'rear', 'right');
-    await expect(page.getByTestId('monitor-rear-cable-port')).toHaveValue('VGA');
-    await page.getByTestId('monitor-rear-input-VGA').click();
+    await expect(page.getByTestId('monitor-rear-input-VGA')).toHaveCount(0);
+    await page.getByTestId('monitor-rear-power-btn').click();
+    const targetDigitalPort = await page
+      .getByTestId('monitor-rear-cable-port')
+      .inputValue();
+    expect(['HDMI', 'DisplayPort']).toContain(targetDigitalPort);
+    await page.getByTestId(`monitor-rear-input-${targetDigitalPort}`).click();
     await rotateMonitorByDrag(page, 'front', 'left');
     await expect(page.getByTestId('monitor-phase-post_logo')).toBeVisible();
     await page.getByTestId('post-continue-btn').click();
@@ -867,15 +873,15 @@ test.describe('PC Repair Simulator — Spoiler-Free 3D Overview, POST Card & All
       await assertOverviewSpoilerFree(page);
       await openCaseNode(page, nodeTestId, zone);
       await assert3DSceneClean(page, `${zone} (${faultId})`);
+      await expect(page.locator('.scene3d-port-tag')).toHaveCount(0);
       if (zone === 'power_panel') {
-        await expect(page.getByTestId('case-tag-jfp1-pinout')).toContainText('PWR_SW');
         await expect(page.getByTestId('svg-atx-24pin-plug')).toContainText('ATX_PWR1 24-pin');
       } else if (zone === 'storage') {
         await expect(page.getByTestId('svg-sata-power-drive-1')).toContainText('15-pin SATA Power');
         await expect(page.getByTestId('svg-sata-data-drive-1')).toContainText('7-pin SATA Data');
       } else if (zone === 'psu_io') {
-        await expect(page.getByTestId('case-tag-rear-io')).toContainText('Rear I/O');
-        await expect(page.getByTestId('case-tag-rear-usb')).toContainText('USB');
+        await expect(page.getByTestId('svg-ac-cord')).toContainText('220V IEC C14');
+        await expect(page.getByTestId('svg-usb-keyboard')).toBeVisible();
       }
     }
 

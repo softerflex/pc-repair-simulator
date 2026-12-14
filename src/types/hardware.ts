@@ -31,9 +31,9 @@ export type MemoryType = 'DDR3' | 'DDR4' | 'DDR5';
 
 export type FormFactor = 'ATX' | 'mATX' | 'Mini-ITX';
 
-export type VideoPort = 'VGA' | 'DVI-D' | 'HDMI' | 'DisplayPort';
+export type VideoPort = 'HDMI' | 'DisplayPort';
 
-export type MonitorInput = 'VGA' | 'HDMI' | 'DisplayPort';
+export type MonitorInput = 'HDMI' | 'DisplayPort';
 
 export type StorageInterface = 'SATA_25_SSD' | 'SATA_35_HDD' | 'M2_NVME';
 

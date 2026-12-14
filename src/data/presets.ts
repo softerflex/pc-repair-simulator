@@ -65,8 +65,7 @@ function pickRandom<T>(items: readonly T[], rng: () => number): T {
 
 function getMonitorPorts(ports: readonly string[]): MonitorInput[] {
   return ports.filter(
-    (p): p is MonitorInput =>
-      p === 'VGA' || p === 'HDMI' || p === 'DisplayPort',
+    (p): p is MonitorInput => p === 'HDMI' || p === 'DisplayPort',
   );
 }
 

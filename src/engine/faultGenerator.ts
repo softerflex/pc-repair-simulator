@@ -49,7 +49,7 @@ export const ALL_FAULT_IDS: readonly FaultId[] = [
   'usb_mouse_disconnected',
   'wrong_boot_order',
   'monitor_wrong_input',
-  'monitor_vga_mismatch_on_gpu',
+  'monitor_off_and_wrong_input',
   'monitor_power_off',
   'monitor_cable_disconnected',
   'no_os_installed',
@@ -464,36 +464,37 @@ export const FAULT_CATALOG: Record<FaultId, FaultCatalogEntry> = {
     symptomRu:
       'ПК работает и проходит POST (1 короткий сигнал, EZ Debug без ошибок), но на экране монитора OSD «НЕТ СИГНАЛА (NO SIGNAL)».',
     causeRu:
-      'На мониторе активен один видеовход (например, DisplayPort или VGA), тогда как видеокабель физически подключён к другому порту.',
+      'На мониторе активен один цифровой видеовход (HDMI или DisplayPort), тогда как видеокабель физически подключён к другому порту.',
     actionRu:
       'Переключите входной сигнал монитора (на задней панели 3D-монитора) на порт, к которому подключён видеокабель.',
     stepsRu: [
-      'Откройте зону «БП и периферия» и проверьте, к какому порту (VGA, HDMI или DP) подключён видеокабель ПК.',
+      'Откройте зону «БП и периферия» и проверьте, к какому порту (HDMI или DisplayPort) подключён видеокабель ПК.',
       'Поверните 3D-монитор тыльной стороной и выберите соответствующий видеовход.',
       'Убедитесь в появлении изображения на мониторе и загрузите ОС.',
     ],
     theoryRu:
-      'Учебные и профессиональные мониторы оснащаются несколькими входами (VGA, HDMI, DisplayPort). Если автоопределение входа отключено или сбито, монитор опрашивает неподключённый порт и показывает OSD «NO SIGNAL», несмотря на полностью исправный системный блок.',
+      'Учебные и профессиональные мониторы оснащаются несколькими цифровыми входами (HDMI, DisplayPort). Если автоопределение входа отключено или сбито, монитор опрашивает неподключённый порт и показывает OSD «NO SIGNAL», несмотря на полностью исправный системный блок.',
     targetZone: 'psu_io',
   },
-  monitor_vga_mismatch_on_gpu: {
-    id: 'monitor_vga_mismatch_on_gpu',
-    titleRu: 'Несоответствие входа монитора для VGA на видеокарте',
+  monitor_off_and_wrong_input: {
+    id: 'monitor_off_and_wrong_input',
+    titleRu: 'Монитор выключен и выбран неверный видеовход',
     descriptionRu:
-      'Видеокабель подключён к порту VGA дискретной видеокарты, но на мониторе выбран цифровой вход (HDMI или DisplayPort).',
+      'Питание монитора выключено, а выбранный видеовход OSD (HDMI / DisplayPort) не совпадает с портом видеокабеля на видеокарте.',
     symptomRu:
-      'ПК проходит POST без ошибок (код A2, 1 короткий сигнал), но на мониторе отображается OSD «НЕТ СИГНАЛА (NO SIGNAL)».',
+      'ПК проходит POST без ошибок (код A2, 1 короткий сигнал), но экран монитора тёмный; после включения питания монитора появляется OSD «НЕТ СИГНАЛА (NO SIGNAL)».',
     causeRu:
-      'Видеокабель подключён к порту VGA (D-Sub 15-pin) видеокарты, а монитор ожидает сигнал по HDMI или DisplayPort.',
+      'Двойная неисправность на стороне дисплея: выключено питание самого монитора и выбран неверный цифровой видеовход (HDMI вместо DisplayPort или наоборот).',
     actionRu:
-      'Переключите входной сигнал на задней панели 3D-монитора на VGA (либо переставьте кабель на порт видеокарты, совпадающий с входом монитора).',
+      'Включите питание монитора и переключите его видеовход на порт (HDMI или DisplayPort), к которому подключён видеокабель видеокарты.',
     stepsRu: [
-      'Откройте зону «БП и периферия» и при необходимости приблизьте колёсиком мыши планку видеокарты: видеокабель подключён в синий разъём VGA.',
-      'Поверните 3D-монитор тыльной стороной и переключите активный видеовход на VGA (либо переключите кабель видеокарты на совпадающий порт HDMI / DP).',
+      'Обратите внимание: ПК работает и прошёл POST (код A2, 1 короткий сигнал), значит проблема на стороне монитора или видеокабеля.',
+      'Включите питание монитора кнопкой на корпусе (или тумблером на тыльной панели 3D-монитора).',
+      'Проверьте в зоне «БП и периферия», к какому разъёму видеокарты (HDMI или DisplayPort) подключён видеокабель, и переключите вход 3D-монитора на тот же интерфейс.',
       'Дождитесь появления изображения и завершите загрузку рабочего стола ОС.',
     ],
     theoryRu:
-      'При подключении монитора через аналоговый разъём VGA (D-Sub 15-pin) на видеокарте активный вход монитора в меню OSD обязан быть переключён на VGA; при активном цифровом входе HDMI или DisplayPort экран останется в режиме NO SIGNAL.',
+      'После транспортировки стенда часто встречаются сразу две проблемы на мониторе: выключенный тумблер питания и сбитый источник сигнала (HDMI / DisplayPort). Пошаговая проверка — сначала питание монитора, затем совпадение выбранного входа с портом видеокарты — быстро восстанавливает изображение.',
     targetZone: 'psu_io',
   },
   monitor_power_off: {
@@ -569,11 +570,7 @@ export interface GenerateFaultOptions {
   rng?: () => number;
 }
 
-const ALL_MONITOR_INPUTS: readonly MonitorInput[] = [
-  'VGA',
-  'HDMI',
-  'DisplayPort',
-];
+const ALL_MONITOR_INPUTS: readonly MonitorInput[] = ['HDMI', 'DisplayPort'];
 
 function createOffPostResult(state: RigState): PostResult {
   const psu = getPsuById(state.psuId) ?? null;
@@ -653,7 +650,7 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       rigOpts.requireGpuExternalPower = true;
       break;
     case 'gpu_unseated':
-    case 'monitor_vga_mismatch_on_gpu':
+    case 'monitor_off_and_wrong_input':
       rigOpts.requireDiscreteGpu = true;
       break;
     case 'wrong_boot_order':
@@ -787,14 +784,14 @@ export function generateFaultRig(options: GenerateFaultOptions = {}): RigState {
       break;
     }
 
-    case 'monitor_vga_mismatch_on_gpu': {
+    case 'monitor_off_and_wrong_input': {
+      const cablePort: MonitorInput = base.cables.monitorCable.port ?? 'HDMI';
       base.cables.monitorCable = {
         target: 'gpu',
-        port: 'VGA',
+        port: cablePort,
       };
-      const wrongInputs: readonly MonitorInput[] = ['HDMI', 'DisplayPort'];
-      base.monitor.inputSource =
-        wrongInputs[Math.floor(rng() * wrongInputs.length) % wrongInputs.length];
+      base.monitor.powerOn = false;
+      base.monitor.inputSource = cablePort === 'HDMI' ? 'DisplayPort' : 'HDMI';
       break;
     }
 
@@ -971,7 +968,7 @@ export function isFaultConditionFixed(state: RigState): boolean {
         evaluateVideoSignal(state, true).hasSignal
       );
 
-    case 'monitor_vga_mismatch_on_gpu':
+    case 'monitor_off_and_wrong_input':
       return (
         state.gpuId !== null &&
         state.cables.monitorCable.target === 'gpu' &&
@@ -1020,8 +1017,7 @@ export function getHint(state: RigState): HintInfo {
     if (!isFaultConditionFixed(state)) {
       const entry = FAULT_CATALOG[state.activeFaultId];
       if (
-        (state.activeFaultId === 'monitor_wrong_input' ||
-          state.activeFaultId === 'monitor_vga_mismatch_on_gpu') &&
+        state.activeFaultId === 'monitor_wrong_input' &&
         state.cables.monitorCable.port
       ) {
         const cablePort = state.cables.monitorCable.port;
@@ -1034,6 +1030,33 @@ export function getHint(state: RigState): HintInfo {
             'Откройте зону «БП и периферия» и убедитесь, к какому порту подключён видеокабель.',
             `Поверните 3D-монитор тыльной стороной и переключите активный вход с ${state.monitor.inputSource} на ${cablePort}.`,
             'Проверьте появление изображения и завершите загрузку ОС.',
+          ],
+          theoryRu: entry.theoryRu,
+          targetZone: entry.targetZone,
+        };
+      }
+
+      if (
+        state.activeFaultId === 'monitor_off_and_wrong_input' &&
+        state.cables.monitorCable.port
+      ) {
+        const cablePort = state.cables.monitorCable.port;
+        return {
+          titleRu: entry.titleRu,
+          symptomRu: state.monitor.powerOn
+            ? `Монитор уже включён, но выбран вход ${state.monitor.inputSource} вместо порта кабеля (${cablePort}).`
+            : `Системный блок проходит POST, но питание монитора выключено и выбран вход ${state.monitor.inputSource} вместо ${cablePort}.`,
+          causeRu: entry.causeRu,
+          actionRu: state.monitor.powerOn
+            ? `Переключите входной сигнал монитора с ${state.monitor.inputSource} на ${cablePort}.`
+            : `Включите питание монитора и переключите входной сигнал с ${state.monitor.inputSource} на ${cablePort}.`,
+          stepsRu: [
+            ...(!state.monitor.powerOn
+              ? ['Включите питание монитора (кнопкой на лицевой или задней панели 3D-монитора).']
+              : []),
+            'Откройте зону «БП и периферия» и проверьте, к какому порту видеокарты подключён видеокабель.',
+            `Переключите активный вход 3D-монитора с ${state.monitor.inputSource} на ${cablePort}.`,
+            'Дождитесь появления изображения и завершите загрузку ОС.',
           ],
           theoryRu: entry.theoryRu,
           targetZone: entry.targetZone,
@@ -1203,7 +1226,7 @@ export function getHint(state: RigState): HintInfo {
       causeRu:
         'Проблема с питанием монитора, выбором входа или подключением видеокабеля.',
       actionRu:
-        'Перейдите в зону «БП и периферия», проверьте кнопку питания монитора, выбранный вход (VGA/HDMI/DP) и порт подключения кабеля (Видеокарта при наличии GPU).',
+        'Перейдите в зону «БП и периферия», проверьте кнопку питания монитора, выбранный вход (HDMI/DP) и порт подключения кабеля (Видеокарта при наличии GPU).',
       stepsRu: [
         'Откройте зону «БП и периферия».',
         'Убедитесь, что монитор включён, кабель подключён к видеокарте (при наличии GPU) и выбран совпадающий вход монитора.',

@@ -204,7 +204,7 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                 <div className="post-header-row">
                   {postResult.errorCode === 'missing_gpu_power' ? (
                     <>
-                      <span>{gpu?.name ?? 'VGA BIOS'}</span>
+                      <span>{gpu?.name ?? 'VIDEO BIOS'}</span>
                       <span>Video BIOS · PCIe Power Check</span>
                     </>
                   ) : (
@@ -217,7 +217,7 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                 <div className="post-error-box">
                   <div className="post-error-title">
                     {postResult.errorCode === 'missing_gpu_power'
-                      ? 'VGA BIOS'
+                      ? 'VIDEO BIOS'
                       : postResult.errorCode === 'missing_usb_keyboard'
                         ? 'POST ERROR · AMI 98 (KEYBOARD)'
                         : postResult.errorCode === 'missing_usb_mouse'

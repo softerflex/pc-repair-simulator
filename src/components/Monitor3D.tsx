@@ -39,13 +39,11 @@ const PORT_META: Record<
   MonitorInput,
   { shortLabel: string; specLabel: string }
 > = {
-  VGA: { shortLabel: 'VGA', specLabel: 'D-Sub 15-pin' },
   HDMI: { shortLabel: 'HDMI', specLabel: 'HDMI Digital' },
   DisplayPort: { shortLabel: 'DP', specLabel: 'DisplayPort' },
 };
 
 const HOVER_LABELS: Record<string, string> = {
-  'monitor-3d-port-VGA': 'VGA (D-Sub 15-pin) — нажмите для выбора входа',
   'monitor-3d-port-HDMI': 'HDMI (цифровой) — нажмите для выбора входа',
   'monitor-3d-port-DisplayPort':
     'DisplayPort (DP) — нажмите для выбора входа',
@@ -229,10 +227,33 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
           preserveDrawingBuffer: true,
           powerPreference: 'high-performance',
         });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 2), 2));
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.14;
+        const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+        if (maxAniso > 1) {
+          built.root.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            const mats = Array.isArray(obj.material)
+              ? obj.material
+              : [obj.material];
+            for (const mat of mats) {
+              const textured = mat as THREE.MeshStandardMaterial;
+              for (const tex of [
+                textured.map,
+                textured.emissiveMap,
+                textured.roughnessMap,
+                textured.bumpMap,
+              ]) {
+                if (tex) {
+                  tex.anisotropy = maxAniso;
+                  tex.needsUpdate = true;
+                }
+              }
+            }
+          });
+        }
         if (viewport.clientWidth > 0 && viewport.clientHeight > 0) {
           renderer.setSize(viewport.clientWidth, viewport.clientHeight, false);
           lastSizeRef.current = {
@@ -670,30 +691,20 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
                     strokeWidth="1.5"
                   />
                   <text
-                    x="140"
-                    y="132"
-                    fill="#e2e8f0"
-                    fontSize="13"
-                    fontFamily="monospace"
-                    fontWeight="700"
-                  >
-                    VGA
-                  </text>
-                  <text
-                    x="140"
-                    y="175"
-                    fill="#e2e8f0"
-                    fontSize="13"
+                    x="136"
+                    y="156"
+                    fill="#ffffff"
+                    fontSize="14"
                     fontFamily="monospace"
                     fontWeight="700"
                   >
                     HDMI
                   </text>
                   <text
-                    x="140"
-                    y="218"
-                    fill="#e2e8f0"
-                    fontSize="13"
+                    x="136"
+                    y="200"
+                    fill="#ffffff"
+                    fontSize="14"
                     fontFamily="monospace"
                     fontWeight="700"
                   >
@@ -907,9 +918,6 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
                 {cableTarget === 'none'
                   ? 'Видеокабель отключён от системного блока.'
                   : `Кабель: ${cableTarget === 'gpu' ? 'видеокарта' : 'мат. плата'} (${cablePort ?? monitor.inputSource}) → монитор (${cablePort ?? monitor.inputSource}).`}
-                {(mb?.onboardVideoOutputs.includes('DVI-D') ||
-                  gpu?.videoOutputs.includes('DVI-D')) &&
-                  ' · DVI-D не поддерживается.'}
               </p>
             </div>
           </div>

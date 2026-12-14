@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Только HDMI и DisplayPort, удаление зелёных плашек-подсказок, чёткий 3D-текст и зум до 4.0× / HDMI & DisplayPort Only, Removed Green Port Hints, Ultra-Sharp 3D Typography & 4.0× Zoom
+
+### 🇷🇺 Русский
+- **Изменено:**
+  - Все видеовыходы и видеовходы на мониторе, всех 24 дискретных видеокартах и материнских платах унифицированы до двух современных цифровых стандартов — **`HDMI` и `DisplayPort`** (полностью убраны устаревшие `VGA` и `DVI-D` из типов, каталогов, 3D-моделей, подписей и интерфейса).
+  - Максимальное приближение колёсиком мыши на 3D-системном блоке (включая заднюю панель `psu_io` и все крупные планы) увеличено с `2.8×` до **`4.0×`** с расширенными границами панорамирования и автоматическим скрытием вынесенных за пределы кадра меток.
+  - Существенно повышена чёткость и контрастность текста на 3D-корпусах, комплектующих и 3D-мониторе: анизотропная фильтрация `16×`, рендеринг WebGL с `DPR ≥ 2`, матовые небликующие таблички маркировки (`roughness: 0.68–0.74`) и контрастная белая типографика для `HDMI`, `DP`, `USB 2.0 Клав.`, `USB 2.0 Мышь`, `USB 3.0 Флешка`, `LAN RJ-45`, `AUDIO 3.5mm`, `220V IEC C14` и `I / O`.
+  - Сценарий #24 обновлён под цифровые порты: `monitor_off_and_wrong_input` (монитор выключен и выбран несовпадающий цифровой вход `HDMI`/`DisplayPort` при кабеле в GPU — всего 24 уникальных сценария).
+- **Удалено:**
+  - Полностью удалены все зелёные информационные плашки-подсказки (`.scene3d-port-tag` и `.scene3d-leader-tag`, такие как `Rear I/O: ...`, `Видеовыходы GPU: ...`) со всех зон 3D-системного блока, включая заднюю панель `psu_io`.
+- **Проверено:**
+  - Пройдены все **168/168** unit-тестов Vitest и **11/11** E2E-тестов Playwright в Chrome (0 ошибок консоли/страницы), визуально подтверждены `4.0×` зум, отсутствие зелёных плашек и чёткость маркировки `HDMI`/`DisplayPort` на ПК и мониторе.
+
+### 🇬🇧 English
+- **Changed:**
+  - Unified video ports across the 3D monitor, all 24 discrete GPUs, and all motherboards strictly to **`HDMI` and `DisplayPort`** (removed legacy `VGA` and `DVI-D` from types, hardware catalogs, 3D meshes, textures, and UI controls).
+  - Increased maximum mouse-wheel zoom on the 3D system unit (including the `psu_io` rear panel and all close-ups) from `2.8×` to **`4.0×`** with expanded pan bounds and automatic off-screen pin culling.
+  - Upgraded 3D text clarity and contrast across both the PC case/hardware and 3D monitor: `16×` anisotropic texture filtering, `DPR ≥ 2` WebGL rendering, matte glare-free label plates (`roughness: 0.68–0.74`), and crisp high-contrast typography for `HDMI`, `DP`, `USB 2.0 Клав.`, `USB 2.0 Мышь`, `USB 3.0 Флешка`, `LAN RJ-45`, `AUDIO 3.5mm`, `220V IEC C14`, and `I / O`.
+  - Replaced the 24th fault scenario with `monitor_off_and_wrong_input` (monitor powered off plus mismatched digital `HDMI`/`DisplayPort` input on GPU — preserving 24 unique scenarios).
+- **Removed:**
+  - Completely removed all green passive port hint pills (`.scene3d-port-tag` and `.scene3d-leader-tag`, such as `Rear I/O: ...`, `Видеовыходы GPU: ...`) across every 3D system unit zone including the rear panel.
+- **Verified:**
+  - All **168/168** Vitest unit tests and **11/11** Playwright Chrome E2E specs pass with zero console/page errors, visually verifying `4.0×` rear zoom, zero green hint pills, and razor-sharp `HDMI`/`DisplayPort` labels on both PC and monitor.
+
+---
+
 ## [2026-12-14] — Зум колёсиком на задней панели, свободные кабели на верстаке, VGA на видеокартах, 24 сценария и чистая шапка / Rear-Panel Wheel Zoom, Loose Desk Cables, GPU VGA Port, 24 Fault Scenarios & Streamlined UI
 
 ### 🇷🇺 Русский

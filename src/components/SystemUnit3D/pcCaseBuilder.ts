@@ -24,9 +24,7 @@ import {
   REAR_IO_PORT_LABELS,
   formatVideoPortLabel,
   getDimmSlotNames,
-  getGpuVideoOutputsSummary,
   getJfp1PinoutLegend,
-  getRearIoPortSummary,
   getStorageDrivePinLabels,
 } from '../../utils/portLabels';
 
@@ -101,7 +99,7 @@ function createCanvasTexture(
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = 16;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   tex.generateMipmaps = true;
@@ -176,18 +174,18 @@ function createMotherboardTexture(
       text: string,
       cx: number,
       cy: number,
-      fontSize = 28,
+      fontSize = 32,
       align: CanvasTextAlign = 'center',
     ) => {
       ctx.save();
-      ctx.font = `700 ${fontSize}px Consolas, monospace`;
+      ctx.font = `800 ${fontSize}px Consolas, monospace`;
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(14, 34, 24, 0.72)';
+      ctx.fillStyle = 'rgba(10, 24, 17, 0.9)';
       const metrics = ctx.measureText(text);
-      const padX = 10;
+      const padX = 12;
       const boxW = metrics.width + padX * 2;
-      const boxH = fontSize + 12;
+      const boxH = fontSize + 16;
       const boxX =
         align === 'center'
           ? cx - boxW / 2
@@ -195,34 +193,34 @@ function createMotherboardTexture(
             ? cx - boxW + padX
             : cx - padX;
       ctx.fillRect(boxX, cy - boxH / 2, boxW, boxH);
-      ctx.strokeStyle = 'rgba(232, 242, 235, 0.32)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(220, 252, 231, 0.56)';
+      ctx.lineWidth = 2.8;
       ctx.strokeRect(boxX, cy - boxH / 2, boxW, boxH);
-      ctx.fillStyle = 'rgba(242, 248, 244, 0.94)';
+      ctx.fillStyle = '#ffffff';
       ctx.fillText(text, cx, cy + 1);
       ctx.restore();
     };
 
-    // Crisp unobstructed PCB silkscreen labels
+    // Crisp unobstructed high-contrast PCB silkscreen labels
     // 1) CPU_FAN 4-pin (above top header at x=-0.34, clear of VRM heatsink ending at x=-0.51)
     drawSilkBadge(
       MOTHERBOARD_PORT_LABELS.cpuFan4Pin.silkscreen,
       mbXToPx(-0.37),
       mbYToPy(1.85),
-      26,
+      30,
     );
 
     // 2) CPU_PWR1 8-pin (top-right of EPS header at x=-0.18, clear of DIMM latches)
     drawSilkBadge(
       MOTHERBOARD_PORT_LABELS.cpuPwr8Pin.silkscreen,
-      mbXToPx(0.05),
+      mbXToPx(0.08),
       mbYToPy(1.85),
-      26,
+      30,
     );
 
     // 3) ATX_PWR1 24-pin (above right 24-pin header at x=0.76, y=0.56, clear of plug/grommet)
-    drawSilkBadge('ATX_PWR1', mbXToPx(0.73), mbYToPy(1.22), 26);
-    drawSilkBadge('24-pin', mbXToPx(0.73), mbYToPy(1.13), 24);
+    drawSilkBadge('ATX_PWR1', mbXToPx(0.72), mbYToPy(1.23), 30);
+    drawSilkBadge('24-pin', mbXToPx(0.72), mbYToPy(1.13), 28);
 
     // 4) DIMM slots bank header + individual slot labels below slots
     const dimmNames = getDimmSlotNames(slotCount);
@@ -230,7 +228,7 @@ function createMotherboardTexture(
       MOTHERBOARD_PORT_LABELS.dimm.silkscreen,
       mbXToPx(0.21),
       mbYToPy(1.71),
-      26,
+      30,
     );
     const dimmStartX = slotCount === 2 ? 0.06 : -0.06;
     const dimmStepX = slotCount === 2 ? 0.26 : 0.175;
@@ -240,14 +238,14 @@ function createMotherboardTexture(
         slotName.replace('DIMM_', ''),
         mbXToPx(sx),
         mbYToPy(0.32),
-        22,
+        26,
       );
     });
     drawSilkBadge(
       dimmNames.join(' '),
       mbXToPx(0.21),
-      mbYToPy(0.22),
-      20,
+      mbYToPy(0.21),
+      24,
     );
 
     // 5) PCIe x16 directly beneath reinforced PCIe x16 slot (y=-0.14)
@@ -255,7 +253,7 @@ function createMotherboardTexture(
       MOTHERBOARD_PORT_LABELS.pcieX16.silkscreen,
       mbXToPx(-1.12),
       mbYToPy(-0.31),
-      28,
+      34,
     );
 
     // 6) M.2 beside M.2 socket (clear of chipset heatsink & CMOS battery)
@@ -263,7 +261,7 @@ function createMotherboardTexture(
       MOTHERBOARD_PORT_LABELS.m2.silkscreen,
       mbXToPx(-0.02),
       mbYToPy(-0.31),
-      26,
+      32,
     );
 
     // 7) SATA (SATA1..4) above right-angle SATA header block on lower-right PCB
@@ -271,34 +269,34 @@ function createMotherboardTexture(
       MOTHERBOARD_PORT_LABELS.sata.silkscreen,
       mbXToPx(0.84),
       mbYToPy(-0.11),
-      26,
+      32,
       'right',
     );
-    drawSilkBadge('SATA1..4', mbXToPx(0.86), mbYToPy(-0.80), 21, 'right');
+    drawSilkBadge('SATA1..4', mbXToPx(0.86), mbYToPy(-0.8), 26, 'right');
 
     // 8) JFP1 / F_PANEL legend block cleanly below the 9-pin header (y=-0.78)
     drawSilkBadge(
       MOTHERBOARD_PORT_LABELS.jfp1.silkscreen,
       mbXToPx(0.32),
       mbYToPy(-0.96),
-      24,
+      28,
     );
     ctx.save();
-    ctx.font = '700 18px Consolas, monospace';
+    ctx.font = '800 22px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(235, 245, 238, 0.88)';
+    ctx.fillStyle = '#ffffff';
     ctx.fillText(
       MOTHERBOARD_PORT_LABELS.jfp1.pinout.join(' · '),
       mbXToPx(0.32),
-      mbYToPy(-1.025),
+      mbYToPy(-1.035),
     );
     ctx.restore();
 
     if (mbName) {
-      ctx.fillStyle = 'rgba(245, 248, 245, 0.88)';
-      ctx.font = '700 44px "Segoe UI", sans-serif';
-      ctx.fillText(truncateText(mbName.toUpperCase(), 24), 130, h - 102);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 54px "Segoe UI", sans-serif';
+      ctx.fillText(truncateText(mbName.toUpperCase(), 24), 124, h - 98);
     }
   });
 }
@@ -308,21 +306,21 @@ function createDupontLabelTexture(
   pins: string,
   accent: string,
 ): THREE.CanvasTexture {
-  return createCanvasTexture(256, 112, (ctx, w, h) => {
-    ctx.fillStyle = '#181c22';
+  return createCanvasTexture(512, 224, (ctx, w, h) => {
+    ctx.fillStyle = '#12161c';
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, 14, h);
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.28)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, w - 4, h - 4);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 40px Consolas, monospace';
+    ctx.fillRect(0, 0, 28, h);
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.48)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 78px Consolas, monospace';
     ctx.textBaseline = 'middle';
-    ctx.fillText(title, 24, 42);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.font = '600 24px Consolas, monospace';
-    ctx.fillText(pins, 24, 84);
+    ctx.fillText(title, 46, 82);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '700 46px Consolas, monospace';
+    ctx.fillText(pins, 46, 166);
   });
 }
 
@@ -331,69 +329,69 @@ function createGpuLabelTexture(
   subtitle: string,
   needsExternalPower: boolean,
 ): THREE.CanvasTexture {
-  return createCanvasTexture(768, 192, (ctx, w, h) => {
-    ctx.fillStyle = '#20252d';
+  return createCanvasTexture(1024, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#191e26';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#c27138';
-    ctx.fillRect(0, 0, 18, h);
-    ctx.strokeStyle = 'rgba(28, 30, 33, 0.24)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, w - 4, h - 4);
-    ctx.fillStyle = '#f5f2eb';
-    ctx.font = '700 46px "Segoe UI", sans-serif';
-    ctx.fillText(truncateText(title, 18), 34, 78);
-    ctx.fillStyle = '#9aa3b2';
-    ctx.font = '600 28px Consolas, monospace';
-    ctx.fillText(truncateText(subtitle, 24), 34, 136);
+    ctx.fillStyle = '#d97736';
+    ctx.fillRect(0, 0, 24, h);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.28)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 64px "Segoe UI", sans-serif';
+    ctx.fillText(truncateText(title, 18), 46, 102);
+    ctx.fillStyle = '#dbe4ef';
+    ctx.font = '700 36px Consolas, monospace';
+    ctx.fillText(truncateText(subtitle, 24), 46, 182);
 
     if (needsExternalPower) {
-      // Shroud silkscreen callout directly beside the 8-pin GPU power receptacle (u ≈ 0.84)
-      ctx.fillStyle = '#14181f';
-      ctx.fillRect(w - 252, 22, 232, 74);
-      ctx.strokeStyle = '#e0a426';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(w - 252, 22, 232, 74);
-      ctx.fillStyle = '#fef3c7';
-      ctx.font = '700 26px Consolas, monospace';
+      // Shroud silkscreen callout directly beside the 8-pin GPU power receptacle
+      ctx.fillStyle = '#0c1016';
+      ctx.fillRect(w - 338, 28, 312, 106);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(w - 338, 28, 312, 106);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 36px Consolas, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(GPU_PORT_LABELS.pcie6Plus2.silkscreen, w - 136, 56);
-      ctx.fillStyle = '#fbbf24';
-      ctx.font = '600 19px Consolas, monospace';
-      ctx.fillText('▲ 8-PIN PWR', w - 136, 84);
+      ctx.fillText(GPU_PORT_LABELS.pcie6Plus2.silkscreen, w - 182, 74);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '700 26px Consolas, monospace';
+      ctx.fillText('▲ 8-PIN PWR', w - 182, 114);
       ctx.textAlign = 'left';
     }
   });
 }
 
 function createSataSideSilkscreenTexture(): THREE.CanvasTexture {
-  return createCanvasTexture(512, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#16191e';
+  return createCanvasTexture(1024, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#12161c';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(203, 213, 225, 0.22)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
 
     // Left (-Z, u ≈ 0.35): wide 15-pin SATA Power
-    const pwrX = 178;
-    ctx.fillStyle = '#fef3c7';
-    ctx.font = '700 21px Consolas, monospace';
+    const pwrX = 356;
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '800 42px Consolas, monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('15-pin SATA Power', pwrX, 26);
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 2;
+    ctx.fillText('15-pin SATA Power', pwrX, 54);
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(pwrX - 66, 36);
-    ctx.lineTo(pwrX + 66, 36);
+    ctx.moveTo(pwrX - 140, 74);
+    ctx.lineTo(pwrX + 140, 74);
     ctx.stroke();
 
     // Right (+Z, u ≈ 0.74): narrow 7-pin SATA Data
-    const dataX = 382;
-    ctx.fillStyle = '#e0f2fe';
-    ctx.fillText('7-pin SATA Data', dataX, 108);
-    ctx.strokeStyle = '#60a5fa';
+    const dataX = 764;
+    ctx.fillStyle = '#bae6fd';
+    ctx.fillText('7-pin SATA Data', dataX, 214);
+    ctx.strokeStyle = '#38bdf8';
     ctx.beginPath();
-    ctx.moveTo(dataX - 58, 92);
-    ctx.lineTo(dataX + 58, 92);
+    ctx.moveTo(dataX - 124, 184);
+    ctx.lineTo(dataX + 124, 184);
     ctx.stroke();
   });
 }
@@ -405,53 +403,55 @@ function createLabelTexture(
   fg = '#1a1e24',
   accent = '#b57a28',
 ): THREE.CanvasTexture {
-  return createCanvasTexture(512, 160, (ctx, w, h) => {
+  return createCanvasTexture(1024, 320, (ctx, w, h) => {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, 14, h);
-    ctx.strokeStyle = 'rgba(28, 30, 33, 0.18)';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, w - 4, h - 4);
-    ctx.fillStyle = fg;
-    ctx.font = '700 42px "Segoe UI", sans-serif';
-    ctx.fillText(truncateText(title, 20), 28, 72);
-    ctx.fillStyle = '#5a6270';
-    ctx.font = '600 28px Consolas, monospace';
-    ctx.fillText(truncateText(subtitle, 28), 28, 122);
+    ctx.fillRect(0, 0, 28, h);
+    const isDarkBg = bg.startsWith('#1') || bg.startsWith('#2') || bg.startsWith('#3');
+    ctx.strokeStyle = isDarkBg
+      ? 'rgba(226, 232, 240, 0.3)'
+      : 'rgba(28, 30, 33, 0.24)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = isDarkBg ? '#ffffff' : fg;
+    ctx.font = '800 82px "Segoe UI", sans-serif';
+    ctx.fillText(truncateText(title, 20), 54, 142);
+    ctx.fillStyle = isDarkBg ? '#e2e8f0' : '#334155';
+    ctx.font = '700 54px Consolas, monospace';
+    ctx.fillText(truncateText(subtitle, 28), 54, 244);
   });
 }
 
 function createRockerLabelTexture(symbol: 'I' | 'O'): THREE.CanvasTexture {
-  return createCanvasTexture(128, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#1b1f25';
+  return createCanvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#181c22';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#3c4450';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 72px Consolas, monospace';
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 156px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(symbol, w / 2, h / 2 + 4);
+    ctx.fillText(symbol, w / 2, h / 2 + 8);
   });
 }
 
-/** Shared Z coordinate alignment for GPU rear bracket sockets and silkscreen badges (1..4 ports) */
+/** Shared Z coordinate alignment for GPU rear bracket sockets and silkscreen badges (HDMI & DisplayPort) */
 function getGpuBracketPortZ(idx: number, totalPorts: number): number {
-  const count = Math.max(1, Math.min(4, totalPorts));
+  const count = Math.max(1, Math.min(2, totalPorts));
   const center = -0.02;
   if (count === 1) return center;
-  const step = count === 2 ? 0.36 : count === 3 ? 0.31 : 0.265;
+  const step = 0.44;
   const start = center - ((count - 1) * step) / 2;
   return start + idx * step;
 }
 
 function getPortAccentHex(portLabel: string): string {
-  if (portLabel === 'VGA') return '#3b82f6';
   if (portLabel === 'HDMI') return '#f59e0b';
   if (portLabel === 'DP' || portLabel === 'DisplayPort') return '#38bdf8';
-  return '#cbd5e1';
+  return '#e2e8f0';
 }
 
 function createRearWallLabelTexture(
@@ -460,15 +460,15 @@ function createRearWallLabelTexture(
   psuWatts: number | null,
 ): THREE.CanvasTexture {
   return createCanvasTexture(2048, 4096, (ctx, w, h) => {
-    ctx.fillStyle = '#252a31';
+    ctx.fillStyle = '#21262e';
     ctx.fillRect(0, 0, w, h);
 
     // Subtle metallic brushed panel seams & perimeter stamp
-    ctx.strokeStyle = 'rgba(220, 226, 234, 0.16)';
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.22)';
     ctx.lineWidth = 6;
     ctx.strokeRect(44, 56, w - 88, h - 112);
 
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
     ctx.lineWidth = 3;
     ctx.strokeRect(64, 76, w - 128, h - 152);
 
@@ -482,36 +482,36 @@ function createRearWallLabelTexture(
       cy: number,
       fontSize: number,
       accent = '#94a3b8',
-      textColor = '#f8fafc',
+      textColor = '#ffffff',
       align: CanvasTextAlign = 'center',
     ) => {
       ctx.save();
-      ctx.font = `700 ${fontSize}px Consolas, monospace`;
+      ctx.font = `800 ${fontSize}px Consolas, monospace`;
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
-      const padX = Math.round(fontSize * 0.45);
+      const padX = Math.round(fontSize * 0.48);
       const textW = ctx.measureText(text).width;
-      const boxW = textW + padX * 2 + 12;
-      const boxH = Math.round(fontSize * 1.48);
+      const boxW = textW + padX * 2 + 16;
+      const boxH = Math.round(fontSize * 1.54);
       const boxX =
         align === 'center'
           ? cx - boxW / 2
           : align === 'right'
             ? cx - boxW + padX
             : cx - padX;
-      ctx.fillStyle = 'rgba(13, 17, 23, 0.84)';
+      ctx.fillStyle = '#0b1017';
       ctx.fillRect(boxX, cy - boxH / 2, boxW, boxH);
       ctx.fillStyle = accent;
-      ctx.fillRect(boxX, cy - boxH / 2, 10, boxH);
-      ctx.strokeStyle = 'rgba(203, 213, 225, 0.34)';
-      ctx.lineWidth = 2.5;
+      ctx.fillRect(boxX, cy - boxH / 2, 12, boxH);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.56)';
+      ctx.lineWidth = 3;
       ctx.strokeRect(boxX, cy - boxH / 2, boxW, boxH);
       ctx.fillStyle = textColor;
       const textX =
         align === 'center'
-          ? cx + 4
+          ? cx + 5
           : align === 'left'
-            ? cx + 8
+            ? cx + 10
             : cx - 2;
       ctx.fillText(text, textX, cy + 2);
       ctx.restore();
@@ -520,79 +520,79 @@ function createRearWallLabelTexture(
     // 1) Rear I/O Header above shield (y in [0.58, 1.88], z in [-0.68, -0.02])
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#f1f5f9';
-    ctx.font = '700 58px Consolas, monospace';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 66px Consolas, monospace';
     ctx.fillText('REAR I/O', zToPx(-0.7), yToPy(2.11));
 
-    ctx.font = '700 42px Consolas, monospace';
-    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '800 48px Consolas, monospace';
+    ctx.fillStyle = '#f1f5f9';
     ctx.fillText(
       moboPorts.length > 0 ? moboPorts.join(' · ') : 'НЕТ ВИДЕО',
-      zToPx(-0.24),
+      zToPx(-0.2),
       yToPy(2.11),
     );
-    ctx.fillStyle = '#93c5fd';
-    ctx.font = '700 38px Consolas, monospace';
+    ctx.fillStyle = '#bae6fd';
+    ctx.font = '800 42px Consolas, monospace';
     ctx.fillText('USB 2.0 / 3.0 · LAN · AUDIO', zToPx(-0.7), yToPy(1.98));
 
-    // Left-margin precision callouts aligned with Rear I/O video sockets (py = 1.66, 1.39, 1.12)
-    moboPorts.slice(0, 3).forEach((portLabel, idx) => {
-      const py = yToPy(1.66 - idx * 0.27);
+    // Left-margin precision callouts aligned with Rear I/O digital video sockets (py = 1.56, 1.14)
+    moboPorts.slice(0, 2).forEach((portLabel, idx) => {
+      const py = yToPy(1.56 - idx * 0.42);
       drawWallPill(
         portLabel,
-        zToPx(-0.72),
+        zToPx(-0.73),
         py,
-        36,
+        42,
         getPortAccentHex(portLabel),
-        '#f8fafc',
+        '#ffffff',
         'right',
       );
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.65)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(241, 245, 249, 0.78)';
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(zToPx(-0.71), py);
+      ctx.moveTo(zToPx(-0.72), py);
       ctx.lineTo(zToPx(-0.67), py);
       ctx.stroke();
     });
 
     // Subtle section divider above GPU expansion zone
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.moveTo(zToPx(-0.78), yToPy(0.46));
     ctx.lineTo(zToPx(0.78), yToPy(0.46));
     ctx.stroke();
 
-    // 2) GPU PCIe Expansion Bracket header + individual aligned port labels above y = +0.07
+    // 2) GPU PCIe Expansion Bracket header + individual aligned HDMI / DP port labels above y = +0.07
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#f1f5f9';
-    ctx.font = '700 54px Consolas, monospace';
-    ctx.fillText('GPU PCIe · ВИДЕОКАРТА', zToPx(-0.64), yToPy(0.35));
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 60px Consolas, monospace';
+    ctx.fillText('GPU PCIe · ВИДЕОКАРТА', zToPx(-0.66), yToPy(0.36));
 
     if (gpuPorts.length > 0) {
-      const visibleGpuPorts = gpuPorts.slice(0, 4);
+      const visibleGpuPorts = gpuPorts.slice(0, 2);
       visibleGpuPorts.forEach((portLabel, idx) => {
         const pz = getGpuBracketPortZ(idx, visibleGpuPorts.length);
         const px = zToPx(pz);
         const py = yToPy(0.2);
-        drawWallPill(portLabel, px, py, 40, getPortAccentHex(portLabel));
+        drawWallPill(portLabel, px, py, 48, getPortAccentHex(portLabel));
         // Downward alignment tick straight to bracket socket
-        ctx.strokeStyle = 'rgba(226, 232, 240, 0.55)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(241, 245, 249, 0.72)';
+        ctx.lineWidth = 5;
         ctx.beginPath();
-        ctx.moveTo(px, py + 34);
+        ctx.moveTo(px, py + 40);
         ctx.lineTo(px, yToPy(0.08));
         ctx.stroke();
       });
     } else {
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '600 42px Consolas, monospace';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '700 46px Consolas, monospace';
       ctx.fillText('ЗАГЛУШКА СЛОТА', zToPx(-0.64), yToPy(0.21));
     }
 
     // Subtle section divider above PSU zone
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 3.5;
     ctx.beginPath();
     ctx.moveTo(zToPx(-0.78), yToPy(-0.92));
     ctx.lineTo(zToPx(0.78), yToPy(-0.92));
@@ -600,8 +600,8 @@ function createRearWallLabelTexture(
 
     // 3) PSU Rear Wall header & aligned 220V IEC C14 / I / O callouts above y = -1.29
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#f1f5f9';
-    ctx.font = '700 52px Consolas, monospace';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 58px Consolas, monospace';
     ctx.fillText(
       `PSU AC 220V${psuWatts ? ` · ${psuWatts}W` : ''}`,
       zToPx(-0.74),
@@ -611,7 +611,7 @@ function createRearWallLabelTexture(
       PSU_PORT_LABELS.iecC14.silkscreen,
       zToPx(-0.44),
       yToPy(-1.18),
-      38,
+      44,
       '#f59e0b',
       '#fef3c7',
     );
@@ -619,20 +619,20 @@ function createRearWallLabelTexture(
       PSU_PORT_LABELS.rockerSwitch.silkscreen,
       zToPx(-0.04),
       yToPy(-1.18),
-      38,
+      44,
       '#22c55e',
-      '#f8fafc',
+      '#ffffff',
     );
   });
 }
 
 function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
   return createCanvasTexture(1024, 2048, (ctx, w, h) => {
-    // Brushed aluminum I/O shield finish
+    // Matte brushed aluminum I/O shield finish (high readability under workshop lights)
     const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#cfd5dd');
-    grad.addColorStop(0.5, '#bcc4ce');
-    grad.addColorStop(1, '#c8cfd8');
+    grad.addColorStop(0, '#cfd6df');
+    grad.addColorStop(0.5, '#c0c8d2');
+    grad.addColorStop(1, '#cad1da');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
@@ -642,7 +642,7 @@ function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
       ctx.fillRect(0, y, w, 4);
     }
 
-    ctx.strokeStyle = '#475569';
+    ctx.strokeStyle = '#334155';
     ctx.lineWidth = 10;
     ctx.strokeRect(6, 6, w - 12, h - 12);
 
@@ -651,7 +651,7 @@ function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
     const yToPy = (y: number) => ((1.88 - y) / 1.3) * h;
 
     // Subtle vertical divider separating video/audio column from USB/LAN column
-    ctx.strokeStyle = 'rgba(71, 85, 105, 0.45)';
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.5)';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(zToPx(-0.31), 24);
@@ -666,79 +666,79 @@ function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
       boxH: number,
       fontSize: number,
       accent: string,
-      textColor = '#f8fafc',
+      textColor = '#ffffff',
     ) => {
       ctx.save();
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = '#0b1017';
       ctx.fillRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
       ctx.fillStyle = accent;
-      ctx.fillRect(cx - boxW / 2, cy - boxH / 2, 12, boxH);
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
-      ctx.lineWidth = 3;
+      ctx.fillRect(cx - boxW / 2, cy - boxH / 2, 14, boxH);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.56)';
+      ctx.lineWidth = 3.5;
       ctx.strokeRect(cx - boxW / 2, cy - boxH / 2, boxW, boxH);
       ctx.fillStyle = textColor;
-      ctx.font = `700 ${fontSize}px Consolas, monospace`;
+      ctx.font = `800 ${fontSize}px Consolas, monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, cx + 5, cy + 2);
+      ctx.fillText(text, cx + 6, cy + 2);
       ctx.restore();
     };
 
-    // Video output individual badges above each Rear I/O video socket (py = 1.66, 1.39, 1.12)
-    moboPorts.slice(0, 3).forEach((portLabel, idx) => {
-      const py = yToPy(1.66 - idx * 0.27 + 0.11);
+    // Centered 2 digital video output badges above Rear I/O sockets (py = 1.56 HDMI, 1.14 DP)
+    moboPorts.slice(0, 2).forEach((portLabel, idx) => {
+      const py = yToPy(1.56 - idx * 0.42 + 0.14);
       const px = zToPx(-0.49);
       drawShieldTag(
         portLabel,
         px,
         py,
-        244,
-        66,
-        42,
+        292,
+        88,
+        54,
         getPortAccentHex(portLabel),
       );
     });
 
     // Individual USB port badges above each USB-A port (uy = 1.65, 1.32, 0.99)
     const usbTagSpecs = [
-      { y: 1.65, label: 'USB 2.0 Клав.', accent: '#94a3b8', color: '#f8fafc' },
-      { y: 1.32, label: 'USB 2.0 Мышь', accent: '#94a3b8', color: '#f8fafc' },
+      { y: 1.65, label: 'USB 2.0 Клав.', accent: '#cbd5e1', color: '#ffffff' },
+      { y: 1.32, label: 'USB 2.0 Мышь', accent: '#cbd5e1', color: '#ffffff' },
       { y: 0.99, label: 'USB 3.0 Флешка', accent: '#3b82f6', color: '#dbeafe' },
     ];
     for (const spec of usbTagSpecs) {
-      const py = yToPy(spec.y + 0.125);
+      const py = yToPy(spec.y + 0.128);
       const px = zToPx(-0.16);
-      drawShieldTag(spec.label, px, py, 412, 82, 38, spec.accent, spec.color);
+      drawShieldTag(spec.label, px, py, 434, 88, 42, spec.accent, spec.color);
     }
 
     // Audio 3.5mm header above & OUT / MIC / IN micro-labels beneath the 3 color-coded jacks (y = 0.76)
     drawShieldTag(
       'AUDIO 3.5mm',
       zToPx(-0.46),
-      yToPy(0.885),
-      320,
-      58,
-      32,
+      yToPy(0.89),
+      344,
+      68,
+      38,
       '#22c55e',
-      '#dcfce7',
+      '#ffffff',
     );
     const jackSubs = [
-      { z: -0.58, label: 'OUT', color: '#15803d' },
-      { z: -0.46, label: 'MIC', color: '#be185d' },
-      { z: -0.34, label: 'IN', color: '#1d4ed8' },
+      { z: -0.58, label: 'OUT', color: '#16a34a' },
+      { z: -0.46, label: 'MIC', color: '#db2777' },
+      { z: -0.34, label: 'IN', color: '#2563eb' },
     ];
     for (const js of jackSubs) {
       const jx = zToPx(js.z);
-      const jy = yToPy(0.645);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(jx - 56, jy - 24, 112, 48);
+      const jy = yToPy(0.642);
+      ctx.fillStyle = '#0b1017';
+      ctx.fillRect(jx - 60, jy - 28, 120, 56);
       ctx.fillStyle = js.color;
-      ctx.fillRect(jx - 56, jy - 24, 112, 8);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 28px Consolas, monospace';
+      ctx.fillRect(jx - 60, jy - 28, 120, 10);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 32px Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(js.label, jx, jy + 4);
+      ctx.fillText(js.label, jx, jy + 5);
     }
 
     // LAN RJ-45 badge directly below the metallic Ethernet jack (y = 0.76, z = -0.16)
@@ -746,9 +746,9 @@ function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
       'LAN RJ-45',
       zToPx(-0.16),
       yToPy(0.64),
-      280,
-      58,
-      34,
+      308,
+      68,
+      38,
       '#f59e0b',
       '#fef3c7',
     );
@@ -758,13 +758,13 @@ function createRearIoShieldTexture(moboPorts: string[]): THREE.CanvasTexture {
 function createGpuBracketTexture(gpuPorts: string[]): THREE.CanvasTexture {
   return createCanvasTexture(1024, 512, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#d1d7df');
-    grad.addColorStop(0.5, '#bcc4ce');
-    grad.addColorStop(1, '#aeb7c2');
+    grad.addColorStop(0, '#d2d8e0');
+    grad.addColorStop(0.5, '#c1c9d3');
+    grad.addColorStop(1, '#b4bdc8');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = '#475569';
+    ctx.strokeStyle = '#334155';
     ctx.lineWidth = 10;
     ctx.strokeRect(6, 6, w - 12, h - 12);
 
@@ -773,38 +773,38 @@ function createGpuBracketTexture(gpuPorts: string[]): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const visiblePorts = gpuPorts.slice(0, 4);
+    const visiblePorts = gpuPorts.slice(0, 2);
     visiblePorts.forEach((portLabel, idx) => {
       const pz = getGpuBracketPortZ(idx, visiblePorts.length);
       const px = zToPx(pz);
-      const boxW = visiblePorts.length >= 4 ? 176 : 204;
-      const boxH = 82;
-      const boxY = 24;
-      ctx.fillStyle = '#0f172a';
+      const boxW = 264;
+      const boxH = 98;
+      const boxY = 20;
+      ctx.fillStyle = '#0b1017';
       ctx.fillRect(px - boxW / 2, boxY, boxW, boxH);
       ctx.fillStyle = getPortAccentHex(portLabel);
-      ctx.fillRect(px - boxW / 2, boxY, boxW, 12);
-      ctx.strokeStyle = 'rgba(241, 245, 249, 0.38)';
-      ctx.lineWidth = 3;
+      ctx.fillRect(px - boxW / 2, boxY, boxW, 14);
+      ctx.strokeStyle = 'rgba(241, 245, 249, 0.58)';
+      ctx.lineWidth = 3.5;
       ctx.strokeRect(px - boxW / 2, boxY, boxW, boxH);
-      ctx.fillStyle = '#f8fafc';
-      ctx.font = '700 44px Consolas, monospace';
-      ctx.fillText(portLabel, px, boxY + 50);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 56px Consolas, monospace';
+      ctx.fillText(portLabel, px, boxY + 58);
 
-      // Tiny downward triangle pointer straight onto the physical socket
-      ctx.fillStyle = '#0f172a';
+      // Crisp downward triangle pointer straight onto the physical socket
+      ctx.fillStyle = '#0b1017';
       ctx.beginPath();
-      ctx.moveTo(px - 14, boxY + boxH);
-      ctx.lineTo(px + 14, boxY + boxH);
-      ctx.lineTo(px, boxY + boxH + 16);
+      ctx.moveTo(px - 16, boxY + boxH);
+      ctx.lineTo(px + 16, boxY + boxH);
+      ctx.lineTo(px, boxY + boxH + 18);
       ctx.closePath();
       ctx.fill();
     });
 
     // Subtle airflow vent framing line on lower half
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+    ctx.strokeStyle = 'rgba(51, 65, 85, 0.5)';
     ctx.lineWidth = 4;
-    ctx.strokeRect(48, 326, w - 96, 136);
+    ctx.strokeRect(48, 336, w - 96, 128);
   });
 }
 
@@ -812,29 +812,29 @@ function createPsuRearSilkscreenTexture(
   psuWatts: number | null,
 ): THREE.CanvasTexture {
   return createCanvasTexture(1024, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#181c22';
+    ctx.fillStyle = '#161a20';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.36)';
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.42)';
     ctx.lineWidth = 5;
     ctx.strokeRect(8, 8, w - 16, h - 16);
 
     // Realistic honeycomb exhaust grille on the right half of PSU rear wall
     ctx.save();
     ctx.beginPath();
-    ctx.rect(w * 0.56, 72, w * 0.39, h - 134);
+    ctx.rect(w * 0.56, 74, w * 0.39, h - 136);
     ctx.clip();
-    ctx.fillStyle = '#0a0d12';
-    ctx.fillRect(w * 0.56, 72, w * 0.39, h - 134);
+    ctx.fillStyle = '#090c11';
+    ctx.fillRect(w * 0.56, 74, w * 0.39, h - 136);
 
     const r = 15;
     const dx = r * 1.78;
     const dy = r * 1.54;
-    ctx.strokeStyle = '#3a4350';
+    ctx.strokeStyle = '#3d4755';
     ctx.lineWidth = 4;
     for (let row = 0; row < 18; row += 1) {
       for (let col = 0; col < 18; col += 1) {
         const cx = w * 0.57 + col * dx + (row % 2 === 0 ? 0 : dx / 2);
-        const cy = 80 + row * dy;
+        const cy = 82 + row * dy;
         ctx.beginPath();
         for (let s = 0; s < 6; s += 1) {
           const ang = (Math.PI / 3) * s + Math.PI / 6;
@@ -848,9 +848,9 @@ function createPsuRearSilkscreenTexture(
       }
     }
     ctx.restore();
-    ctx.strokeStyle = '#475569';
+    ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 4;
-    ctx.strokeRect(w * 0.56, 72, w * 0.39, h - 134);
+    ctx.strokeRect(w * 0.56, 74, w * 0.39, h - 136);
 
     // PSU panel bounds: z in [-0.74, +0.70] (d=1.44), y in [-2.19, -1.29] (h=0.90)
     const zToPx = (z: number) => ((z + 0.74) / 1.44) * w;
@@ -862,37 +862,37 @@ function createPsuRearSilkscreenTexture(
     // Crisp framed 220V IEC C14 label above inlet
     const iecX = zToPx(-0.44);
     const topLabelY = yToPy(-1.4);
-    ctx.fillStyle = '#0b0f16';
-    ctx.fillRect(iecX - 136, topLabelY - 26, 272, 52);
+    ctx.fillStyle = '#090d13';
+    ctx.fillRect(iecX - 150, topLabelY - 30, 300, 60);
     ctx.strokeStyle = '#f59e0b';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(iecX - 136, topLabelY - 26, 272, 52);
+    ctx.lineWidth = 4;
+    ctx.strokeRect(iecX - 150, topLabelY - 30, 300, 60);
     ctx.fillStyle = '#fef3c7';
-    ctx.font = '700 32px Consolas, monospace';
+    ctx.font = '800 38px Consolas, monospace';
     ctx.fillText(PSU_PORT_LABELS.iecC14.silkscreen, iecX, topLabelY + 2);
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 22px Consolas, monospace';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '700 26px Consolas, monospace';
     ctx.fillText('AC 220-240V~ 50Hz', iecX, yToPy(-2.08));
 
     // Crisp framed I / O label above rocker switch
     const swX = zToPx(-0.04);
-    ctx.fillStyle = '#0b0f16';
-    ctx.fillRect(swX - 68, topLabelY - 26, 136, 52);
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(swX - 68, topLabelY - 26, 136, 52);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 32px Consolas, monospace';
+    ctx.fillStyle = '#090d13';
+    ctx.fillRect(swX - 76, topLabelY - 30, 152, 60);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(swX - 76, topLabelY - 30, 152, 60);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 38px Consolas, monospace';
     ctx.fillText(PSU_PORT_LABELS.rockerSwitch.silkscreen, swX, topLabelY + 2);
 
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = '700 22px Consolas, monospace';
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '700 26px Consolas, monospace';
     ctx.fillText('ВКЛ / ВЫКЛ', swX, yToPy(-2.08));
 
     if (psuWatts) {
-      ctx.fillStyle = '#cbd5e1';
-      ctx.font = '700 26px Consolas, monospace';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 32px Consolas, monospace';
       ctx.fillText(`ATX ${psuWatts}W · 80+`, w * 0.755, 42);
     }
   });
@@ -932,69 +932,11 @@ function createGoldFingersTexture(
   });
 }
 
-/** High-DPI cobalt-blue 15-pin VGA D-Sub socket face with silver D-shell & 3×5 staggered pin holes */
-function createRearVgaFaceTexture(): THREE.CanvasTexture {
-  return createCanvasTexture(512, 256, (ctx, w, h) => {
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 8;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-
-    // Classic trapezoidal metal D-Sub surround & cobalt-blue insulator core
-    ctx.beginPath();
-    ctx.moveTo(26, 20);
-    ctx.lineTo(w - 26, 20);
-    ctx.lineTo(w - 48, h - 20);
-    ctx.lineTo(48, h - 20);
-    ctx.closePath();
-    ctx.fillStyle = '#1d4ed8';
-    ctx.fill();
-    ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-
-    const rows = [
-      { y: 70, offsetX: 0 },
-      { y: 128, offsetX: 30 },
-      { y: 186, offsetX: 0 },
-    ];
-    for (const row of rows) {
-      for (let i = 0; i < 5; i += 1) {
-        const cx = 104 + row.offsetX + i * 70;
-        ctx.fillStyle = '#060a12';
-        ctx.beginPath();
-        ctx.arc(cx, row.y, 17, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#bfdbfe';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-      }
-    }
-  });
-}
-
-/** High-DPI HDMI / DisplayPort / DVI-D rear socket face with beveled chrome shell & gold pin row */
+/** High-DPI HDMI / DisplayPort rear socket face with beveled chrome shell & gold pin row */
 function createRearVideoFaceTexture(
-  kind: 'HDMI' | 'DisplayPort' | 'DVI-D',
+  kind: 'HDMI' | 'DisplayPort',
 ): THREE.CanvasTexture {
   return createCanvasTexture(512, 224, (ctx, w, h) => {
-    if (kind === 'DVI-D') {
-      ctx.fillStyle = '#e5e7eb';
-      ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(6, 6, w - 12, h - 12);
-      ctx.fillStyle = '#0f172a';
-      for (let r = 0; r < 3; r += 1) {
-        for (let c = 0; c < 8; c += 1) {
-          ctx.fillRect(42 + c * 44, 42 + r * 52, 22, 26);
-        }
-      }
-      ctx.fillRect(408, 96, 68, 28);
-      return;
-    }
-
     // Brushed chrome housing shell
     ctx.fillStyle = '#d1d8e0';
     ctx.fillRect(0, 0, w, h);
@@ -1019,9 +961,9 @@ function createRearVideoFaceTexture(
       ctx.lineTo(26, h - 76);
     }
     ctx.closePath();
-    ctx.fillStyle = '#080b10';
+    ctx.fillStyle = '#070a0f';
     ctx.fill();
-    ctx.strokeStyle = '#94a3b8';
+    ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 5;
     ctx.stroke();
 
@@ -1029,7 +971,7 @@ function createRearVideoFaceTexture(
     const waferY = kind === 'HDMI' ? 96 : 108;
     ctx.fillStyle = '#1f2937';
     ctx.fillRect(58, waferY, w - 116, 34);
-    ctx.fillStyle = '#f5bd38';
+    ctx.fillStyle = '#f8c33c';
     for (let i = 0; i < 10; i += 1) {
       ctx.fillRect(72 + i * 37, waferY + 6, 20, 22);
     }
@@ -1092,25 +1034,25 @@ function createIecC13FaceTexture(): THREE.CanvasTexture {
   });
 }
 
-/** Crisp molded identifier texture for loose cables & flash drive resting on the workbench */
+/** High-DPI crisp molded identifier texture for loose cables & flash drive resting on the workbench */
 function createCableBadgeTexture(
   title: string,
   accent: string,
-  bg = '#1b2028',
+  bg = '#141820',
 ): THREE.CanvasTexture {
-  return createCanvasTexture(256, 128, (ctx, w, h) => {
+  return createCanvasTexture(512, 256, (ctx, w, h) => {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = accent;
-    ctx.fillRect(0, 0, w, 16);
-    ctx.strokeStyle = 'rgba(226, 232, 240, 0.32)';
-    ctx.lineWidth = 5;
-    ctx.strokeRect(4, 4, w - 8, h - 8);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 54px Consolas, monospace';
+    ctx.fillRect(0, 0, w, 30);
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.5)';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 108px Consolas, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(title, w / 2, h / 2 + 8);
+    ctx.fillText(title, w / 2, h / 2 + 16);
   });
 }
 
@@ -1332,9 +1274,6 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   const matWirePurple = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.5 }),
   );
-  const matVgaBlue = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.45 }),
-  );
   const matUsbBlue = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.35, metalness: 0.25 }),
   );
@@ -1429,8 +1368,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   const rearWallExtMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: rearWallTex,
-      roughness: 0.56,
-      metalness: 0.34,
+      roughness: 0.72,
+      metalness: 0.1,
     }),
   );
   const rearFrameMesh = new THREE.Mesh(
@@ -1509,8 +1448,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     const mbFaceMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: mbTex,
-        roughness: 0.58,
-        metalness: 0.14,
+        roughness: 0.72,
+        metalness: 0.06,
       }),
     );
     const mbEdgeMat = trackMat(
@@ -1871,17 +1810,6 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   // DIMM RAM Slots & Installed Sticks
   const slotCount = mb?.memorySlots ?? 4;
   const slotNames = getDimmSlotNames(slotCount);
-
-  if (mb && zone === 'cpu_ram') {
-    portTags.push({
-      id: 'tag-dimm-slots',
-      testId: MOTHERBOARD_PORT_LABELS.dimm.testId,
-      label: MOTHERBOARD_PORT_LABELS.dimm.label,
-      sublabel: `${mb.memoryType} · ${slotCount === 2 ? 'DIMM_A1 · DIMM_B1' : 'DIMM_A1..B2'}`,
-      worldPos: new THREE.Vector3(0.92, 1.76, -0.42),
-      anchorWorldPos: new THREE.Vector3(0.32, 1.56, -0.54),
-    });
-  }
 
   const ramGoldTex = trackTex(createGoldFingersTexture(true, 0.56));
   const matRamGoldFace = trackMat(
@@ -2431,16 +2359,6 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           value: String(state.cables.frontPanelPowerSw),
         },
       });
-
-      // Passive pinout legend anchored in lower-left clear margin
-      portTags.push({
-        id: 'tag-jfp1-pinout',
-        testId: 'case-tag-jfp1-pinout',
-        label: `${jfp1Legend.pins[0]} · ${jfp1Legend.pins[1]}`,
-        sublabel: `${jfp1Legend.pins[2]} · ${jfp1Legend.pins[3]}`,
-        worldPos: new THREE.Vector3(-0.98, -0.96, -0.53),
-        anchorWorldPos: fpPos.clone().add(new THREE.Vector3(-0.22, -0.05, 0.08)),
-      });
     }
 
     if (isOverview) {
@@ -2554,8 +2472,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       const gpuSideMat = trackMat(
         new THREE.MeshStandardMaterial({
           map: gpuLabelTex,
-          roughness: 0.44,
-          metalness: 0.28,
+          roughness: 0.7,
+          metalness: 0.12,
         }),
       );
       const gpuShroud = new THREE.Mesh(
@@ -2787,15 +2705,6 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
           },
         });
       }
-    } else if (zone === 'gpu_pcie') {
-      portTags.push({
-        id: 'tag-pcie-x16',
-        testId: MOTHERBOARD_PORT_LABELS.pcieX16.testId,
-        label: MOTHERBOARD_PORT_LABELS.pcieX16.label,
-        sublabel: 'Слот видеокарты',
-        worldPos: new THREE.Vector3(-1.15, pcieY - 0.42, -0.35),
-        anchorWorldPos: new THREE.Vector3(-0.96, pcieY, -0.52),
-      });
     }
 
     if (isOverview) {
@@ -2928,8 +2837,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     const driveFaceMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: driveLabelTex,
-        roughness: 0.38,
-        metalness: isHdd ? 0.48 : 0.26,
+        roughness: 0.68,
+        metalness: isHdd ? 0.2 : 0.1,
       }),
     );
     const driveBodyMat = isHdd ? matBrushedAlum : matSsdChassis;
@@ -2937,7 +2846,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     const sataSideMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: sataSideTex,
-        roughness: 0.42,
+        roughness: 0.72,
+        metalness: 0.08,
       }),
     );
     const bodyMesh = new THREE.Mesh(
@@ -3133,27 +3043,6 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     }
   }
 
-  if (zone === 'storage' && mb) {
-    portTags.push(
-      {
-        id: 'tag-m2-slot',
-        testId: MOTHERBOARD_PORT_LABELS.m2.testId,
-        label: MOTHERBOARD_PORT_LABELS.m2.label,
-        sublabel: 'M.2 NVMe',
-        worldPos: new THREE.Vector3(-0.22, -0.82, -0.45),
-        anchorWorldPos: new THREE.Vector3(-0.02, -0.48, -0.56),
-      },
-      {
-        id: 'tag-sata-ports',
-        testId: MOTHERBOARD_PORT_LABELS.sata.testId,
-        label: MOTHERBOARD_PORT_LABELS.sata.label,
-        sublabel: 'SATA1..4',
-        worldPos: new THREE.Vector3(0.54, -0.86, -0.45),
-        anchorWorldPos: new THREE.Vector3(0.88, -0.46, -0.56),
-      },
-    );
-  }
-
   // ==================== 7. PSU SHROUD INTERIOR & REAL 3D REAR PANEL (-X) ====================
   const psuIoGroup = new THREE.Group();
   root.add(psuIoGroup);
@@ -3171,7 +3060,11 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       ),
     );
     const psuFrontMat = trackMat(
-      new THREE.MeshStandardMaterial({ map: psuTex, roughness: 0.45, metalness: 0.3 }),
+      new THREE.MeshStandardMaterial({
+        map: psuTex,
+        roughness: 0.72,
+        metalness: 0.1,
+      }),
     );
     const psuBox = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(1.62, 0.86, 1.38)),
@@ -3219,8 +3112,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   const rearIoShieldExtMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: rearIoShieldTex,
-      roughness: 0.34,
-      metalness: 0.62,
+      roughness: 0.7,
+      metalness: 0.16,
     }),
   );
   const rearIoShieldMesh = new THREE.Mesh(
@@ -3243,76 +3136,42 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     addBox(rearWall, 0.04, 1.14, 0.03, matCaseOuter, -0.01, 1.23, 0.44 + gx * 0.11);
   }
 
-  // Shared high-DPI realistic Rear I/O & GPU port face materials
-  const rearVgaTex = trackTex(createRearVgaFaceTexture());
-  const rearVgaMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: rearVgaTex, roughness: 0.42 }),
-  );
+  // Shared high-DPI realistic Rear I/O & GPU port face materials (HDMI & DisplayPort ONLY)
   const rearHdmiTex = trackTex(createRearVideoFaceTexture('HDMI'));
   const rearHdmiMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: rearHdmiTex, roughness: 0.35 }),
+    new THREE.MeshStandardMaterial({ map: rearHdmiTex, roughness: 0.42 }),
   );
   const rearDpTex = trackTex(createRearVideoFaceTexture('DisplayPort'));
   const rearDpMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: rearDpTex, roughness: 0.35 }),
-  );
-  const rearDviTex = trackTex(createRearVideoFaceTexture('DVI-D'));
-  const rearDviMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: rearDviTex, roughness: 0.42 }),
+    new THREE.MeshStandardMaterial({ map: rearDpTex, roughness: 0.42 }),
   );
   const rearUsb2Tex = trackTex(createRearUsbFaceTexture(false));
   const rearUsb2Mat = trackMat(
-    new THREE.MeshStandardMaterial({ map: rearUsb2Tex, roughness: 0.32 }),
+    new THREE.MeshStandardMaterial({ map: rearUsb2Tex, roughness: 0.36 }),
   );
   const rearUsb3Tex = trackTex(createRearUsbFaceTexture(true));
   const rearUsb3Mat = trackMat(
-    new THREE.MeshStandardMaterial({ map: rearUsb3Tex, roughness: 0.32 }),
+    new THREE.MeshStandardMaterial({ map: rearUsb3Tex, roughness: 0.36 }),
   );
 
   const buildRealisticRearVideoSocket = (
     parent: THREE.Object3D,
-    port: string,
+    port: MonitorInput,
     x: number,
     y: number,
     z: number,
-    h = 0.135,
-    w = 0.21,
+    h = 0.145,
+    w = 0.24,
   ) => {
-    const faceMat =
-      port === 'VGA'
-        ? rearVgaMat
-        : port === 'HDMI'
-          ? rearHdmiMat
-          : port === 'DisplayPort'
-            ? rearDpMat
-            : rearDviMat;
-    const bodyMat =
-      port === 'VGA'
-        ? matVgaBlue
-        : port === 'DVI-D'
-          ? matLatchIvory
-          : matChrome;
+    const faceMat = port === 'HDMI' ? rearHdmiMat : rearDpMat;
 
     // BoxGeometry face 1 (-X) faces the exterior rear camera!
     const socket = new THREE.Mesh(
       trackGeom(new THREE.BoxGeometry(0.08, h, w)),
-      [bodyMat, faceMat, bodyMat, bodyMat, bodyMat, bodyMat],
+      [matChrome, faceMat, matChrome, matChrome, matChrome, matChrome],
     );
     socket.position.set(x, y, z);
     parent.add(socket);
-
-    if (port === 'VGA' || port === 'DVI-D') {
-      // Twin silver hex jackscrew standoffs on both sides of VGA / DVI-D
-      for (const dz of [-w / 2 - 0.028, w / 2 + 0.028]) {
-        const nut = new THREE.Mesh(
-          trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.09, 6)),
-          matChrome,
-        );
-        nut.rotation.z = Math.PI / 2;
-        nut.position.set(x - 0.012, y, z + dz);
-        parent.add(nut);
-      }
-    }
   };
 
   // Helper: subtle grounded contact shadow under loose cables resting on workbench desk (y = -2.42)
@@ -3339,39 +3198,38 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     parent.add(s);
   };
 
-  // Motherboard onboard video output ports on Rear I/O shield
+  // Motherboard onboard digital video output ports on Rear I/O shield (HDMI & DisplayPort)
   const moboPorts = mb?.onboardVideoOutputs ?? [];
   const cableTarget = state.cables.monitorCable.target;
   const cablePort = state.cables.monitorCable.port;
-  const activeCableRef: { pos: THREE.Vector3 | null; port: string | null } = {
+  const activeCableRef: { pos: THREE.Vector3 | null; port: MonitorInput | null } = {
     pos: null,
     port: null,
   };
 
-  moboPorts.slice(0, 3).forEach((port, idx) => {
-    const py = 1.66 - idx * 0.27;
+  moboPorts.slice(0, 2).forEach((port, idx) => {
+    const py = 1.56 - idx * 0.42;
     const pz = -0.49;
-    const isSupported = port !== 'DVI-D';
     const isPlugged = cableTarget === 'mobo' && cablePort === port;
     const shortName = formatVideoPortLabel(port, true);
 
     const pGroup = new THREE.Group();
     rearWall.add(pGroup);
-    buildRealisticRearVideoSocket(pGroup, port, -0.03, py, pz, 0.13, 0.21);
+    buildRealisticRearVideoSocket(pGroup, port, -0.03, py, pz, 0.145, 0.235);
 
     if (isPlugged) {
       activeCableRef.pos = new THREE.Vector3(-2.36, py, pz);
       activeCableRef.port = port;
     }
 
-    if (zone === 'psu_io' && isSupported) {
-      addBox(pGroup, 0.16, 0.21, 0.27, matHitProxy, -0.04, py, pz);
+    if (zone === 'psu_io') {
+      addBox(pGroup, 0.18, 0.24, 0.29, matHitProxy, -0.04, py, pz);
       const pAction: RigAction = isPlugged
         ? { type: 'SET_MONITOR_CABLE', target: 'none', port: null }
         : {
             type: 'SET_MONITOR_CABLE',
             target: 'mobo',
-            port: port as MonitorInput,
+            port,
           };
       const pTooltip = isPlugged
         ? `Материнская плата · ${shortName} (видеокабель подключён) — нажмите, чтобы отключить`
@@ -3411,7 +3269,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tooltipConnected: 'USB 2.0 Клавиатура (подключена) — нажмите, чтобы отключить',
       tooltipDisconnected: 'USB 2.0 Клавиатура (отключена) — нажмите, чтобы подключить клавиатуру',
       y: 1.65,
-      pinY: 0.92,
+      pinY: 1.48,
       connected: state.cables.usbKeyboardConnected,
       action: { type: 'TOGGLE_USB_KEYBOARD' },
     },
@@ -3424,7 +3282,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tooltipConnected: 'USB 2.0 Мышь (подключена) — нажмите, чтобы отключить',
       tooltipDisconnected: 'USB 2.0 Мышь (отключена) — нажмите, чтобы подключить мышь',
       y: 1.32,
-      pinY: 0.28,
+      pinY: 0.78,
       connected: state.cables.usbMouseConnected,
       action: { type: 'TOGGLE_USB_MOUSE' },
     },
@@ -3437,7 +3295,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       tooltipConnected: 'USB 3.0 Загрузочная флешка (вставлена) — нажмите, чтобы извлечь',
       tooltipDisconnected: 'USB 3.0 Загрузочная флешка (не вставлена) — нажмите, чтобы вставить флешку',
       y: 0.99,
-      pinY: -0.36,
+      pinY: 0.08,
       connected: state.cables.bootableUsbConnected,
       isFlashDrive: true,
       action: { type: 'TOGGLE_BOOTABLE_USB' },
@@ -3542,15 +3400,15 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     rearWall.add(hole);
   });
 
-  // 7b. GPU Rear Expansion Bracket (middle of rear wall: y = -0.16, wider 1.12 frame for VGA + HDMI + DP + DVI-D)
+  // 7b. GPU Rear Expansion Bracket (middle of rear wall: y = -0.16, HDMI + DisplayPort ONLY)
   addBox(rearWall, 0.04, 0.58, 1.2, matCaseTrim, 0, -0.16, -0.02);
   if (gpu) {
     const gpuBracketTex = trackTex(createGpuBracketTexture(gpuPortShortLabels));
     const gpuBracketExtMat = trackMat(
       new THREE.MeshStandardMaterial({
         map: gpuBracketTex,
-        roughness: 0.34,
-        metalness: 0.66,
+        roughness: 0.7,
+        metalness: 0.16,
       }),
     );
     const gpuBracketMesh = new THREE.Mesh(
@@ -3581,31 +3439,30 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       );
     }
 
-    const visibleGpuOutputs = gpu.videoOutputs.slice(0, 4);
+    const visibleGpuOutputs = gpu.videoOutputs.slice(0, 2);
     visibleGpuOutputs.forEach((port, idx) => {
       const pz = getGpuBracketPortZ(idx, visibleGpuOutputs.length);
       const py = -0.13;
-      const isSupported = port !== 'DVI-D';
       const isPlugged = cableTarget === 'gpu' && cablePort === port;
       const shortName = formatVideoPortLabel(port, true);
 
       const gpGroup = new THREE.Group();
       rearWall.add(gpGroup);
-      buildRealisticRearVideoSocket(gpGroup, port, -0.05, py, pz, 0.125, 0.19);
+      buildRealisticRearVideoSocket(gpGroup, port, -0.05, py, pz, 0.145, 0.25);
 
       if (isPlugged) {
         activeCableRef.pos = new THREE.Vector3(-2.38, py, pz);
         activeCableRef.port = port;
       }
 
-      if (zone === 'psu_io' && isSupported) {
-        addBox(gpGroup, 0.18, 0.22, 0.26, matHitProxy, -0.06, py, pz);
+      if (zone === 'psu_io') {
+        addBox(gpGroup, 0.2, 0.24, 0.31, matHitProxy, -0.06, py, pz);
         const gpAction: RigAction = isPlugged
           ? { type: 'SET_MONITOR_CABLE', target: 'none', port: null }
           : {
               type: 'SET_MONITOR_CABLE',
               target: 'gpu',
-              port: port as MonitorInput,
+              port,
             };
         const gpTooltip = isPlugged
           ? `Видеокарта (GPU) · ${shortName} (видеокабель подключён) — нажмите, чтобы отключить`
@@ -3626,7 +3483,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   if (zone === 'psu_io') {
     // Fallback anchor if user selected a mismatched port on an active target via monitor rear panel
     if (!activeCableRef.pos && cableTarget === 'mobo' && moboPorts.length > 0) {
-      activeCableRef.pos = new THREE.Vector3(-2.36, 1.66, -0.49);
+      activeCableRef.pos = new THREE.Vector3(-2.36, 1.56, -0.49);
       activeCableRef.port = cablePort ?? moboPorts[0];
     } else if (
       !activeCableRef.pos &&
@@ -3636,7 +3493,7 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
     ) {
       const firstGpuZ = getGpuBracketPortZ(
         0,
-        Math.min(4, gpu.videoOutputs.length),
+        Math.min(2, gpu.videoOutputs.length),
       );
       activeCableRef.pos = new THREE.Vector3(-2.38, -0.13, firstGpuZ);
       activeCableRef.port = cablePort ?? gpu.videoOutputs[0];
@@ -3647,19 +3504,18 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
 
     const cablePos = activeCableRef.pos;
     if (cablePos) {
-      const isVgaCable = activeCableRef.port === 'VGA';
       const shortPort = activeCableRef.port
-        ? formatVideoPortLabel(activeCableRef.port as MonitorInput, true)
+        ? formatVideoPortLabel(activeCableRef.port, true)
         : 'Видео';
       const targetNameRu =
         cableTarget === 'gpu' ? 'Видеокарта' : 'Материнская плата';
 
       const boot = addBox(
         videoCableGroup,
-        0.24,
-        0.135,
-        0.21,
-        isVgaCable ? matVgaBlue : matPlugDark,
+        0.25,
+        0.14,
+        0.22,
+        matPlugDark,
         cablePos.x - 0.13,
         cablePos.y,
         cablePos.z,
@@ -3668,24 +3524,24 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       addBox(
         videoCableGroup,
         0.045,
-        0.1,
-        0.165,
-        isVgaCable ? matChrome : matGold,
+        0.105,
+        0.175,
+        matGold,
         cablePos.x - 0.01,
         cablePos.y,
         cablePos.z,
       );
-      if (isVgaCable) {
-        // Twin protruding silver VGA thumbscrews on the blue plug
-        for (const dz of [-0.115, 0.115]) {
-          const thumb = new THREE.Mesh(
-            trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.14, 10)),
-            matChrome,
-          );
-          thumb.rotation.z = Math.PI / 2;
-          thumb.position.set(cablePos.x - 0.16, cablePos.y, cablePos.z + dz);
-          videoCableGroup.add(thumb);
-        }
+      if (activeCableRef.port === 'DisplayPort') {
+        addBox(
+          videoCableGroup,
+          0.09,
+          0.03,
+          0.11,
+          matChrome,
+          cablePos.x - 0.12,
+          cablePos.y + 0.075,
+          cablePos.z,
+        );
       }
       const vCable = createTube(
         [
@@ -3731,53 +3587,35 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
       );
       interactiveMeshes.push(videoCableGroup);
     } else {
-      // Unplugged video cable lying cleanly on the workbench surface to the far-left of the PC case!
+      // Unplugged digital video cable lying cleanly on the workbench surface to the far-left of the PC case!
       const looseVideoAnchor = new THREE.Group();
       looseVideoAnchor.position.set(-2.36, -2.33, -1.68);
       looseVideoAnchor.rotation.y = 0.52;
       videoCableGroup.add(looseVideoAnchor);
 
-      const isVgaMonitor = state.monitor.inputSource === 'VGA';
       const badgeText = formatVideoPortLabel(state.monitor.inputSource, true);
       const vidBadgeTex = trackTex(
         createCableBadgeTexture(
           badgeText,
           getPortAccentHex(badgeText),
-          isVgaMonitor ? '#1d4ed8' : '#1b2028',
+          '#141820',
         ),
       );
       const vidBadgeMat = trackMat(
-        new THREE.MeshStandardMaterial({ map: vidBadgeTex, roughness: 0.42 }),
+        new THREE.MeshStandardMaterial({
+          map: vidBadgeTex,
+          roughness: 0.68,
+          metalness: 0.08,
+        }),
       );
-      const vidPlugMat = isVgaMonitor ? matVgaBlue : matPlugDark;
       const vidPlugBody = new THREE.Mesh(
         trackGeom(new THREE.BoxGeometry(0.28, 0.125, 0.22)),
-        [vidPlugMat, vidPlugMat, vidBadgeMat, vidPlugMat, vidBadgeMat, vidPlugMat],
+        [matPlugDark, matPlugDark, vidBadgeMat, matPlugDark, vidBadgeMat, matPlugDark],
       );
       looseVideoAnchor.add(vidPlugBody);
-      // Gleaming metallic video plug tip pointing toward camera & PC rear (-X local -> (-0.87, 0, +0.50) world)
-      addBox(
-        looseVideoAnchor,
-        0.11,
-        0.085,
-        0.16,
-        isVgaMonitor ? matChrome : matGold,
-        -0.195,
-        0,
-        0,
-      );
-      if (isVgaMonitor) {
-        for (const dz of [-0.11, 0.11]) {
-          const screw = new THREE.Mesh(
-            trackGeom(new THREE.CylinderGeometry(0.022, 0.022, 0.16, 10)),
-            matChrome,
-          );
-          screw.rotation.z = Math.PI / 2;
-          screw.position.set(0.04, 0, dz);
-          looseVideoAnchor.add(screw);
-        }
-      }
-      // Strain relief boot on rear (+X local -> back-left world) connecting seamlessly into cord
+      // Gleaming gold digital plug tip pointing toward camera & PC rear
+      addBox(looseVideoAnchor, 0.11, 0.085, 0.16, matGold, -0.195, 0, 0);
+      // Strain relief boot on rear connecting seamlessly into cord
       addBox(looseVideoAnchor, 0.12, 0.085, 0.11, matCaseTrim, 0.19, 0, 0);
 
       // Coiled black shielded video cord resting smoothly on the workbench desk
@@ -3975,8 +3813,8 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
   const psuRearExtMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: psuRearTex,
-      roughness: 0.52,
-      metalness: 0.2,
+      roughness: 0.72,
+      metalness: 0.08,
     }),
   );
   const psuRearPlateMesh = new THREE.Mesh(
@@ -4174,34 +4012,6 @@ export function buildPcCaseScene(state: RigState): BuiltPcScene {
         value: String(state.cables.psuSwitchOn),
       },
     });
-
-    // Passive Rear I/O, USB & GPU badges parked cleanly in left/right workbench margins (ZERO tower occlusion!)
-    const rearIoSummary = getRearIoPortSummary(mb);
-    portTags.push(
-      {
-        id: 'tag-rear-io',
-        testId: REAR_IO_PORT_LABELS.videoHeader.testId,
-        label: rearIoSummary.videoText,
-        worldPos: new THREE.Vector3(-2.35, 1.56, -2.0),
-        anchorWorldPos: new THREE.Vector3(-2.36, 1.52, -0.49),
-      },
-      {
-        id: 'tag-rear-usb',
-        testId: REAR_IO_PORT_LABELS.usbSummary.testId,
-        label: REAR_IO_PORT_LABELS.usbSummary.label,
-        worldPos: new THREE.Vector3(-2.35, 1.52, 2.02),
-        anchorWorldPos: new THREE.Vector3(-2.36, 1.65, -0.16),
-      },
-    );
-    if (gpu) {
-      portTags.push({
-        id: 'tag-gpu-outputs',
-        testId: GPU_PORT_LABELS.videoOutputs.testId,
-        label: getGpuVideoOutputsSummary(gpu),
-        worldPos: new THREE.Vector3(-2.35, -0.08, -2.0),
-        anchorWorldPos: new THREE.Vector3(-2.38, -0.13, -0.33),
-      });
-    }
   }
 
   // ==================== 8. OVERVIEW SPOILER-FREE INTERACTIVE ANCHORS ====================
