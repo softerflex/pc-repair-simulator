@@ -61,7 +61,48 @@ export function SystemUnit3D({ state, dispatch }: SystemUnit3DProps) {
           )}
         </div>
 
-        <PostCardWidget state={state} />
+        <PostCardWidget
+          state={state}
+          powerControl={
+            <button
+              type="button"
+              data-testid="power-btn"
+              aria-pressed={isPoweredOn}
+              className={`case-power-btn ${isPoweredOn ? 'is-on' : 'is-off'}`}
+              onClick={() => dispatch({ type: 'TOGGLE_POWER' })}
+            >
+              <span className="case-power-cap" aria-hidden="true">
+                <svg
+                  className="case-power-icon"
+                  viewBox="0 0 24 24"
+                  width="16"
+                  height="16"
+                  fill="none"
+                >
+                  <path
+                    d="M12 3.2v8.3"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M6.98 6.93a7.5 7.5 0 1 0 10.04 0"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
+              <span className="case-power-label">
+                {isPoweredOn ? 'Выключить ПК' : 'Включить ПК'}
+              </span>
+              <span
+                className={`case-power-led ${isPoweredOn ? 'is-on' : 'is-off'}`}
+                aria-hidden="true"
+              />
+            </button>
+          }
+        />
       </div>
 
       <div className="schematic-body system-unit-body">
@@ -87,50 +128,6 @@ export function SystemUnit3D({ state, dispatch }: SystemUnit3DProps) {
             hoveredZone={hoveredZone}
             onHoverZone={setHoveredZone}
           />
-        </div>
-
-        <div
-          className="system-unit-power-bar"
-          role="group"
-          aria-label="Управление питанием системного блока"
-        >
-          <button
-            type="button"
-            data-testid="power-btn"
-            aria-pressed={isPoweredOn}
-            className={`case-power-btn ${isPoweredOn ? 'is-on' : 'is-off'}`}
-            onClick={() => dispatch({ type: 'TOGGLE_POWER' })}
-          >
-            <span className="case-power-cap" aria-hidden="true">
-              <svg
-                className="case-power-icon"
-                viewBox="0 0 24 24"
-                width="17"
-                height="17"
-                fill="none"
-              >
-                <path
-                  d="M12 3.2v8.3"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M6.98 6.93a7.5 7.5 0 1 0 10.04 0"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                />
-              </svg>
-            </span>
-            <span className="case-power-label">
-              {isPoweredOn ? 'Выключить ПК' : 'Включить ПК'}
-            </span>
-            <span
-              className={`case-power-led ${isPoweredOn ? 'is-on' : 'is-off'}`}
-              aria-hidden="true"
-            />
-          </button>
         </div>
       </div>
     </section>

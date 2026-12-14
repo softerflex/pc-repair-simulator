@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Перенос кнопки питания ПК в панель POST-карты / Relocated PC Power Button Into POST-Card Bar
+
+### 🇷🇺 Русский
+- **Улучшено:**
+  - Кнопка включения/выключения ПК (`Включить ПК / Выключить ПК`) перенесена из-под корпуса наверх — в свободную центральную часть диагностической полосы POST-карты (между блоком `POST / EZ Debug` слева и кнопкой `Коды POST` / индикатором `Спикер` справа) с гарантированными зазорами без перекрытий и адаптивной раскладкой на узких экранах.
+  - За счёт удаления нижней плашки 3D-окно системного блока увеличено по высоте (+50 px на `1440×900`, без вертикального скролла).
+  - Текст на выключенном экране монитора и в подсказках тренажёра обновлён на «над системным блоком».
+
+### 🇬🇧 English
+- **Improved:**
+  - Relocated the tactile PC power button (`Включить ПК / Выключить ПК`) from below the chassis up into the center slot of the POST-card diagnostic bar (between `POST / EZ Debug` on the left and `Коды POST` / `Спикер` on the right), with collision-free grid sizing and responsive wrapping on narrow viewports.
+  - Reclaimed vertical space below the chassis to enlarge the 3D System Unit viewport (+50 px at `1440×900` with zero vertical scroll).
+  - Updated monitor power-off prompt and training hint copy to reference the button above the system unit.
+
+---
+
 ## [2026-12-14] — Зазор между `CPU_PWR1 8-pin` и слотом `DIMM_A1` / Fixed `CPU_PWR1 8-pin` Clearance From `DIMM_A1`
 
 ### 🇷🇺 Русский

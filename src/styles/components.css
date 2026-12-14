@@ -691,23 +691,40 @@
   white-space: nowrap;
 }
 
-/* ==================== INSTRUMENTAL 2-ROW POST CARD STRIP ==================== */
+/* ==================== INSTRUMENTAL 3-ZONE POST CARD & POWER STRIP ==================== */
 .post-card-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 5px 8px;
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr) minmax(0, auto);
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 6px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-surface-alt);
   border: 1px solid var(--border-subtle);
 }
 
-.post-card-row {
+.post-card-left {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.post-card-power-slot {
+  display: flex;
   align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+.post-card-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   justify-content: space-between;
-  gap: 6px 10px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -715,8 +732,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 3px 9px;
+  gap: 7px;
+  padding: 3px 7px;
   border-radius: var(--radius-sm);
   background: var(--accent-pcb);
   border: 1px solid #090c10;
@@ -765,7 +782,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .post-rail-item {
@@ -851,26 +868,36 @@
 .post-speaker-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
+  gap: 4px;
+  max-width: 186px;
+  padding: 2px 7px;
   border-radius: var(--radius-sm);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--text-primary);
+  min-width: 0;
 }
 
 .speaker-prefix {
   color: var(--text-muted);
   font-weight: 500;
+  flex-shrink: 0;
+}
+
+.post-speaker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
 }
 
 /* ==================== REAL 3D WEBGL SYSTEM UNIT VIEWPORT ==================== */
 .system-unit-body {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -878,13 +905,7 @@
 .system-unit-stage-wrap {
   position: relative;
   min-width: 0;
-}
-
-.system-unit-power-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding-top: 2px;
+  flex: 1 1 auto;
 }
 
 /* Precision Rectangular Milled Bench Power Switch (Braun / Dieter Rams Tactile Craft) */
@@ -892,16 +913,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  height: 42px;
-  min-height: 42px;
-  padding: 4px 16px 4px 6px;
+  gap: 8px;
+  height: 40px;
+  min-height: 40px;
+  padding: 4px 12px 4px 5px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
   background: var(--bg-card);
   color: var(--text-primary);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -932,8 +953,8 @@
 }
 
 .case-power-cap {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
@@ -1040,7 +1061,7 @@
 .scene3d-viewport {
   position: relative;
   width: 100%;
-  height: clamp(470px, calc(100vh - 236px), 860px);
+  height: clamp(500px, calc(100vh - 186px), 910px);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: linear-gradient(180deg, #eaeef4 0%, #dde2ea 100%);
@@ -1052,7 +1073,7 @@
 }
 
 .scene3d-viewport.scene3d-closeup {
-  height: clamp(470px, calc(100vh - 236px), 860px);
+  height: clamp(500px, calc(100vh - 186px), 910px);
 }
 
 .scene3d-viewport:active {
@@ -3436,6 +3457,25 @@
 }
 
 /* ==================== RESPONSIVE BREAKPOINTS ==================== */
+@media (max-width: 1380px) {
+  .post-card-bar {
+    column-gap: 8px;
+  }
+
+  .post-card-board {
+    gap: 5px;
+    padding: 3px 6px;
+  }
+
+  .post-card-rails {
+    gap: 5px;
+  }
+
+  .post-speaker-badge {
+    max-width: 126px;
+  }
+}
+
 @media (max-width: 1280px) {
   .topbar-divider {
     display: none;
@@ -3451,7 +3491,15 @@
 
   .scene3d-viewport,
   .scene3d-viewport.scene3d-closeup {
-    height: clamp(420px, calc(100vh - 236px), 680px);
+    height: clamp(440px, calc(100vh - 186px), 730px);
+  }
+
+  .post-card-bar {
+    column-gap: 8px;
+  }
+
+  .post-speaker-badge {
+    max-width: 126px;
   }
 
   .monitor-3d-viewport {
@@ -3460,6 +3508,29 @@
 
   .monitor-3d-viewport.is-rear {
     height: clamp(380px, calc(100vh - 234px), 670px);
+  }
+}
+
+@media (max-width: 1220px) {
+  .post-card-bar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .post-card-left {
+    grid-column: 1 / -1;
+  }
+
+  .post-card-power-slot {
+    grid-column: 1;
+    justify-content: flex-start;
+  }
+
+  .post-card-right {
+    grid-column: 2;
+  }
+
+  .post-speaker-badge {
+    max-width: 185px;
   }
 }
 

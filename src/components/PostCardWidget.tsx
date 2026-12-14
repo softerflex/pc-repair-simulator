@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   POST_CODE_REFERENCE,
   getPostCardSnapshot,
@@ -9,6 +9,7 @@ import { getShortPostBeepLabelRu } from '../utils/postAudio';
 
 interface PostCardWidgetProps {
   state: RigState;
+  powerControl?: ReactNode;
 }
 
 const RAIL_LABELS: { key: keyof ReturnType<typeof getPostCardSnapshot>['rails']; label: string; tone: 'green' | 'amber' | 'red' }[] = [
@@ -20,7 +21,7 @@ const RAIL_LABELS: { key: keyof ReturnType<typeof getPostCardSnapshot>['rails'];
   { key: 'rst', label: 'RST', tone: 'red' },
 ];
 
-export function PostCardWidget({ state }: PostCardWidgetProps) {
+export function PostCardWidget({ state, powerControl }: PostCardWidgetProps) {
   const [refOpen, setRefOpen] = useState(false);
   const snapshot = getPostCardSnapshot(state);
   const sequenceKey = snapshot.sequence.join(',');
@@ -108,7 +109,7 @@ export function PostCardWidget({ state }: PostCardWidgetProps) {
         data-testid="post-card"
         aria-label="Диагностическая POST-карта"
       >
-        <div className="post-card-row post-card-row-top">
+        <div className="post-card-left">
           <div className="post-card-board">
             <div className="post-card-display-wrap">
               <span className="post-card-label">POST</span>
@@ -141,18 +142,6 @@ export function PostCardWidget({ state }: PostCardWidgetProps) {
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="post-codes-ref-btn"
-            className="btn btn-xs btn-secondary post-codes-ref-btn"
-            aria-label="Таблица POST-кодов"
-            onClick={() => setRefOpen(true)}
-          >
-            Коды POST
-          </button>
-        </div>
-
-        <div className="post-card-row post-card-row-bottom">
           <div className="ez-debug-strip" aria-label="Индикаторы EZ Debug LED">
             <span className="ez-label">EZ Debug</span>
             <span data-testid="ez-led-cpu" className={`ez-led ${cpuLedClass}`}>
@@ -174,14 +163,37 @@ export function PostCardWidget({ state }: PostCardWidgetProps) {
               BOOT
             </span>
           </div>
+        </div>
+
+        {powerControl && (
+          <div
+            className="post-card-power-slot"
+            role="group"
+            aria-label="Управление питанием системного блока"
+          >
+            {powerControl}
+          </div>
+        )}
+
+        <div className="post-card-right">
+          <button
+            type="button"
+            data-testid="post-codes-ref-btn"
+            className="btn btn-xs btn-secondary post-codes-ref-btn"
+            aria-label="Таблица POST-кодов"
+            onClick={() => setRefOpen(true)}
+          >
+            Коды POST
+          </button>
 
           <div
             className="post-speaker-badge"
             data-testid="post-speaker-badge"
             aria-label="Сигнал системного спикера POST"
+            title={`Спикер: ${speakerLabel}`}
           >
             <span className="speaker-prefix">Спикер:</span>
-            <strong>{speakerLabel}</strong>
+            <strong className="post-speaker-value">{speakerLabel}</strong>
           </div>
         </div>
       </div>

@@ -565,25 +565,40 @@ test.describe('PC Repair Simulator — 3D Case, 3D Monitor, Collapsible Workbenc
     await expect(page.getByTestId('monitor-3d-stage')).toBeVisible();
     await expect(page.getByTestId('monitor-phase-off')).toBeVisible();
 
-    // Desktop 1440x900: single-row sleek TopBar, enlarged viewports filling screen, zero vertical clipping, tactile power button below System Unit
+    // Desktop 1440x900: single-row sleek TopBar, enlarged viewports filling screen, zero vertical clipping, tactile power button centered inside POST-card bar above System Unit
     const desktopMetrics = await page.evaluate(() => ({
       topbarH: document.querySelector('.topbar')?.getBoundingClientRect().height ?? 999,
       scrollH: document.documentElement.scrollHeight,
       innerH: window.innerHeight,
       pcVpRect: document.querySelector('.scene3d-viewport')?.getBoundingClientRect(),
       monVpRect: document.querySelector('.monitor-3d-viewport')?.getBoundingClientRect(),
-      powerRect: document.querySelector('.system-unit-panel [data-testid="power-btn"]')?.getBoundingClientRect(),
-      powerSvgCount: document.querySelectorAll('.system-unit-panel [data-testid="power-btn"] svg').length,
+      postBarRect: document.querySelector('.post-card-bar')?.getBoundingClientRect(),
+      postBoardRect: document.querySelector('.post-card-board')?.getBoundingClientRect(),
+      postRightRect: document.querySelector('.post-card-right')?.getBoundingClientRect(),
+      powerRect: document.querySelector('.post-card-bar [data-testid="power-btn"]')?.getBoundingClientRect(),
+      powerSvgCount: document.querySelectorAll('.post-card-bar [data-testid="power-btn"] svg').length,
     }));
     expect(desktopMetrics.topbarH).toBeLessThanOrEqual(66);
     expect(desktopMetrics.scrollH).toBeLessThanOrEqual(desktopMetrics.innerH + 4);
-    expect(desktopMetrics.pcVpRect?.height ?? 0).toBeGreaterThanOrEqual(600);
+    expect(desktopMetrics.pcVpRect?.height ?? 0).toBeGreaterThanOrEqual(680);
     expect(desktopMetrics.monVpRect?.height ?? 0).toBeGreaterThanOrEqual(680);
     expect(desktopMetrics.powerSvgCount).toBe(1);
-    expect(desktopMetrics.powerRect?.top ?? 0).toBeGreaterThanOrEqual(
-      (desktopMetrics.pcVpRect?.bottom ?? 9999) - 2,
+    expect(desktopMetrics.powerRect?.bottom ?? 9999).toBeLessThanOrEqual(
+      (desktopMetrics.pcVpRect?.top ?? 0) + 2,
     );
-    await expect(page.locator('.system-unit-panel [data-testid="power-btn"]')).toContainText('Включить ПК');
+    expect(desktopMetrics.powerRect?.left ?? 0).toBeGreaterThanOrEqual(
+      (desktopMetrics.postBoardRect?.right ?? 9999) - 1,
+    );
+    expect(desktopMetrics.powerRect?.right ?? 9999).toBeLessThanOrEqual(
+      (desktopMetrics.postRightRect?.left ?? 0) + 1,
+    );
+    expect(desktopMetrics.powerRect?.top ?? 0).toBeGreaterThanOrEqual(
+      (desktopMetrics.postBarRect?.top ?? 9999) - 1,
+    );
+    expect(desktopMetrics.powerRect?.bottom ?? 9999).toBeLessThanOrEqual(
+      (desktopMetrics.postBarRect?.bottom ?? 0) + 1,
+    );
+    await expect(page.locator('.post-card-bar [data-testid="power-btn"]')).toContainText('Включить ПК');
     await expect(page.getByTestId('monitor-open-rear-btn')).toHaveCount(0);
     await assert3DSceneClean(page, 'overview (1440x900)');
     await assertMonitor3DSceneClean(page, 'monitor front 0° (1440x900)', 'front');

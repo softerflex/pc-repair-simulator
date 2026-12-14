@@ -209,7 +209,7 @@ export function MonitorScreen({ state, dispatch }: MonitorScreenProps) {
                   <>
                     <div className="monitor-standby-dot" />
                     <p className="monitor-muted-title">
-                      ПК выключен — нажмите «Включить ПК» под системным блоком
+                      ПК выключен — нажмите «Включить ПК» над системным блоком
                     </p>
                   </>
                 )}
