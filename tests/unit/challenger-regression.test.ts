@@ -4,6 +4,12 @@ import {
   buildMonitorScene,
   updateMonitorScreenTexture,
 } from '../../src/components/monitorBuilder';
+import { buildPcCaseScene } from '../../src/components/SystemUnit3D/pcCaseBuilder';
+import {
+  clearPcTextureCache,
+  getOrCreateCachedTexture,
+  getPcTextureCacheSize,
+} from '../../src/components/SystemUnit3D/textureCache';
 import {
   MONITOR_CAMERA_FOV,
   MONITOR_CAMERA_TARGET_Y,
@@ -940,6 +946,143 @@ describe('Gate 2 Challenger Cross-Verification & Regression Suite', () => {
           }
         }
         expect(overlaps, `Overlaps at ${vp.name}`).toEqual([]);
+      }
+    });
+
+    it('caches procedural PC textures across lookups and preserves cached textures when BuiltPcScene.dispose() runs', () => {
+      clearPcTextureCache();
+      expect(getPcTextureCacheSize()).toBe(0);
+
+      let drawCount = 0;
+      const t1 = getOrCreateCachedTexture('unit-test-plate', 128, 64, () => {
+        drawCount += 1;
+      });
+      const t2 = getOrCreateCachedTexture('unit-test-plate', 128, 64, () => {
+        drawCount += 1;
+      });
+      expect(t2).toBe(t1);
+      expect(getPcTextureCacheSize()).toBe(1);
+      expect(drawCount).toBeLessThanOrEqual(1);
+
+      const built1 = buildPcCaseScene(createWorkingRigState());
+      const sizeAfterBuild = getPcTextureCacheSize();
+      expect(sizeAfterBuild).toBeGreaterThan(5);
+      const disposeSpy = vi.spyOn(t1, 'dispose');
+      built1.dispose();
+      // Disposing a PC scene must NOT dispose cached textures
+      expect(disposeSpy).not.toHaveBeenCalled();
+      expect(getPcTextureCacheSize()).toBe(sizeAfterBuild);
+
+      const built2 = buildPcCaseScene(createWorkingRigState());
+      expect(getPcTextureCacheSize()).toBe(sizeAfterBuild);
+      built2.dispose();
+      disposeSpy.mockRestore();
+    });
+
+    it('animates all PC cables & hardware smoothly via BuiltPcScene.applyRigState + stepAnimations and snaps spoiler-free on overview', () => {
+      let state = createWorkingRigState();
+      const built = buildPcCaseScene(state);
+      try {
+        expect(built.getActiveAnimationCount()).toBe(0);
+
+        const settle = (): number => {
+          let steps = 0;
+          while (built.stepAnimations(0.016) && steps < 120) {
+            steps += 1;
+          }
+          expect(built.getActiveAnimationCount()).toBe(0);
+          return steps;
+        };
+
+        const verifyAnimatedToggle = (
+          zone: RigState['activeZoomZone'],
+          action: RigAction,
+          label: string,
+        ) => {
+          if (state.activeZoomZone !== zone) {
+            state = rigReducer(state, { type: 'SET_ZOOM_ZONE', zone });
+            const switchRes = built.applyRigState(state, false);
+            expect(switchRes.hasActiveAnimations, `zone switch ${zone}`).toBe(false);
+          }
+          state = rigReducer(state, action);
+          const res = built.applyRigState(state, true);
+          expect(res.hasActiveAnimations, `${label} should start animation`).toBe(true);
+          expect(built.getActiveAnimationCount(), `${label} active count`).toBeGreaterThan(0);
+          expect(built.stepAnimations(0.016), `${label} still animating after 16ms`).toBe(true);
+          const settledIn = settle();
+          expect(settledIn, `${label} settles smoothly`).toBeGreaterThan(2);
+          expect(settledIn, `${label} settles within <1s`).toBeLessThan(60);
+        };
+
+        verifyAnimatedToggle('cpu_ram', { type: 'TOGGLE_RAM_SEATED', slotIndex: 1, seated: false }, 'RAM unseat');
+        verifyAnimatedToggle('cpu_ram', { type: 'TOGGLE_COOLER_MOUNTED', mounted: false }, 'Cooler unmount');
+        verifyAnimatedToggle('cpu_ram', { type: 'TOGGLE_THERMAL_PASTE', applied: false }, 'Thermal paste wipe');
+        verifyAnimatedToggle('cpu_ram', { type: 'TOGGLE_CPU_SEATED', seated: false }, 'CPU unseat');
+
+        verifyAnimatedToggle('gpu_pcie', { type: 'TOGGLE_GPU_POWER', connected: false }, 'GPU PCIe power unplug');
+        verifyAnimatedToggle('gpu_pcie', { type: 'TOGGLE_GPU_SEATED', seated: false }, 'GPU unseat');
+
+        verifyAnimatedToggle('power_panel', { type: 'TOGGLE_CMOS_BATTERY', installed: false }, 'CR2032 remove');
+
+        verifyAnimatedToggle(
+          'storage',
+          { type: 'TOGGLE_SATA_DATA', instanceId: 'drive-1', connected: false },
+          'SATA Data unplug',
+        );
+        verifyAnimatedToggle(
+          'storage',
+          { type: 'TOGGLE_SATA_POWER', instanceId: 'drive-1', connected: false },
+          'SATA Power unplug',
+        );
+
+        verifyAnimatedToggle('psu_io', { type: 'TOGGLE_ETHERNET', connected: false }, 'Ethernet unplug');
+        verifyAnimatedToggle('psu_io', { type: 'TOGGLE_PSU_SWITCH', on: false }, 'PSU rocker off');
+        verifyAnimatedToggle('psu_io', { type: 'TOGGLE_AC_CORD', connected: false }, '220V AC unplug');
+
+        // Returning to overview snaps immediately with 0 active animations and strictly 5 spoiler-free overview nodes
+        state = rigReducer(state, { type: 'SET_ZOOM_ZONE', zone: 'overview' });
+        const ovRes = built.applyRigState(state, true);
+        expect(ovRes.hasActiveAnimations).toBe(false);
+        expect(built.getActiveAnimationCount()).toBe(0);
+        expect(ovRes.hotspots.every((h) => h.kind === 'overview-node')).toBe(true);
+        expect(ovRes.hotspots).toHaveLength(5);
+      } finally {
+        built.dispose();
+      }
+    });
+
+    it('animates Monitor 220V IEC C14 cord and HDMI/DisplayPort cable transitions smoothly via stepAnimations', () => {
+      let state = createWorkingRigState();
+      const built = buildMonitorScene(state);
+      try {
+        expect(built.hasActiveAnimations()).toBe(false);
+
+        const runAndSettle = (nextState: RigState, label: string) => {
+          built.updateDynamicState(nextState, true);
+          expect(built.hasActiveAnimations(), `${label} starts animating`).toBe(true);
+          expect(built.stepAnimations(0.016), `${label} active at 16ms`).toBe(true);
+          let steps = 0;
+          while (built.stepAnimations(0.016) && steps < 120) {
+            steps += 1;
+          }
+          expect(built.hasActiveAnimations(), `${label} settled`).toBe(false);
+          expect(steps).toBeGreaterThan(2);
+          expect(steps).toBeLessThan(60);
+        };
+
+        // Unplug & re-plug monitor 220V AC cord
+        state = rigReducer(state, { type: 'TOGGLE_MONITOR_POWER', powerOn: false });
+        runAndSettle(state, 'monitor AC unplug');
+        state = rigReducer(state, { type: 'TOGGLE_MONITOR_POWER', powerOn: true });
+        runAndSettle(state, 'monitor AC replug');
+
+        // Switch HDMI <-> DisplayPort cable & input
+        state = rigReducer(state, { type: 'SET_MONITOR_INPUT', inputSource: 'DisplayPort' });
+        runAndSettle(state, 'monitor input DisplayPort');
+        state = rigReducer(state, { type: 'SET_MONITOR_CABLE', target: 'gpu', port: 'DisplayPort' });
+        runAndSettle(state, 'monitor cable glide to DP');
+      } finally {
+        built.dispose();
       }
     });
   });

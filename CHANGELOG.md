@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 
 ---
 
+## [2026-12-14] — Оптимизация 3D-производительности, плавные физические 3D-анимации и индустриальный редизайн / 3D Performance Overhaul, Smooth Physical 3D Animations & Swiss Industrial Bench Redesign
+
+### 🇷🇺 Русский
+- **Оптимизация производительности (устранены фризы и подлагивания):**
+  - **Постоянный LRU-кэш текстур (`src/components/SystemUnit3D/textureCache.ts` и кэш `monitorBuilder.ts`):** все 23 процедурные 3D-текстуры ПК и 5 статических текстур монитора кэшируются по ключу и не перерисовываются при переключениях сцен и демонтаже узлов; оптимизированы сверхкрупные буферы (`1536×1536` плата, `1228×3072` задняя стенка, `780×1536` щиток Rear I/O) с сохранением `16×` анизотропной фильтрации.
+  - **Мгновенное переключение зон без пересборки 3D-сцены (`pcCaseBuilder.ts`, `CaseScene3D.tsx`):** перестройка сцены выполняется только при изменении состава комплектующих; переходы `gpu_pcie` ↔ `← Обзор 3D`, переключение кабелей, защёлок, термопасты, кулера и батарейки работают in-place через `applyRigState` (от `12–19 мс`, полное ускорение E2E-прогона в **2.0×** — с 3.6 до 1.8 мин!), плюс 0 холостых WebGL-отрисовок в покое и rAF-троттлинг наведения без аллокаций.
+- **Плавные физические 3D-анимации (220–320 мс, `easeOutCubic` с плавным реверсом):**
+  - Анимированы все 12 механизмов ПК: посадка и защёлки ОЗУ, посадка GPU и защёлка PCIe x16 + кабель PCIe 6+2 pin, снятие/установка кулера (включая гибкие шланги СЖО), рычаг сокета CPU (ILM), нанесение 3D-термопасты, дуга извлечения/установки батарейки CR2032, подключение ATX 24-pin / CPU_PWR 8-pin / CPU_FAN 4-pin / F_PANEL PWR_SW, кабели SATA Data 7-pin и Power 15-pin, тумблер БП `I / O`, все кабели задней панели (220В, Ethernet RJ-45, USB, видеокабель) и плавное появление новых деталей из «Верстака».
+  - Анимированы тыльные кабели 3D-монитора (`monitorBuilder.ts`, `Monitor3D.tsx`): плавное выдвижение/дуга сетевого шнура `220V IEC C13/C14` с нарастанием свечения LED и плавное переключение видеокабеля `HDMI` ↔ `DisplayPort` по запросу (0% нагрузки в покое).
+- **Индустриальный редизайн интерфейса (Swiss Industrial / Braun Service Bench):**
+  - Полностью убран бежевый точечный фон, пастельная «радуга» кнопок и объёмные тени; внедрена инженерная типографика **`IBM Plex Sans` + `IBM Plex Mono`** (`tabular-nums`), матовая палитра анодированного алюминия и графита (`#e3e7ee` / `#f7f8fa` / `#151920`), чёткая сетка `1px` с острыми скруглениями `2–4px`, единый сигнально-оранжевый акцент (`#d95f18`), фрезерованный прямоугольный выключатель питания ПК под системным блоком и чертёжные CAD-метки 3D-узлов.
+- **Проверено:**
+  - Пройдены все **173/173** unit-тестов Vitest (добавлены тесты LRU-кэша текстур, всех 12 PC-анимаций, нулевых спойлеров при возврате на обзор и анимаций монитора), **12/12** E2E-тестов Playwright в Chrome (за 1.8 мин, 0 ошибок консоли/страницы) и визуальный аудит 12 скриншотов на `1440×900`, `1280×800` и `390×844` + живой деплой.
+
+### 🇬🇧 English
+- **Performance Overhaul (Eliminated Input Lag & Stutter):**
+  - **Persistent LRU Texture Cache (`src/components/SystemUnit3D/textureCache.ts` & static cache in `monitorBuilder.ts`):** all 23 procedural PC CanvasTextures and 5 static monitor textures are cached across remounts and never disposed by scene teardown; optimized oversized canvases (`1536×1536` motherboard, `1228×3072` rear wall, `780×1536` Rear I/O shield) while retaining `16×` anisotropic crispness.
+  - **Zero-Rebuild Zone Switching & In-Place State Sync (`pcCaseBuilder.ts`, `CaseScene3D.tsx`):** scene rebuilds occur strictly on hardware topology changes; zone switches (`gpu_pcie` ↔ `← Обзор 3D`) and cable/latch/paste/cooler/CMOS toggles update in-place via `applyRigState` (`12–19ms`, cutting total Playwright E2E suite time in half — **2.0× speedup** from 3.6m to 1.8m!), with zero idle WebGL draw calls and zero-allocation rAF-throttled raycasting.
+- **Smooth Physical 3D Animations (220–320ms reversible `easeOutCubic`):**
+  - Animated all 12 PC hardware mechanisms: DIMM sticks & latches, GPU PCIe x16 seating/latch & tracking 6+2 pin harness, liftable CPU cooler arc (with flexing AIO hoses), CPU socket ILM lever, 3D thermal paste spread/wipe, CR2032 coin battery arc, ATX 24-pin / EPS 8-pin / CPU_FAN 4-pin / F_PANEL PWR_SW plugs, SATA Data 7-pin & Power 15-pin harnesses, PSU `I / O` rocker tilt, all rear panel cables (220V AC, Ethernet RJ-45, USB, video), and Workbench component slide-in.
+  - Animated 3D Monitor rear cords (`monitorBuilder.ts`, `Monitor3D.tsx`): smooth `220V IEC C13/C14` pull-out & hanging arc with LED ramp, plus `HDMI` ↔ `DisplayPort` cable glide on an on-demand rAF loop (0% idle GPU).
+- **Swiss Industrial / Braun Service Bench Redesign:**
+  - Replaced beige dot-grid wallpaper, pastel rainbow button colors, and puffy shadowed cards with **`IBM Plex Sans` + `IBM Plex Mono`** (`tabular-nums`), anodized cool-slate & graphite surfaces (`#e3e7ee` / `#f7f8fa` / `#151920`), crisp `1px` architectural hairline borders (`2–4px` radii), a single restrained Braun Signal-Orange accent (`#d95f18`), a milled rectangular bench power switch under the System Unit, and CAD-grade 3D callout tags.
+- **Verified:**
+  - All **173/173** Vitest unit tests (including `textureCache`, all 12 PC animations + spoiler-free overview snap, and Monitor rear cable animations), **12/12** Playwright Chrome E2E specs (1.8m total, 0 console/page errors), 12 visual audit screenshots across `1440×900`, `1280×800`, and `390×844`, and live Vercel production passed.
+
+---
+
 ## [2026-12-14] — Сигналы спикера в справочнике кодов POST и повторная вспышка предупреждения безопасности / Speaker Beep Column in POST Codes Reference & Repeating Power-Safety Alert Flash
 
 ### 🇷🇺 Русский

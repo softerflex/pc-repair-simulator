@@ -38,6 +38,40 @@ interface CaseScene3DProps {
   onHoverZone: (zone: InspectableCaseZoneId | null) => void;
 }
 
+function getHardwareTopologyKey(state: RigState): string {
+  const ramKey = state.ramSticks
+    .map((r) => `${r.slotIndex}:${r.ramId}`)
+    .sort()
+    .join(',');
+  const driveKey = state.drives
+    .map((d) => `${d.instanceId}:${d.storageId}:${d.slotLabel}`)
+    .join(',');
+  return [
+    state.motherboardId ?? '',
+    state.cpuId ?? '',
+    state.coolerId ?? '',
+    state.gpuId ?? '',
+    state.psuId ?? '',
+    ramKey,
+    driveKey,
+  ].join('|');
+}
+
+function collectInstalledComponentKeys(state: RigState): Set<string> {
+  const keys = new Set<string>();
+  if (state.cpuId) keys.add('cpu');
+  if (state.coolerId) keys.add('cooler');
+  if (state.gpuId) keys.add('gpu');
+  if (state.psuId) keys.add('psu');
+  for (const stick of state.ramSticks) {
+    keys.add(`ram:${stick.slotIndex}`);
+  }
+  for (const drive of state.drives) {
+    keys.add(`drive:${drive.instanceId}`);
+  }
+  return keys;
+}
+
 export function CaseScene3D({
   state,
   dispatch,
@@ -59,15 +93,48 @@ export function CaseScene3D({
   const lastProjKeyRef = useRef('');
   const hotspotsVersionRef = useRef(0);
 
+  // Reusable zero-allocation Three.js math/raycasting scratch objects & dirty-frame flags
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const ndcRef = useRef(new THREE.Vector2());
+  const projTmpVecRef = useRef(new THREE.Vector3());
+  const dirtyRef = useRef(true);
+  const pinDirtyRef = useRef(true);
+  const camSettlingRef = useRef(true);
+  const lastCamZoneRef = useRef<ZoomZoneId>(state.activeZoomZone);
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingHoverRef = useRef<{ x: number; y: number } | null>(null);
+  const builtTopologyKeyRef = useRef<string | null>(null);
+  const lastAppliedZoneRef = useRef<ZoomZoneId>(state.activeZoomZone);
+  const prevInstallSnapshotRef = useRef<{
+    mode: string;
+    faultId: string | null;
+    motherboardId: string | null;
+    keys: Set<string>;
+  } | null>(null);
+
   const [webglReady, setWebglReady] = useState(true);
   webglReadyRef.current = webglReady;
   const [hoveredHitId, setHoveredHitId] = useState<string | null>(null);
   const hoveredHitIdRef = useRef<string | null>(null);
   hoveredHitIdRef.current = hoveredHitId;
   const [hoveredTooltip, setHoveredTooltip] = useState<string | null>(null);
+  const hoveredTooltipRef = useRef<string | null>(null);
+  hoveredTooltipRef.current = hoveredTooltip;
+  const hoveredZoneRef = useRef<InspectableCaseZoneId | null>(hoveredZone);
+  hoveredZoneRef.current = hoveredZone;
   const [zoomDisplay, setZoomDisplay] = useState(1);
-  const [hotspots, setHotspots] = useState<SceneHotspotAnchor[]>([]);
+  const [hotspotsState, setHotspotsState] = useState<{
+    zone: ZoomZoneId;
+    items: SceneHotspotAnchor[];
+  }>({ zone: state.activeZoomZone, items: [] });
+  const hotspots =
+    hotspotsState.zone === state.activeZoomZone ? hotspotsState.items : [];
   const lastPointerRef = useRef<{ x: number; y: number } | null>(null);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const topologyKey = getHardwareTopologyKey(state);
 
   const summary = useMemo(() => getCaseOverviewSummary(state), [state]);
   const summaryRef = useRef(summary);
@@ -186,7 +253,7 @@ export function CaseScene3D({
     }
     lastProjKeyRef.current = projKey;
 
-    const tmp = new THREE.Vector3();
+    const tmp = projTmpVecRef.current;
 
     // Phase 1: batch all DOM dimension reads before any style writes (pins + passive port tags together)
     const hideOffscreenPinsForMacroZoom =
@@ -429,6 +496,8 @@ export function CaseScene3D({
         webglReadyRef.current = true;
         setWebglReady(true);
         lastProjKeyRef.current = '';
+        dirtyRef.current = true;
+        pinDirtyRef.current = true;
       }
     };
 
@@ -444,6 +513,8 @@ export function CaseScene3D({
         }
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        dirtyRef.current = true;
+        pinDirtyRef.current = true;
         projectPinsNow(camera, builtRef.current, w, h, true);
       }
     });
@@ -491,6 +562,9 @@ export function CaseScene3D({
       cs.zoom = nextZoom;
       cs.panH = nextPan.panH;
       cs.panV = nextPan.panV;
+      camSettlingRef.current = true;
+      dirtyRef.current = true;
+      pinDirtyRef.current = true;
       setZoomDisplay(Math.round(nextZoom * 100) / 100);
     };
 
@@ -507,69 +581,121 @@ export function CaseScene3D({
       lastTime = now;
 
       const cs = camStateRef.current;
-      const { desiredPos, desiredTarget, fov } = computeDesiredCameraPose(
-        zoneRef.current,
-        cs,
-      );
-
-      const damp = cs.snapNext ? 1 : 1 - Math.exp(-20 * camDt);
-      cs.snapNext = false;
-
-      cs.pos.lerp(desiredPos, damp);
-      cs.target.lerp(desiredTarget, damp);
-      cs.fov += (fov - cs.fov) * damp;
-
-      if (cs.pos.distanceToSquared(desiredPos) < 0.00008) {
-        cs.pos.copy(desiredPos);
-      }
-      if (cs.target.distanceToSquared(desiredTarget) < 0.00008) {
-        cs.target.copy(desiredTarget);
+      const curZone = zoneRef.current;
+      if (curZone !== lastCamZoneRef.current) {
+        lastCamZoneRef.current = curZone;
+        camSettlingRef.current = true;
+        dirtyRef.current = true;
+        pinDirtyRef.current = true;
       }
 
-      camera.position.copy(cs.pos);
-      if (Math.abs(camera.fov - cs.fov) > 0.02) {
-        camera.fov = cs.fov;
-        camera.updateProjectionMatrix();
+      let camMoving = false;
+      if (camSettlingRef.current || cs.snapNext) {
+        const { desiredPos, desiredTarget, fov } = computeDesiredCameraPose(
+          curZone,
+          cs,
+        );
+
+        const posDiffSq = cs.pos.distanceToSquared(desiredPos);
+        const targetDiffSq = cs.target.distanceToSquared(desiredTarget);
+        const fovDiff = Math.abs(cs.fov - fov);
+        camMoving =
+          cs.snapNext ||
+          posDiffSq > 0.00008 ||
+          targetDiffSq > 0.00008 ||
+          fovDiff > 0.02;
+
+        if (camMoving) {
+          const damp = cs.snapNext ? 1 : 1 - Math.exp(-20 * camDt);
+          cs.snapNext = false;
+
+          cs.pos.lerp(desiredPos, damp);
+          cs.target.lerp(desiredTarget, damp);
+          cs.fov += (fov - cs.fov) * damp;
+
+          if (cs.pos.distanceToSquared(desiredPos) < 0.00008) {
+            cs.pos.copy(desiredPos);
+          }
+          if (cs.target.distanceToSquared(desiredTarget) < 0.00008) {
+            cs.target.copy(desiredTarget);
+          }
+          if (Math.abs(cs.fov - fov) <= 0.02) {
+            cs.fov = fov;
+          }
+
+          camera.position.copy(cs.pos);
+          if (Math.abs(camera.fov - cs.fov) > 0.005) {
+            camera.fov = cs.fov;
+            camera.updateProjectionMatrix();
+          }
+          camera.lookAt(cs.target);
+
+          const stillMoving =
+            cs.pos.distanceToSquared(desiredPos) > 0.00008 ||
+            cs.target.distanceToSquared(desiredTarget) > 0.00008 ||
+            Math.abs(cs.fov - fov) > 0.02;
+          camSettlingRef.current = stillMoving;
+        } else {
+          camSettlingRef.current = false;
+        }
       }
-      camera.lookAt(cs.target);
 
       const built = builtRef.current;
-      if (renderer && scene && webglReadyRef.current) {
-        // Spin 3D CPU & GPU cooling fans smoothly when powered and connected
-        if (built) {
-          if (summaryRef.current.cpuFanSpinning) {
-            if (built.cpuFanRotors.length > 0) {
-              for (const entry of built.cpuFanRotors) {
-                if (entry.axis === 'x') {
-                  entry.rotor.rotation.x -= dt * 11.5;
-                } else if (entry.axis === 'y') {
-                  entry.rotor.rotation.y -= dt * 11.5;
-                } else {
-                  entry.rotor.rotation.z -= dt * 11.5;
-                }
+      const hadActiveAnimations = built ? built.getActiveAnimationCount() > 0 : false;
+      const animStillActive =
+        built && hadActiveAnimations ? built.stepAnimations(dt) : false;
+      const animRendered = hadActiveAnimations || animStillActive;
+
+      const fansActive =
+        Boolean(built) &&
+        (summaryRef.current.cpuFanSpinning || summaryRef.current.gpuFansSpinning);
+
+      if (built && fansActive) {
+        if (summaryRef.current.cpuFanSpinning) {
+          if (built.cpuFanRotors.length > 0) {
+            for (const entry of built.cpuFanRotors) {
+              if (entry.axis === 'x') {
+                entry.rotor.rotation.x -= dt * 11.5;
+              } else if (entry.axis === 'y') {
+                entry.rotor.rotation.y -= dt * 11.5;
+              } else {
+                entry.rotor.rotation.z -= dt * 11.5;
               }
-            } else if (built.cpuFanRotor) {
-              built.cpuFanRotor.rotation.z -= dt * 11.5;
             }
-          }
-          if (summaryRef.current.gpuFansSpinning) {
-            for (const rotor of built.gpuFanRotors) {
-              rotor.rotation.y -= dt * 13.0;
-            }
+          } else if (built.cpuFanRotor) {
+            built.cpuFanRotor.rotation.z -= dt * 11.5;
           }
         }
-        renderer.render(scene, camera);
+        if (summaryRef.current.gpuFansSpinning) {
+          for (const rotor of built.gpuFanRotors) {
+            rotor.rotation.y -= dt * 13.0;
+          }
+        }
       }
 
-      const cw = container.clientWidth;
-      const ch = container.clientHeight;
-      projectPinsNow(camera, built, cw, ch);
+      const needsRender =
+        camMoving || animRendered || fansActive || dirtyRef.current;
+      if (needsRender && renderer && scene && webglReadyRef.current) {
+        renderer.render(scene, camera);
+        dirtyRef.current = false;
+      }
+
+      if (camMoving || animRendered || pinDirtyRef.current) {
+        pinDirtyRef.current = false;
+        const cw = container.clientWidth;
+        const ch = container.clientHeight;
+        projectPinsNow(camera, built, cw, ch);
+      }
     };
 
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (hoverRafRef.current !== null) {
+        window.cancelAnimationFrame(hoverRafRef.current);
+        hoverRafRef.current = null;
+      }
       resizeObserver.disconnect();
       container.removeEventListener('wheel', handleWheel);
       canvas.removeEventListener('webglcontextlost', handleContextLost, false);
@@ -585,6 +711,7 @@ export function CaseScene3D({
         builtRef.current.dispose();
         builtRef.current = null;
       }
+      builtTopologyKeyRef.current = null;
       renderer?.dispose();
       rendererRef.current = null;
       sceneRef.current = null;
@@ -592,8 +719,8 @@ export function CaseScene3D({
     };
   }, []);
 
-  // 2. Reset orbit, zoom, and pan whenever zooming zones, switching fault scenarios, modes, or motherboards
-  useEffect(() => {
+  // 2. Reset orbit, zoom, and pan synchronously before paint when zooming zones, switching faults, modes, or motherboards
+  useLayoutEffect(() => {
     camStateRef.current.orbitYaw = 0;
     camStateRef.current.orbitPitch = 0;
     camStateRef.current.zoom = 1;
@@ -603,6 +730,9 @@ export function CaseScene3D({
     setHoveredHitId(null);
     setHoveredTooltip(null);
     lastProjKeyRef.current = '';
+    camSettlingRef.current = true;
+    dirtyRef.current = true;
+    pinDirtyRef.current = true;
   }, [
     state.activeZoomZone,
     state.activeFaultId,
@@ -610,13 +740,94 @@ export function CaseScene3D({
     state.motherboardId,
   ]);
 
-  // 3. Rebuild procedural 3D hardware meshes cleanly when rig state changes
-  useEffect(() => {
-    const scene = sceneRef.current;
+  // Helper: schedule one-shot pin projection + hover tooltip sync right after topology build or in-place state update
+  const schedulePostUpdateProjection = (
+    activeZone: ZoomZoneId,
+    built: BuiltPcScene,
+  ): (() => void) => {
     const camera = cameraRef.current;
     const container = containerRef.current;
+    if (!camera || !container) return () => {};
 
-    const nextBuilt = buildPcCaseScene(state);
+    const { desiredPos, desiredTarget, fov } = computeDesiredCameraPose(
+      activeZone,
+      camStateRef.current,
+    );
+    const tempCam = camera.clone();
+    tempCam.fov = fov;
+    tempCam.position.copy(desiredPos);
+    tempCam.lookAt(desiredTarget);
+    tempCam.updateProjectionMatrix();
+
+    const projRafId = window.requestAnimationFrame(() => {
+      projectPinsNow(
+        tempCam,
+        built,
+        container.clientWidth,
+        container.clientHeight,
+        true,
+      );
+      if (zoneRef.current === 'overview') {
+        setHoveredTooltip(null);
+        return;
+      }
+      if (lastPointerRef.current) {
+        const refreshed = pickInteractiveAt(
+          lastPointerRef.current.x,
+          lastPointerRef.current.y,
+        );
+        if (refreshed) {
+          setHoveredHitId(refreshed.hitId);
+          setHoveredTooltip(refreshed.tooltipRu ?? null);
+          return;
+        }
+      }
+      if (hoveredHitIdRef.current) {
+        const matchedPin = built.hotspots.find(
+          (h) => h.testId === hoveredHitIdRef.current,
+        );
+        if (matchedPin?.tooltipRu) {
+          setHoveredTooltip(matchedPin.tooltipRu);
+        }
+      }
+    });
+
+    return () => {
+      window.cancelAnimationFrame(projRafId);
+    };
+  };
+
+  // 3A. Rebuild 3D hardware geometry ONLY when installed hardware topology actually changes!
+  useEffect(() => {
+    const currentState = stateRef.current;
+    const scene = sceneRef.current;
+
+    const currentKeys = collectInstalledComponentKeys(currentState);
+    const prevSnap = prevInstallSnapshotRef.current;
+    const justAddedKeys = new Set<string>();
+    if (
+      prevSnap &&
+      prevSnap.mode === currentState.mode &&
+      prevSnap.faultId === currentState.activeFaultId &&
+      prevSnap.motherboardId === currentState.motherboardId
+    ) {
+      for (const k of currentKeys) {
+        if (!prevSnap.keys.has(k)) {
+          justAddedKeys.add(k);
+        }
+      }
+    }
+    prevInstallSnapshotRef.current = {
+      mode: currentState.mode,
+      faultId: currentState.activeFaultId,
+      motherboardId: currentState.motherboardId,
+      keys: currentKeys,
+    };
+
+    const nextBuilt = buildPcCaseScene(
+      currentState,
+      justAddedKeys.size > 0 ? { justAddedKeys } : undefined,
+    );
 
     const maxAnisotropy = Math.min(
       16,
@@ -644,75 +855,50 @@ export function CaseScene3D({
     }
 
     builtRef.current = nextBuilt;
+    builtTopologyKeyRef.current = topologyKey;
+    lastAppliedZoneRef.current = currentState.activeZoomZone;
     hotspotsVersionRef.current += 1;
     lastProjKeyRef.current = '';
-    setHotspots(nextBuilt.hotspots);
+    dirtyRef.current = true;
+    pinDirtyRef.current = true;
+    setHotspotsState({
+      zone: currentState.activeZoomZone,
+      items: nextBuilt.hotspots,
+    });
 
-    // Project pins once with active camera pose so DOM layout stays clean (preserving zoom/pan across cable clicks!)
-    let projRafId = 0;
-    if (camera && container) {
-      const { desiredPos, desiredTarget, fov } = computeDesiredCameraPose(
-        state.activeZoomZone,
-        camStateRef.current,
-      );
-      const tempCam = camera.clone();
-      tempCam.fov = fov;
-      tempCam.position.copy(desiredPos);
-      tempCam.lookAt(desiredTarget);
-      tempCam.updateProjectionMatrix();
-      projRafId = window.requestAnimationFrame(() => {
-        projectPinsNow(
-          tempCam,
-          nextBuilt,
-          container.clientWidth,
-          container.clientHeight,
-          true,
-        );
-        // Never leak close-up tooltips onto spoiler-free overview!
-        if (zoneRef.current === 'overview') {
-          setHoveredTooltip(null);
-          return;
-        }
-        // Refresh active hover tooltip right after click-triggered rebuild so status text updates immediately
-        if (lastPointerRef.current) {
-          const refreshed = pickInteractiveAt(
-            lastPointerRef.current.x,
-            lastPointerRef.current.y,
-          );
-          if (refreshed) {
-            setHoveredHitId(refreshed.hitId);
-            setHoveredTooltip(refreshed.tooltipRu ?? null);
-            return;
-          }
-        }
-        if (hoveredHitIdRef.current) {
-          const matchedPin = nextBuilt.hotspots.find(
-            (h) => h.testId === hoveredHitIdRef.current,
-          );
-          if (matchedPin?.tooltipRu) {
-            setHoveredTooltip(matchedPin.tooltipRu);
-          }
-        }
-      });
+    return schedulePostUpdateProjection(currentState.activeZoomZone, nextBuilt);
+  }, [topologyKey]);
+
+  // 3B. Zero-rebuild synchronous in-place state sync for zone transitions, cables, latches, paste, cooler, CMOS & LEDs!
+  useLayoutEffect(() => {
+    const built = builtRef.current;
+    if (!built || builtTopologyKeyRef.current !== topologyKey) {
+      return;
     }
 
-    return () => {
-      if (projRafId) {
-        window.cancelAnimationFrame(projRafId);
-      }
-    };
+    const prevZone = lastAppliedZoneRef.current;
+    const nextZone = state.activeZoomZone;
+    lastAppliedZoneRef.current = nextZone;
+
+    // Smoothly animate mechanical insertion/removal while actively inspecting a close-up; snap cleanly on zone entry/overview!
+    const shouldAnimate = prevZone === nextZone && nextZone !== 'overview';
+    const result = built.applyRigState(state, shouldAnimate);
+
+    hotspotsVersionRef.current += 1;
+    lastProjKeyRef.current = '';
+    dirtyRef.current = true;
+    pinDirtyRef.current = true;
+    setHotspotsState({ zone: nextZone, items: result.hotspots });
+
+    return schedulePostUpdateProjection(nextZone, built);
   }, [
+    topologyKey,
     state.activeZoomZone,
-    state.motherboardId,
-    state.cpuId,
     state.cpuSeated,
     state.thermalPasteApplied,
-    state.coolerId,
     state.coolerMounted,
     state.cmosBatteryInstalled,
-    state.gpuId,
     state.gpuSeated,
-    state.psuId,
     state.ramSticks,
     state.drives,
     state.cables,
@@ -766,11 +952,12 @@ export function CaseScene3D({
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
-    const ndc = new THREE.Vector2(
+    const ndc = ndcRef.current;
+    ndc.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
-    const raycaster = new THREE.Raycaster();
+    const raycaster = raycasterRef.current;
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects(built.interactiveMeshes, true);
     for (const hit of hits) {
@@ -847,6 +1034,9 @@ export function CaseScene3D({
           );
           camStateRef.current.panH = clampedPan.panH;
           camStateRef.current.panV = clampedPan.panV;
+          camSettlingRef.current = true;
+          dirtyRef.current = true;
+          pinDirtyRef.current = true;
         } else {
           const clamped = clampOrbitAngles(
             drag.startYaw - dx * 0.0055,
@@ -855,36 +1045,56 @@ export function CaseScene3D({
           );
           camStateRef.current.orbitYaw = clamped.yaw;
           camStateRef.current.orbitPitch = clamped.pitch;
+          camSettlingRef.current = true;
+          dirtyRef.current = true;
+          pinDirtyRef.current = true;
         }
       }
       return;
     }
 
-    // Idle hover raycasting over 3D hardware
+    // rAF-throttled idle hover raycasting over 3D hardware (zero per-mousemove allocation)
     const target = event.target as HTMLElement | null;
     if (target?.closest('button')) return;
 
-    const picked = pickInteractiveAt(event.clientX, event.clientY);
-    if (picked) {
-      setHoveredHitId(picked.hitId);
-      setHoveredTooltip(
-        zoneRef.current === 'overview' ? null : (picked.tooltipRu ?? null),
-      );
-      if (picked.zoneHover) {
-        onHoverZoneRef.current(picked.zoneHover);
-      }
-    } else {
-      if (hoveredHitId !== null) setHoveredHitId(null);
-      if (hoveredTooltip !== null) setHoveredTooltip(null);
-      if (hoveredZone !== null) onHoverZoneRef.current(null);
+    pendingHoverRef.current = { x: event.clientX, y: event.clientY };
+    if (hoverRafRef.current === null) {
+      hoverRafRef.current = window.requestAnimationFrame(() => {
+        hoverRafRef.current = null;
+        const coords = pendingHoverRef.current;
+        if (!coords) return;
+        const picked = pickInteractiveAt(coords.x, coords.y);
+        if (picked) {
+          if (hoveredHitIdRef.current !== picked.hitId) {
+            setHoveredHitId(picked.hitId);
+          }
+          const nextTip =
+            zoneRef.current === 'overview' ? null : (picked.tooltipRu ?? null);
+          if (hoveredTooltipRef.current !== nextTip) {
+            setHoveredTooltip(nextTip);
+          }
+          if (picked.zoneHover && hoveredZoneRef.current !== picked.zoneHover) {
+            onHoverZoneRef.current(picked.zoneHover);
+          }
+        } else {
+          if (hoveredHitIdRef.current !== null) setHoveredHitId(null);
+          if (hoveredTooltipRef.current !== null) setHoveredTooltip(null);
+          if (hoveredZoneRef.current !== null) onHoverZoneRef.current(null);
+        }
+      });
     }
   };
 
   const handlePointerLeave = () => {
     lastPointerRef.current = null;
-    if (hoveredHitId !== null) setHoveredHitId(null);
-    if (hoveredTooltip !== null) setHoveredTooltip(null);
-    if (hoveredZone !== null) onHoverZoneRef.current(null);
+    pendingHoverRef.current = null;
+    if (hoverRafRef.current !== null) {
+      window.cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = null;
+    }
+    if (hoveredHitIdRef.current !== null) setHoveredHitId(null);
+    if (hoveredTooltipRef.current !== null) setHoveredTooltip(null);
+    if (hoveredZoneRef.current !== null) onHoverZoneRef.current(null);
   };
 
   const finishPointer = (event: ReactPointerEvent<HTMLDivElement>) => {

@@ -36,10 +36,14 @@ export interface BuiltMonitorScene {
   portRingMats: Record<MonitorInput, THREE.MeshStandardMaterial>;
   rearAnchors: MonitorRearAnchor[];
   interactiveMeshes: THREE.Object3D[];
-  updateDynamicState: (state: RigState) => void;
+  updateDynamicState: (state: RigState, animate?: boolean) => void;
+  stepAnimations: (dtSec: number) => boolean;
+  hasActiveAnimations: () => boolean;
   setHoveredHitId: (hitId: string | null, state: RigState) => void;
   dispose: () => void;
 }
+
+const monitorStaticTextureCache = new Map<string, THREE.CanvasTexture>();
 
 function createCanvasTexture(
   width: number,
@@ -66,9 +70,29 @@ function createCanvasTexture(
   return tex;
 }
 
+function getCachedCanvasTexture(
+  cacheKey: string,
+  width: number,
+  height: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') {
+    return null;
+  }
+  const existing = monitorStaticTextureCache.get(cacheKey);
+  if (existing) {
+    return existing;
+  }
+  const created = createCanvasTexture(width, height, draw);
+  if (created) {
+    monitorStaticTextureCache.set(cacheKey, created);
+  }
+  return created;
+}
+
 /** High-DPI authentic 3-slot female IEC C13 connector face for the unplugged monitor power plug */
 function createIecC13FaceTexture(): THREE.CanvasTexture | null {
-  return createCanvasTexture(512, 384, (ctx, w, h) => {
+  return getCachedCanvasTexture('monitor:iec-c13-face:512x384', 512, 384, (ctx, w, h) => {
     ctx.fillStyle = '#181d25';
     ctx.fillRect(0, 0, w, h);
 
@@ -109,7 +133,7 @@ function createIecC13FaceTexture(): THREE.CanvasTexture | null {
 
 /** High-DPI matte badge label printed on the unplugged 220V IEC C13 monitor power plug */
 function createPowerPlugBadgeTexture(): THREE.CanvasTexture | null {
-  return createCanvasTexture(512, 320, (ctx, w, h) => {
+  return getCachedCanvasTexture('monitor:iec-c13-badge:512x320', 512, 320, (ctx, w, h) => {
     ctx.fillStyle = '#1d222b';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = 'rgba(226, 232, 240, 0.36)';
@@ -136,7 +160,7 @@ function createPowerPlugBadgeTexture(): THREE.CanvasTexture | null {
 function createDigitalPortInteriorTexture(
   kind: 'HDMI' | 'DisplayPort',
 ): THREE.CanvasTexture | null {
-  return createCanvasTexture(512, 192, (ctx, w, h) => {
+  return getCachedCanvasTexture(`monitor:port-interior:${kind}:512x192`, 512, 192, (ctx, w, h) => {
     ctx.fillStyle = '#070a0f';
     ctx.fillRect(0, 0, w, h);
 
@@ -170,7 +194,8 @@ function createRearSilkscreenTexture(
   portCoords: Record<MonitorInput, { x: number; y: number }>,
   iecCoord: { x: number; y: number },
 ): THREE.CanvasTexture | null {
-  return createCanvasTexture(2048, 1344, (ctx, w, h) => {
+  const cacheKey = `monitor:rear-silkscreen:${housingWidth.toFixed(3)}:${housingHeight.toFixed(3)}:${housingCenterY.toFixed(3)}:${portCoords.HDMI.x},${portCoords.HDMI.y}:${portCoords.DisplayPort.x},${portCoords.DisplayPort.y}:${iecCoord.x},${iecCoord.y}`;
+  return getCachedCanvasTexture(cacheKey, 2048, 1344, (ctx, w, h) => {
     // Deep matte graphite-slate enclosure for maximum contrast with razor-sharp white typography
     ctx.fillStyle = '#222831';
     ctx.fillRect(0, 0, w, h);
@@ -583,20 +608,6 @@ export function updateMonitorScreenTexture(
   built.screenTexture.needsUpdate = true;
 }
 
-function createTube(
-  points: THREE.Vector3[],
-  radius: number,
-  material: THREE.Material,
-  trackGeom: <T extends THREE.BufferGeometry>(g: T) => T,
-  tubularSegments = 24,
-): THREE.Mesh {
-  const curve = new THREE.CatmullRomCurve3(points);
-  const geom = trackGeom(
-    new THREE.TubeGeometry(curve, tubularSegments, radius, 12, false),
-  );
-  return new THREE.Mesh(geom, material);
-}
-
 function tagInteractive(
   obj: THREE.Object3D,
   hitId: string,
@@ -613,8 +624,6 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const textures: THREE.Texture[] = [];
-  const dynamicGeometries: THREE.BufferGeometry[] = [];
-  const dynamicAcGeometries: THREE.BufferGeometry[] = [];
   const interactiveMeshes: THREE.Object3D[] = [];
 
   const trackGeom = <T extends THREE.BufferGeometry>(g: T): T => {
@@ -736,8 +745,11 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   desk.position.set(0, MONITOR_STAND_GEOMETRY.deskY, 0);
   root.add(desk);
 
-  const shadowTex = trackTex(
-    createCanvasTexture(256, 256, (ctx, w, h) => {
+  const shadowTex = getCachedCanvasTexture(
+    'monitor:desk-shadow:256x256',
+    256,
+    256,
+    (ctx, w, h) => {
       const grad = ctx.createRadialGradient(
         w / 2,
         h / 2,
@@ -751,7 +763,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       grad.addColorStop(1, 'rgba(24, 27, 32, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
-    }),
+    },
   );
   const shadowMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -1097,14 +1109,12 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   };
   const iecCoord = { x: -0.72, y: -0.1 };
 
-  const rearSilkTex = trackTex(
-    createRearSilkscreenTexture(
-      H.rearHousingWidth - 0.06,
-      H.rearHousingHeight - 0.06,
-      H.rearHousingCenterY,
-      portCoords,
-      iecCoord,
-    ),
+  const rearSilkTex = createRearSilkscreenTexture(
+    H.rearHousingWidth - 0.06,
+    H.rearHousingHeight - 0.06,
+    H.rearHousingCenterY,
+    portCoords,
+    iecCoord,
   );
   // Matte low-metalness surface prevents specular glare from washing out crisp silkscreen typography
   const rearSilkMat = trackMat(
@@ -1172,7 +1182,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     rearFaceZ - 0.018,
   );
 
-  const hdmiInnerTex = trackTex(createDigitalPortInteriorTexture('HDMI'));
+  const hdmiInnerTex = createDigitalPortInteriorTexture('HDMI');
   const matHdmiInner = trackMat(
     new THREE.MeshStandardMaterial({
       ...(hdmiInnerTex ? { map: hdmiInnerTex } : {}),
@@ -1182,7 +1192,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     }),
   );
 
-  const dpInnerTex = trackTex(createDigitalPortInteriorTexture('DisplayPort'));
+  const dpInnerTex = createDigitalPortInteriorTexture('DisplayPort');
   const matDpInner = trackMat(
     new THREE.MeshStandardMaterial({
       ...(dpInnerTex ? { map: dpInnerTex } : {}),
@@ -1390,7 +1400,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
   tagInteractive(acBayGroup, 'monitor-3d-ac-cord', toggleMonitorPowerAction);
   interactiveMeshes.push(acBayGroup);
 
-  // Shared materials for the dynamic plugged/unplugged 220V IEC C13 power cord
+  // Shared materials for the animated plugged/unplugged 220V IEC C13 power cord
   const matAcPlugBody = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x252b34,
@@ -1409,7 +1419,24 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       metalness: 0.82,
     }),
   );
-  const c13FaceTex = trackTex(createIecC13FaceTexture());
+  // Permanent 3 gleaming brass prongs inside the recessed IEC C14 cavity:
+  // enclosed naturally when C13 plug is seated, revealed smoothly as plug slides out along -Z!
+  const prongCoords: Array<[number, number, number]> = [
+    [iecCoord.x + 0.088, iecCoord.y - 0.028, 0.072], // Neutral (viewer left)
+    [iecCoord.x, iecCoord.y + 0.042, 0.08], // Earth (top center)
+    [iecCoord.x - 0.088, iecCoord.y - 0.028, 0.072], // Live (viewer right)
+  ];
+  for (const [px, py, pLen] of prongCoords) {
+    const prong = new THREE.Mesh(
+      trackGeom(new THREE.BoxGeometry(0.028, 0.098, pLen)),
+      matBrassProng,
+    );
+    prong.position.set(px, py, rearFaceZ - 0.062);
+    tagInteractive(prong, 'monitor-3d-ac-cord', toggleMonitorPowerAction);
+    acBayGroup.add(prong);
+  }
+
+  const c13FaceTex = createIecC13FaceTexture();
   const matC13Face = trackMat(
     new THREE.MeshStandardMaterial({
       ...(c13FaceTex ? { map: c13FaceTex } : {}),
@@ -1418,7 +1445,7 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       metalness: 0.08,
     }),
   );
-  const c13BadgeTex = trackTex(createPowerPlugBadgeTexture());
+  const c13BadgeTex = createPowerPlugBadgeTexture();
   const matC13Badge = trackMat(
     new THREE.MeshStandardMaterial({
       ...(c13BadgeTex ? { map: c13BadgeTex } : {}),
@@ -1428,293 +1455,411 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     }),
   );
 
+  // Persistent animated C13 plug + trailing AC power cord (zero teardown/rebuild stutter!)
   const acCordGroup = new THREE.Group();
   turntable.add(acCordGroup);
   interactiveMeshes.push(acCordGroup);
 
-  let lastAcPowerKey: string | null = null;
-  const rebuildAcCord = (state: RigState) => {
-    const plugged = state.monitor.powerOn;
-    const nextKey = plugged ? 'plugged' : 'unplugged';
-    if (nextKey === lastAcPowerKey) {
-      return;
-    }
-    lastAcPowerKey = nextKey;
+  const acPlugPivot = new THREE.Group();
+  acCordGroup.add(acPlugPivot);
 
-    while (acCordGroup.children.length > 0) {
-      acCordGroup.remove(acCordGroup.children[0]);
-    }
-    for (const dg of dynamicAcGeometries) {
-      dg.dispose();
-    }
-    dynamicAcGeometries.length = 0;
+  // Molded matte-black IEC C13 housing (+Z mating face inserts into IEC C14 cavity)
+  const acPlugBodyMesh = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.3, 0.22, 0.24)),
+    matAcPlugBody,
+  );
+  acPlugPivot.add(acPlugBodyMesh);
 
-    const trackAcGeom = <T extends THREE.BufferGeometry>(g: T): T => {
-      dynamicAcGeometries.push(g);
-      return g;
-    };
+  // Crisp 3-slot female IEC C13 contact face on the +Z mating face
+  const c13FacePlane = new THREE.Mesh(
+    trackGeom(new THREE.PlaneGeometry(0.28, 0.205)),
+    matC13Face,
+  );
+  c13FacePlane.position.set(0, 0, 0.121);
+  c13FacePlane.quaternion.setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(-1, 0, 0),
+      new THREE.Vector3(0, -1, 0),
+      new THREE.Vector3(0, 0, 1),
+    ),
+  );
+  acPlugPivot.add(c13FacePlane);
 
-    if (plugged) {
-      // Sculpted matte-black IEC C13 power plug seated firmly inside the octagonal 220V IEC C14 socket
-      const c13Plug = new THREE.Mesh(
-        trackAcGeom(createOctagonGeometry(0.32, 0.23, 0.056, 0.145)),
-        matAcPlugBody,
-      );
-      c13Plug.position.set(iecCoord.x, iecCoord.y, rearFaceZ - 0.112);
-      acCordGroup.add(c13Plug);
+  // Crisp '220V IEC C13' badge on the +Y top side (faces rear camera directly when unplugged hanging!)
+  const c13BadgePlane = new THREE.Mesh(
+    trackGeom(new THREE.PlaneGeometry(0.27, 0.2)),
+    matC13Badge,
+  );
+  c13BadgePlane.position.set(0, 0.112, 0);
+  c13BadgePlane.quaternion.setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(-1, 0, 0),
+      new THREE.Vector3(0, 0, 1),
+      new THREE.Vector3(0, 1, 0),
+    ),
+  );
+  acPlugPivot.add(c13BadgePlane);
 
-      // Molded ribbed strain-relief collar
-      for (let r = 0; r < 3; r += 1) {
-        const rib = new THREE.Mesh(
-          trackAcGeom(
-            new THREE.BoxGeometry(
-              0.165 - r * 0.018,
-              0.135 - r * 0.014,
-              0.022,
-            ),
-          ),
-          matCaseTrim,
-        );
-        rib.position.set(
-          iecCoord.x,
-          iecCoord.y,
-          rearFaceZ - 0.194 - r * 0.026,
-        );
-        acCordGroup.add(rib);
-      }
+  // Molded rear collar & 3 ribbed strain-relief fins pointing along -Z into the AC cable
+  const acCollarMesh = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.22, 0.16, 0.045)),
+    matCaseTrim,
+  );
+  acCollarMesh.position.set(0, 0, -0.142);
+  acPlugPivot.add(acCollarMesh);
 
-      const acCord = createTube(
-        [
-          new THREE.Vector3(iecCoord.x, iecCoord.y, rearFaceZ - 0.255),
-          new THREE.Vector3(iecCoord.x - 0.06, -0.46, rearFaceZ - 0.36),
-          new THREE.Vector3(iecCoord.x - 0.14, -1.42, -0.68),
-          new THREE.Vector3(iecCoord.x - 0.2, S.deskY + 0.045, -0.82),
-        ],
-        0.039,
-        matWireBlack,
-        trackAcGeom,
-      );
-      acCordGroup.add(acCord);
+  for (let r = 0; r < 3; r += 1) {
+    const rib = new THREE.Mesh(
+      trackGeom(
+        new THREE.BoxGeometry(
+          0.155 - r * 0.018,
+          0.125 - r * 0.014,
+          0.022,
+        ),
+      ),
+      matCaseTrim,
+    );
+    rib.position.set(0, 0, -0.178 - r * 0.028);
+    acPlugPivot.add(rib);
+  }
 
-      // Generous hitbox around plugged C13 boot & upper cord
-      const pluggedHit = new THREE.Mesh(
-        trackAcGeom(new THREE.BoxGeometry(0.42, 0.44, 0.34)),
-        matHitProxy,
-      );
-      pluggedHit.position.set(iecCoord.x, iecCoord.y - 0.06, rearFaceZ - 0.2);
-      acCordGroup.add(pluggedHit);
-    } else {
-      // EMPTY IEC C14 SOCKET: 3 unmistakable gleaming vertical flat brass prongs protruding inside!
-      const prongCoords: Array<[number, number, number]> = [
-        [iecCoord.x + 0.088, iecCoord.y - 0.028, 0.072], // Neutral (viewer left)
-        [iecCoord.x, iecCoord.y + 0.042, 0.08], // Earth (top center)
-        [iecCoord.x - 0.088, iecCoord.y - 0.028, 0.072], // Live (viewer right)
-      ];
-      for (const [px, py, pLen] of prongCoords) {
-        const prong = new THREE.Mesh(
-          trackAcGeom(new THREE.BoxGeometry(0.028, 0.098, pLen)),
-          matBrassProng,
-        );
-        prong.position.set(px, py, rearFaceZ - 0.062);
-        acCordGroup.add(prong);
-      }
+  // Moving generous hitbox riding with the C13 plug so clicking works in plugged, hanging & mid-flight states
+  const acPlugHit = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.52, 0.48, 0.44)),
+    matHitProxy,
+  );
+  acPlugHit.position.set(0, 0, -0.05);
+  acPlugPivot.add(acPlugHit);
 
-      // UNPLUGGED IEC C13 POWER PLUG hanging clearly right below the empty socket inside the 180° frame!
-      const loosePlug = new THREE.Group();
-      loosePlug.position.set(iecCoord.x - 0.04, -0.68, rearFaceZ - 0.22);
-      // Tilt +Y (3-slot female face) toward rear camera (-Z) & slightly inward toward empty socket
-      loosePlug.rotation.set(-0.5, 0, -0.14);
-      acCordGroup.add(loosePlug);
+  // Dynamic single trailing AC cord mesh (TubeGeometry updated only when plug moves)
+  let acCordGeometry: THREE.BufferGeometry = new THREE.BufferGeometry();
+  const acCordMesh = new THREE.Mesh(acCordGeometry, matWireBlack);
+  acCordGroup.add(acCordMesh);
 
-      // Plug body: +Y shows 3-slot female IEC C13 face, -Z shows crisp '220V IEC C13' matte badge!
-      const plugBody = new THREE.Mesh(
-        trackAcGeom(new THREE.BoxGeometry(0.3, 0.29, 0.22)),
-        [
-          matAcPlugBody,
-          matAcPlugBody,
-          matC13Face,
-          matAcPlugBody,
-          matAcPlugBody,
-          matC13Badge,
-        ],
-      );
-      loosePlug.add(plugBody);
+  tagInteractive(acCordGroup, 'monitor-3d-ac-cord', toggleMonitorPowerAction);
 
-      // Molded lower collar & ribbed strain relief pointing downward into heavy black AC cord
-      const collar = new THREE.Mesh(
-        trackAcGeom(new THREE.BoxGeometry(0.24, 0.06, 0.17)),
-        matCaseTrim,
-      );
-      collar.position.set(0, -0.17, 0);
-      loosePlug.add(collar);
-
-      for (let r = 0; r < 3; r += 1) {
-        const rib = new THREE.Mesh(
-          trackAcGeom(
-            new THREE.BoxGeometry(
-              0.15 - r * 0.018,
-              0.024,
-              0.12 - r * 0.014,
-            ),
-          ),
-          matCaseTrim,
-        );
-        rib.position.set(0, -0.215 - r * 0.028, 0);
-        loosePlug.add(rib);
-      }
-
-      // Compute exact world/turntable start point at the base of the strain-relief boot
-      const cordStart = new THREE.Vector3(0, -0.285, 0)
-        .applyEuler(loosePlug.rotation)
-        .add(loosePlug.position);
-
-      const looseAcCord = createTube(
-        [
-          cordStart,
-          new THREE.Vector3(
-            cordStart.x - 0.05,
-            cordStart.y - 0.28,
-            cordStart.z - 0.08,
-          ),
-          new THREE.Vector3(iecCoord.x - 0.18, -1.52, -0.68),
-          new THREE.Vector3(iecCoord.x - 0.24, S.deskY + 0.045, -0.84),
-        ],
-        0.039,
-        matWireBlack,
-        trackAcGeom,
-      );
-      acCordGroup.add(looseAcCord);
-
-      // Generous invisible hitbox covering the entire hanging unplugged C13 plug & neck!
-      const looseHit = new THREE.Mesh(
-        trackAcGeom(new THREE.BoxGeometry(0.56, 0.52, 0.42)),
-        matHitProxy,
-      );
-      looseHit.position.set(iecCoord.x - 0.04, -0.68, rearFaceZ - 0.22);
-      acCordGroup.add(looseHit);
-    }
-
-    tagInteractive(acCordGroup, 'monitor-3d-ac-cord', toggleMonitorPowerAction);
-  };
-
-  // ==================== 6. REALISTIC PORT-SPECIFIC VIDEO CABLE GROUP ====================
+  // ==================== 6. ANIMATED PORT-SPECIFIC VIDEO CABLE GROUP ====================
   const cableGroup = new THREE.Group();
   turntable.add(cableGroup);
   interactiveMeshes.push(cableGroup);
 
-  let lastCableKey = '';
-  const rebuildCable = (state: RigState) => {
+  const videoPlugPivot = new THREE.Group();
+  cableGroup.add(videoPlugPivot);
+
+  const videoHoodMesh = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.26, 0.125, 0.19)),
+    matPlugDark,
+  );
+  videoHoodMesh.position.set(0, 0, -0.095);
+  videoPlugPivot.add(videoHoodMesh);
+
+  const videoCollarMesh = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.22, 0.092, 0.032)),
+    matGold,
+  );
+  videoCollarMesh.position.set(0, 0, -0.005);
+  videoPlugPivot.add(videoCollarMesh);
+
+  // Silver DisplayPort push-latch button (shown smoothly when DisplayPort cable is active)
+  const videoDpLatchMesh = new THREE.Mesh(
+    trackGeom(new THREE.BoxGeometry(0.115, 0.03, 0.09)),
+    matChrome,
+  );
+  videoDpLatchMesh.position.set(0, 0.07, -0.09);
+  videoPlugPivot.add(videoDpLatchMesh);
+
+  const videoSleeveMesh = new THREE.Mesh(
+    trackGeom(new THREE.CylinderGeometry(0.044, 0.036, 0.08, 12)),
+    matCaseTrim,
+  );
+  videoSleeveMesh.rotation.x = Math.PI / 2;
+  videoSleeveMesh.position.set(0, 0, -0.22);
+  videoPlugPivot.add(videoSleeveMesh);
+
+  let videoCordGeometry: THREE.BufferGeometry = new THREE.BufferGeometry();
+  const videoCordMesh = new THREE.Mesh(videoCordGeometry, matWireBlack);
+  cableGroup.add(videoCordMesh);
+
+  // ==================== 7. SMOOTH ~260ms CUBIC EASE-OUT ANIMATION ENGINE ====================
+  const ANIM_CABLE_DURATION = 0.26;
+  const ANIM_RING_DURATION = 0.22;
+
+  const easeOutCubic = (t: number): number => {
+    const c = Math.max(0, Math.min(1, t));
+    return 1 - (1 - c) ** 3;
+  };
+  const lerpNum = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+  interface ScalarTrack {
+    from: number;
+    to: number;
+    current: number;
+    elapsed: number;
+    duration: number;
+    active: boolean;
+  }
+
+  const createTrack = (initial: number, duration: number): ScalarTrack => ({
+    from: initial,
+    to: initial,
+    current: initial,
+    elapsed: duration,
+    duration,
+    active: false,
+  });
+
+  const setTrackTarget = (
+    track: ScalarTrack,
+    target: number,
+    animate: boolean,
+    baseDuration: number,
+  ): boolean => {
+    if (!animate) {
+      const changed =
+        Math.abs(track.current - target) > 1e-5 || track.active || track.to !== target;
+      track.from = target;
+      track.to = target;
+      track.current = target;
+      track.elapsed = baseDuration;
+      track.duration = baseDuration;
+      track.active = false;
+      return changed;
+    }
+    if (Math.abs(track.to - target) < 1e-5 && (track.active || Math.abs(track.current - target) < 1e-5)) {
+      return false;
+    }
+    const dist = Math.abs(target - track.current);
+    if (dist < 1e-5) {
+      track.from = target;
+      track.to = target;
+      track.current = target;
+      track.elapsed = baseDuration;
+      track.duration = baseDuration;
+      track.active = false;
+      return false;
+    }
+    track.from = track.current;
+    track.to = target;
+    track.elapsed = 0;
+    track.duration = Math.max(0.09, baseDuration * Math.min(1, dist));
+    track.active = true;
+    return true;
+  };
+
+  const advanceTrack = (track: ScalarTrack, dtSec: number): boolean => {
+    if (!track.active) return false;
+    track.elapsed += dtSec;
+    if (track.elapsed >= track.duration) {
+      track.current = track.to;
+      track.from = track.to;
+      track.elapsed = track.duration;
+      track.active = false;
+    } else {
+      const u = easeOutCubic(track.elapsed / track.duration);
+      track.current = lerpNum(track.from, track.to, u);
+    }
+    return true;
+  };
+
+  // Scratch vectors reused across animation frames (zero GC pressure!)
+  const tmpExitLocal = new THREE.Vector3();
+  const tmpExitWorld = new THREE.Vector3();
+  const tmpColor = new THREE.Color();
+  const tmpEmissive = new THREE.Color();
+  const colRingOff = new THREE.Color(0x2b323c);
+  const colRingSelected = new THREE.Color(0xd99626);
+  const colRingHover = new THREE.Color(0xf59e0b);
+  const colLedOff = new THREE.Color(0x374151);
+  const colLedOn = new THREE.Color(0x22c55e);
+  const colLedEmissiveOn = new THREE.Color(0x16a34a);
+  const colBlack = new THREE.Color(0x000000);
+
+  const initialVideoPlugged = initialState.cables.monitorCable.target !== 'none' ? 1 : 0;
+  const initialVideoPort: MonitorInput =
+    initialState.cables.monitorCable.port ?? initialState.monitor.inputSource;
+  const initialPortBlend = initialVideoPort === 'DisplayPort' ? 1 : 0;
+
+  const acPlugTrack = createTrack(initialState.monitor.powerOn ? 1 : 0, ANIM_CABLE_DURATION);
+  const videoPlugTrack = createTrack(initialVideoPlugged, ANIM_CABLE_DURATION);
+  const videoPortTrack = createTrack(initialPortBlend, ANIM_CABLE_DURATION);
+  const videoArcTrack = createTrack(1, ANIM_CABLE_DURATION);
+  const hdmiGlowTrack = createTrack(
+    initialState.monitor.inputSource === 'HDMI' ? 1 : 0,
+    ANIM_RING_DURATION,
+  );
+  const dpGlowTrack = createTrack(
+    initialState.monitor.inputSource === 'DisplayPort' ? 1 : 0,
+    ANIM_RING_DURATION,
+  );
+
+  let appliedAcProgress = -1;
+  let appliedVideoKey = '';
+  let lastVideoInteractiveKey = '';
+
+  const applyAcCordPose = (progress: number) => {
+    const p = Math.max(0, Math.min(1, progress));
+    if (Math.abs(p - appliedAcProgress) < 1e-5) return;
+    appliedAcProgress = p;
+
+    if (p >= 0.65) {
+      // Phase 1: Straight axial slide straight out of / into the 3 brass IEC C14 prongs
+      const s = (1 - p) / 0.35;
+      acPlugPivot.position.set(
+        iecCoord.x,
+        iecCoord.y,
+        lerpNum(rearFaceZ - 0.14, rearFaceZ - 0.34, s),
+      );
+      acPlugPivot.rotation.set(0, 0, 0);
+    } else {
+      // Phase 2: Smooth gravity arc down to hanging unplugged pose showing 3-slot C13 face & 220V badge
+      const s = (0.65 - p) / 0.65;
+      acPlugPivot.position.set(
+        lerpNum(iecCoord.x, iecCoord.x - 0.04, s),
+        lerpNum(iecCoord.y, -0.68, s),
+        lerpNum(rearFaceZ - 0.34, rearFaceZ - 0.24, s) - Math.sin(Math.PI * s) * 0.06,
+      );
+      acPlugPivot.rotation.set(lerpNum(0, -2.02, s), 0, lerpNum(0, -0.14, s));
+    }
+
+    // Smooth emerald rear power SMD LED ramp as plug engages brass prongs
+    const ledFactor = Math.max(0, Math.min(1, (p - 0.5) * 2));
+    tmpColor.copy(colLedOff).lerp(colLedOn, ledFactor);
+    iecLedMat.color.copy(tmpColor);
+    tmpEmissive.copy(colBlack).lerp(colLedEmissiveOn, ledFactor);
+    iecLedMat.emissive.copy(tmpEmissive);
+    iecLedMat.emissiveIntensity = 0.9 * ledFactor;
+
+    // Update trailing AC power cord curve smoothly from the strain-relief base
+    tmpExitLocal.set(0, 0, -0.25);
+    tmpExitWorld
+      .copy(tmpExitLocal)
+      .applyEuler(acPlugPivot.rotation)
+      .add(acPlugPivot.position);
+
+    const curve = new THREE.CatmullRomCurve3([
+      tmpExitWorld.clone(),
+      new THREE.Vector3(
+        lerpNum(tmpExitWorld.x - 0.05, iecCoord.x - 0.06, p),
+        lerpNum(tmpExitWorld.y - 0.26, -0.48, p),
+        lerpNum(tmpExitWorld.z - 0.08, rearFaceZ - 0.42, p),
+      ),
+      new THREE.Vector3(
+        lerpNum(iecCoord.x - 0.18, iecCoord.x - 0.14, p),
+        lerpNum(-1.52, -1.42, p),
+        -0.68,
+      ),
+      new THREE.Vector3(
+        lerpNum(iecCoord.x - 0.24, iecCoord.x - 0.2, p),
+        S.deskY + 0.045,
+        lerpNum(-0.84, -0.82, p),
+      ),
+    ]);
+    const nextGeom = new THREE.TubeGeometry(curve, 16, 0.039, 8, false);
+    acCordMesh.geometry = nextGeom;
+    acCordGeometry.dispose();
+    acCordGeometry = nextGeom;
+  };
+
+  const applyVideoCablePose = (
+    plugProgress: number,
+    portBlend: number,
+    switchArc: number,
+  ) => {
+    const p = Math.max(0, Math.min(1, plugProgress));
+    const b = Math.max(0, Math.min(1, portBlend));
+    const a = Math.max(0, Math.min(1, switchArc));
+    const key = `${p.toFixed(4)}:${b.toFixed(4)}:${a.toFixed(4)}`;
+    if (key === appliedVideoKey) return;
+    appliedVideoKey = key;
+
+    const sockX = lerpNum(
+      portSocketPositions.HDMI.x,
+      portSocketPositions.DisplayPort.x,
+      b,
+    );
+    const sockY = lerpNum(
+      portSocketPositions.HDMI.y,
+      portSocketPositions.DisplayPort.y,
+      b,
+    );
+    const sockZ = portSocketPositions.HDMI.z;
+
+    // Graceful pull-out → vertical glide → slide-in arc when switching HDMI ↔ DisplayPort
+    const switchPullZ = -0.26 * Math.sin(Math.PI * a) * p;
+
+    if (p >= 0.65) {
+      const s = (1 - p) / 0.35;
+      videoPlugPivot.position.set(
+        sockX,
+        sockY,
+        lerpNum(sockZ, sockZ - 0.24, s) + switchPullZ,
+      );
+      videoPlugPivot.rotation.set(0, 0, 0);
+    } else {
+      const s = (0.65 - p) / 0.65;
+      videoPlugPivot.position.set(
+        lerpNum(sockX, 0.96, s),
+        lerpNum(sockY, S.deskY + 0.07, s),
+        lerpNum(sockZ - 0.24, -0.5, s) - Math.sin(Math.PI * s) * 0.08,
+      );
+      videoPlugPivot.rotation.set(0, lerpNum(0, -0.35, s), 0);
+    }
+
+    videoDpLatchMesh.visible = b > 0.5 && p > 0.25;
+
+    // Update trailing video cable tube seamlessly from the moving strain-relief sleeve
+    tmpExitLocal.set(0, 0, -0.245);
+    tmpExitWorld
+      .copy(tmpExitLocal)
+      .applyEuler(videoPlugPivot.rotation)
+      .add(videoPlugPivot.position);
+
+    const curve = new THREE.CatmullRomCurve3([
+      tmpExitWorld.clone(),
+      new THREE.Vector3(
+        lerpNum(tmpExitWorld.x + 0.14, tmpExitWorld.x - 0.14, p),
+        lerpNum(S.deskY + 0.055, tmpExitWorld.y - 0.18, p),
+        lerpNum(tmpExitWorld.z - 0.12, tmpExitWorld.z - 0.18, p),
+      ),
+      new THREE.Vector3(
+        lerpNum(1.22, 0.32, p),
+        lerpNum(S.deskY + 0.04, -1.42, p),
+        lerpNum(-0.88, -0.68, p),
+      ),
+      new THREE.Vector3(
+        lerpNum(1.42, 0.42, p),
+        S.deskY + 0.04,
+        lerpNum(-0.98, -0.82, p),
+      ),
+    ]);
+    const nextGeom = new THREE.TubeGeometry(curve, 16, 0.033, 8, false);
+    videoCordMesh.geometry = nextGeom;
+    videoCordGeometry.dispose();
+    videoCordGeometry = nextGeom;
+  };
+
+  const syncVideoCableInteraction = (state: RigState) => {
     const target = state.cables.monitorCable.target;
     const port: MonitorInput =
       state.cables.monitorCable.port ?? state.monitor.inputSource;
-    const nextKey = `${target}:${port}`;
-    if (nextKey === lastCableKey) {
-      return;
-    }
-    lastCableKey = nextKey;
+    const nextKey = target === 'none' ? 'none' : port;
+    if (nextKey === lastVideoInteractiveKey) return;
+    lastVideoInteractiveKey = nextKey;
 
-    while (cableGroup.children.length > 0) {
-      cableGroup.remove(cableGroup.children[0]);
-    }
-    for (const dg of dynamicGeometries) {
-      dg.dispose();
-    }
-    dynamicGeometries.length = 0;
-
-    const trackDynamicGeom = <T extends THREE.BufferGeometry>(g: T): T => {
-      dynamicGeometries.push(g);
-      return g;
-    };
-
-    if (target !== 'none') {
-      const sock = portSocketPositions[port] ?? portSocketPositions.HDMI;
-
-      // Sleek molded HDMI / DisplayPort plug with gold collar & ribbed grip
-      const hood = new THREE.Mesh(
-        trackDynamicGeom(new THREE.BoxGeometry(0.26, 0.125, 0.19)),
-        matPlugDark,
-      );
-      hood.position.set(sock.x, sock.y, sock.z - 0.095);
-      cableGroup.add(hood);
-
-      const collar = new THREE.Mesh(
-        trackDynamicGeom(new THREE.BoxGeometry(0.22, 0.092, 0.032)),
-        matGold,
-      );
-      collar.position.set(sock.x, sock.y, sock.z - 0.005);
-      cableGroup.add(collar);
-
-      if (port === 'DisplayPort') {
-        // Silver DisplayPort mechanical push-latch button on top of plug hood
-        const latchBtn = new THREE.Mesh(
-          trackDynamicGeom(new THREE.BoxGeometry(0.115, 0.03, 0.09)),
-          matChrome,
-        );
-        latchBtn.position.set(sock.x, sock.y + 0.07, sock.z - 0.09);
-        cableGroup.add(latchBtn);
-      }
-
-      // Strain-relief sleeve
-      const sleeve = new THREE.Mesh(
-        trackDynamicGeom(new THREE.CylinderGeometry(0.044, 0.036, 0.08, 12)),
-        matCaseTrim,
-      );
-      sleeve.rotation.x = Math.PI / 2;
-      sleeve.position.set(sock.x, sock.y, sock.z - 0.22);
-      cableGroup.add(sleeve);
-
-      // Route cable slightly toward the center neck channel so lower ports stay completely visible!
-      const vCable = createTube(
-        [
-          new THREE.Vector3(sock.x, sock.y, sock.z - 0.24),
-          new THREE.Vector3(sock.x - 0.14, sock.y - 0.18, sock.z - 0.4),
-          new THREE.Vector3(0.32, -1.42, -0.68),
-          new THREE.Vector3(0.42, S.deskY + 0.04, -0.82),
-        ],
-        0.033,
-        matWireBlack,
-        trackDynamicGeom,
-      );
-      cableGroup.add(vCable);
-
-      // Allow clicking the plugged cable directly to select that monitor input as well
+    if (target === 'none') {
+      cableGroup.traverse((child) => {
+        delete child.userData.hitId;
+        delete child.userData.action;
+      });
+    } else {
       tagInteractive(cableGroup, `monitor-3d-port-${port}`, {
         type: 'SET_MONITOR_INPUT',
         inputSource: port,
       });
-    } else {
-      // Unplugged molded plug resting cleanly below the video bay (clear of ports!)
-      const loosePlug = new THREE.Mesh(
-        trackDynamicGeom(new THREE.BoxGeometry(0.2, 0.11, 0.2)),
-        matPlugDark,
-      );
-      loosePlug.position.set(0.96, S.deskY + 0.07, -0.58);
-      loosePlug.rotation.y = -0.35;
-      cableGroup.add(loosePlug);
-
-      const looseTip = new THREE.Mesh(
-        trackDynamicGeom(new THREE.BoxGeometry(0.14, 0.075, 0.06)),
-        matGold,
-      );
-      looseTip.position.set(0.92, S.deskY + 0.07, -0.46);
-      looseTip.rotation.y = -0.35;
-      cableGroup.add(looseTip);
-
-      const looseWire = createTube(
-        [
-          new THREE.Vector3(1.0, S.deskY + 0.07, -0.68),
-          new THREE.Vector3(1.18, S.deskY + 0.04, -0.86),
-          new THREE.Vector3(1.42, S.deskY + 0.04, -0.98),
-        ],
-        0.032,
-        matWireBlack,
-        trackDynamicGeom,
-      );
-      cableGroup.add(looseWire);
     }
   };
 
-  // ==================== 7. METADATA REAR ANCHORS (FOR TOOLTIPS / DESCRIPTORS) ====================
+  // ==================== 8. METADATA REAR ANCHORS (FOR TOOLTIPS / DESCRIPTORS) ====================
   const descById = new Map(MONITOR_PORT_DESCRIPTORS.map((d) => [d.id, d]));
 
   const rearAnchors: MonitorRearAnchor[] = [
@@ -1756,26 +1901,29 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     },
   ];
 
-  // ==================== 8. IN-PLACE DYNAMIC STATE & HOVER UPDATER ====================
+  // ==================== 9. IN-PLACE DYNAMIC STATE, ANIMATION STEPPER & HOVER UPDATER ====================
   let currentHoveredHitId: string | null = null;
 
-  const applyPortHighlights = (state: RigState) => {
+  const applyPortHighlights = () => {
+    const glowByPort: Record<MonitorInput, number> = {
+      HDMI: hdmiGlowTrack.current,
+      DisplayPort: dpGlowTrack.current,
+    };
+
     for (const port of ['HDMI', 'DisplayPort'] as MonitorInput[]) {
       const mat = portRingMats[port];
-      const isSelected = state.monitor.inputSource === port;
       const isHovered = currentHoveredHitId === `monitor-3d-port-${port}`;
       if (isHovered) {
-        mat.color.setHex(0xf59e0b);
-        mat.emissive.setHex(0xf59e0b);
+        mat.color.copy(colRingHover);
+        mat.emissive.copy(colRingHover);
         mat.emissiveIntensity = 0.72;
-      } else if (isSelected) {
-        mat.color.setHex(0xd99626);
-        mat.emissive.setHex(0xd99626);
-        mat.emissiveIntensity = 0.48;
       } else {
-        mat.color.setHex(0x2b323c);
-        mat.emissive.setHex(0x000000);
-        mat.emissiveIntensity = 0;
+        const g = Math.max(0, Math.min(1, glowByPort[port]));
+        tmpColor.copy(colRingOff).lerp(colRingSelected, g);
+        mat.color.copy(tmpColor);
+        tmpEmissive.copy(colBlack).lerp(colRingSelected, g);
+        mat.emissive.copy(tmpEmissive);
+        mat.emissiveIntensity = 0.48 * g;
       }
     }
 
@@ -1787,11 +1935,49 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     matAcPlugBody.emissiveIntensity = acHovered ? 0.28 : 0;
   };
 
-  const updateDynamicState = (state: RigState) => {
+  const hasActiveAnimations = (): boolean =>
+    acPlugTrack.active ||
+    videoPlugTrack.active ||
+    videoPortTrack.active ||
+    videoArcTrack.active ||
+    hdmiGlowTrack.active ||
+    dpGlowTrack.active;
+
+  const stepAnimations = (dtSec: number): boolean => {
+    const dt = Math.max(0, dtSec);
+    if (!hasActiveAnimations()) {
+      return false;
+    }
+
+    const acMoved = advanceTrack(acPlugTrack, dt);
+    const vPlugMoved = advanceTrack(videoPlugTrack, dt);
+    const vPortMoved = advanceTrack(videoPortTrack, dt);
+    const vArcMoved = advanceTrack(videoArcTrack, dt);
+    const hdmiMoved = advanceTrack(hdmiGlowTrack, dt);
+    const dpMoved = advanceTrack(dpGlowTrack, dt);
+
+    if (acMoved) {
+      applyAcCordPose(acPlugTrack.current);
+    }
+    if (vPlugMoved || vPortMoved || vArcMoved) {
+      applyVideoCablePose(
+        videoPlugTrack.current,
+        videoPortTrack.current,
+        videoArcTrack.current,
+      );
+    }
+    if (hdmiMoved || dpMoved) {
+      applyPortHighlights();
+    }
+
+    return hasActiveAnimations();
+  };
+
+  const updateDynamicState = (state: RigState, animate = false) => {
     const hideSpoilers =
       state.mode === 'training' && !isFaultResolved(state);
 
-    // Front chin LED color
+    // Front chin LED color (zero spoilers when monitor AC cord is disconnected)
     if (!state.monitor.powerOn) {
       bezelLedMat.color.setHex(0x374151);
       bezelLedMat.emissive.setHex(0x000000);
@@ -1813,26 +1999,77 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
       bezelLedMat.emissiveIntensity = 0;
     }
 
-    // Subtle emerald rear SMD power indicator above the 220V IEC C14 inlet
-    if (state.monitor.powerOn) {
-      iecLedMat.color.setHex(0x22c55e);
-      iecLedMat.emissive.setHex(0x16a34a);
-      iecLedMat.emissiveIntensity = 0.9;
-    } else {
-      iecLedMat.color.setHex(0x374151);
-      iecLedMat.emissive.setHex(0x000000);
-      iecLedMat.emissiveIntensity = 0;
+    // Target 1: Pluggable 220V IEC C13 power cord + emerald rear power LED
+    const acTarget = state.monitor.powerOn ? 1 : 0;
+    setTrackTarget(acPlugTrack, acTarget, animate, ANIM_CABLE_DURATION);
+
+    // Target 2: Video cable plugged/unplugged + active port (HDMI=0, DisplayPort=1)
+    const videoTargetPlugged =
+      state.cables.monitorCable.target !== 'none' ? 1 : 0;
+    const videoPort: MonitorInput =
+      state.cables.monitorCable.port ?? state.monitor.inputSource;
+    const videoTargetPortBlend = videoPort === 'DisplayPort' ? 1 : 0;
+
+    const wasPlugged = videoPlugTrack.current > 0.5 || videoPlugTrack.to > 0.5;
+    const portChangedWhilePlugged =
+      animate &&
+      videoTargetPlugged === 1 &&
+      wasPlugged &&
+      Math.abs(videoPortTrack.to - videoTargetPortBlend) > 0.5;
+
+    setTrackTarget(videoPlugTrack, videoTargetPlugged, animate, ANIM_CABLE_DURATION);
+    setTrackTarget(
+      videoPortTrack,
+      videoTargetPortBlend,
+      animate && videoTargetPlugged === 1,
+      ANIM_CABLE_DURATION,
+    );
+
+    if (portChangedWhilePlugged) {
+      // Trigger smooth pull-out → vertical glide → slide-in arc between HDMI & DisplayPort
+      videoArcTrack.from = 0;
+      videoArcTrack.to = 1;
+      videoArcTrack.current = 0;
+      videoArcTrack.elapsed = 0;
+      videoArcTrack.duration = ANIM_CABLE_DURATION;
+      videoArcTrack.active = true;
+    } else if (!animate) {
+      videoArcTrack.from = 1;
+      videoArcTrack.to = 1;
+      videoArcTrack.current = 1;
+      videoArcTrack.elapsed = ANIM_CABLE_DURATION;
+      videoArcTrack.duration = ANIM_CABLE_DURATION;
+      videoArcTrack.active = false;
     }
 
-    applyPortHighlights(state);
-    rebuildAcCord(state);
-    rebuildCable(state);
+    // Target 3: Smooth monitor input port highlight rings (HDMI ↔ DisplayPort)
+    setTrackTarget(
+      hdmiGlowTrack,
+      state.monitor.inputSource === 'HDMI' ? 1 : 0,
+      animate,
+      ANIM_RING_DURATION,
+    );
+    setTrackTarget(
+      dpGlowTrack,
+      state.monitor.inputSource === 'DisplayPort' ? 1 : 0,
+      animate,
+      ANIM_RING_DURATION,
+    );
+
+    syncVideoCableInteraction(state);
+    applyAcCordPose(acPlugTrack.current);
+    applyVideoCablePose(
+      videoPlugTrack.current,
+      videoPortTrack.current,
+      videoArcTrack.current,
+    );
+    applyPortHighlights();
   };
 
-  const setHoveredHitId = (hitId: string | null, state: RigState) => {
+  const setHoveredHitId = (hitId: string | null, _state: RigState) => {
     if (currentHoveredHitId === hitId) return;
     currentHoveredHitId = hitId;
-    applyPortHighlights(state);
+    applyPortHighlights();
   };
 
   const built: BuiltMonitorScene = {
@@ -1852,16 +2089,19 @@ export function buildMonitorScene(initialState: RigState): BuiltMonitorScene {
     rearAnchors,
     interactiveMeshes,
     updateDynamicState,
+    stepAnimations,
+    hasActiveAnimations,
     setHoveredHitId,
     dispose: () => {
-      for (const dg of dynamicGeometries) dg.dispose();
-      for (const dg of dynamicAcGeometries) dg.dispose();
+      acCordGeometry.dispose();
+      videoCordGeometry.dispose();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
+      // Only instance-owned textures (screenTexture) are in `textures`; static rear textures stay cached!
       for (const t of textures) t.dispose();
     },
   };
 
-  updateDynamicState(initialState);
+  updateDynamicState(initialState, false);
   return built;
 }

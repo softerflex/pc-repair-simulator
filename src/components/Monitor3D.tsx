@@ -87,11 +87,55 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
   const yawRef = useRef<number>(0);
   yawRef.current = yawDeg;
 
+  const raycasterRef = useRef<THREE.Raycaster>(new THREE.Raycaster());
+  const ndcRef = useRef<THREE.Vector2>(new THREE.Vector2());
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingHoverPosRef = useRef<{ x: number; y: number } | null>(null);
+  const hoveredHitIdRef = useRef<string | null>(null);
+  hoveredHitIdRef.current = hoveredHitId;
+
+  const animRafRef = useRef<number | null>(null);
+  const animLastTsRef = useRef<number>(0);
+  const hasInitializedDynamicRef = useRef<boolean>(false);
+  const screenMirrorDirtyRef = useRef<boolean>(false);
+
   const stateRef = useRef(state);
   stateRef.current = state;
 
   const dispatchRef = useRef(dispatch);
   dispatchRef.current = dispatch;
+
+  // On-demand animation loop for smooth 3D rear cable & port transitions (0% idle CPU/GPU)
+  const ensureAnimationLoop = useCallback(() => {
+    if (animRafRef.current !== null) return;
+    const built = builtRef.current;
+    if (!built || !built.hasActiveAnimations()) return;
+
+    animLastTsRef.current = performance.now();
+    const tick = (now: number) => {
+      animRafRef.current = null;
+      const currentBuilt = builtRef.current;
+      if (!currentBuilt) return;
+      const dtSec = Math.min(
+        0.05,
+        Math.max(0.001, (now - animLastTsRef.current) / 1000),
+      );
+      animLastTsRef.current = now;
+      const stillActive = currentBuilt.stepAnimations(dtSec);
+      if (
+        rendererRef.current &&
+        sceneRef.current &&
+        cameraRef.current &&
+        webglReadyRef.current
+      ) {
+        rendererRef.current.render(sceneRef.current, cameraRef.current);
+      }
+      if (stillActive) {
+        animRafRef.current = window.requestAnimationFrame(tick);
+      }
+    };
+    animRafRef.current = window.requestAnimationFrame(tick);
+  }, []);
 
   const dragRef = useRef<{
     active: boolean;
@@ -143,6 +187,14 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
       if (built) {
         built.turntable.rotation.y = THREE.MathUtils.degToRad(targetYaw);
         built.turntable.updateMatrixWorld(true);
+        // Flush deferred 3D screen mirror canvas right before front HTML overlay fades past 55°
+        if (
+          screenMirrorDirtyRef.current &&
+          Math.abs(normalizeMonitorYaw(targetYaw)) >= 55
+        ) {
+          updateMonitorScreenTexture(built, stateRef.current);
+          screenMirrorDirtyRef.current = false;
+        }
       }
 
       // Position live interactive front overlay quad over the 3D screen + chin cavity
@@ -256,7 +308,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
                 textured.roughnessMap,
                 textured.bumpMap,
               ]) {
-                if (tex) {
+                if (tex && tex.anisotropy !== maxAniso) {
                   tex.anisotropy = maxAniso;
                   tex.needsUpdate = true;
                 }
@@ -345,6 +397,17 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     resizeObserver.observe(viewport);
 
     return () => {
+      if (animRafRef.current !== null) {
+        window.cancelAnimationFrame(animRafRef.current);
+        animRafRef.current = null;
+      }
+      if (hoverRafRef.current !== null) {
+        window.cancelAnimationFrame(hoverRafRef.current);
+        hoverRafRef.current = null;
+      }
+      pendingHoverPosRef.current = null;
+      hasInitializedDynamicRef.current = false;
+      screenMirrorDirtyRef.current = false;
       resizeObserver.disconnect();
       canvas.removeEventListener('webglcontextlost', handleContextLost, false);
       canvas.removeEventListener(
@@ -366,12 +429,21 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Update reusable screen CanvasTexture, LEDs, 220V AC cord & video cable in-place
+  // 2. Update screen mirror (deferred while front overlay is opaque), LEDs, AC cord & video cable
   useEffect(() => {
     const built = builtRef.current;
     if (!built) return;
-    updateMonitorScreenTexture(built, state);
-    built.updateDynamicState(state);
+    if (Math.abs(normalizeMonitorYaw(yawRef.current)) < 55) {
+      screenMirrorDirtyRef.current = true;
+    } else {
+      updateMonitorScreenTexture(built, state);
+      screenMirrorDirtyRef.current = false;
+    }
+
+    const shouldAnimate = hasInitializedDynamicRef.current;
+    hasInitializedDynamicRef.current = true;
+    built.updateDynamicState(state, shouldAnimate);
+
     if (
       rendererRef.current &&
       sceneRef.current &&
@@ -380,7 +452,11 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     ) {
       rendererRef.current.render(sceneRef.current, cameraRef.current);
     }
+    if (shouldAnimate && built.hasActiveAnimations()) {
+      ensureAnimationLoop();
+    }
   }, [
+    state.powerState,
     state.screenPhase,
     state.monitor.powerOn,
     state.monitor.inputSource,
@@ -389,6 +465,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     state.installedOsConfig,
     state.mode,
     state.activeFaultId,
+    ensureAnimationLoop,
   ]);
 
   // 3. Synchronize hover emissive highlight on 3D rear ports & AC power cord
@@ -426,13 +503,15 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
-    const ndc = new THREE.Vector2(
+    ndcRef.current.set(
       ((clientX - rect.left) / rect.width) * 2 - 1,
       -((clientY - rect.top) / rect.height) * 2 + 1,
     );
-    const raycaster = new THREE.Raycaster();
-    raycaster.setFromCamera(ndc, camera);
-    const hits = raycaster.intersectObjects(built.interactiveMeshes, true);
+    raycasterRef.current.setFromCamera(ndcRef.current, camera);
+    const hits = raycasterRef.current.intersectObjects(
+      built.interactiveMeshes,
+      true,
+    );
 
     for (const hit of hits) {
       if (!isObjectVisible(hit.object)) continue;
@@ -456,6 +535,12 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
     }
 
     event.preventDefault();
+
+    if (hoverRafRef.current !== null) {
+      window.cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = null;
+    }
+    pendingHoverPosRef.current = null;
 
     dragRef.current = {
       active: true,
@@ -494,14 +579,51 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
 
     const targetEl = event.target as HTMLElement | null;
     if (targetEl?.closest(NON_DRAG_INTERACTIVE_SELECTOR)) {
-      if (hoveredHitId !== null) setHoveredHitId(null);
+      if (hoverRafRef.current !== null) {
+        window.cancelAnimationFrame(hoverRafRef.current);
+        hoverRafRef.current = null;
+      }
+      pendingHoverPosRef.current = null;
+      if (hoveredHitIdRef.current !== null) {
+        hoveredHitIdRef.current = null;
+        setHoveredHitId(null);
+      }
       return;
     }
 
-    const picked = pickInteractiveAt(event.clientX, event.clientY);
-    if (picked) {
-      if (hoveredHitId !== picked.hitId) setHoveredHitId(picked.hitId);
-    } else if (hoveredHitId !== null) {
+    if (!isMonitorRearVisible(yawRef.current)) {
+      if (hoveredHitIdRef.current !== null) {
+        hoveredHitIdRef.current = null;
+        setHoveredHitId(null);
+      }
+      return;
+    }
+
+    pendingHoverPosRef.current = { x: event.clientX, y: event.clientY };
+    if (hoverRafRef.current === null) {
+      hoverRafRef.current = window.requestAnimationFrame(() => {
+        hoverRafRef.current = null;
+        const pos = pendingHoverPosRef.current;
+        pendingHoverPosRef.current = null;
+        if (!pos || dragRef.current.active) return;
+        const picked = pickInteractiveAt(pos.x, pos.y);
+        const nextHit = picked ? picked.hitId : null;
+        if (hoveredHitIdRef.current !== nextHit) {
+          hoveredHitIdRef.current = nextHit;
+          setHoveredHitId(nextHit);
+        }
+      });
+    }
+  };
+
+  const handlePointerLeave = () => {
+    if (hoverRafRef.current !== null) {
+      window.cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = null;
+    }
+    pendingHoverPosRef.current = null;
+    if (!dragRef.current.active && hoveredHitIdRef.current !== null) {
+      hoveredHitIdRef.current = null;
       setHoveredHitId(null);
     }
   };
@@ -569,6 +691,7 @@ export function Monitor3D({ state, dispatch }: Monitor3DProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={finishDrag}
         onPointerCancel={finishDrag}
+        onPointerLeave={handlePointerLeave}
       >
         <div
           ref={viewportRef}

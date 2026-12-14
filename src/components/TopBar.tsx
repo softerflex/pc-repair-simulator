@@ -36,22 +36,22 @@ export function TopBar({
         <div className="topbar-primary">
           <div className="topbar-brand">
             <span className="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
                 <rect
-                  x="3"
-                  y="3"
-                  width="18"
-                  height="18"
-                  rx="2.5"
+                  x="4"
+                  y="4"
+                  width="16"
+                  height="16"
+                  rx="1"
                   stroke="currentColor"
-                  strokeWidth="1.8"
+                  strokeWidth="1.75"
                 />
-                <rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" />
+                <rect x="8.5" y="8.5" width="7" height="7" fill="#d95f18" />
                 <path
-                  d="M7 1v2M12 1v2M17 1v2M7 21v2M12 21v2M17 21v2M1 7h2M1 12h2M1 17h2M21 7h2M21 12h2M21 17h2"
+                  d="M8 1.5v2.5M12 1.5v2.5M16 1.5v2.5M8 20v2.5M12 20v2.5M16 20v2.5M1.5 8H4M1.5 12H4M1.5 16H4M20 8h2.5M20 12h2.5M20 16h2.5"
                   stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
+                  strokeWidth="1.4"
+                  strokeLinecap="square"
                 />
               </svg>
             </span>
@@ -100,7 +100,8 @@ export function TopBar({
               title="Запустить случайную неисправность для диагностики"
               onClick={() => dispatch({ type: 'START_FAULT_SCENARIO' })}
             >
-              Случайный сбой
+              <span className="signal-dot" aria-hidden="true" />
+              <span>Случайный сбой</span>
             </button>
 
             <label className="sr-only" htmlFor="fault-select-input">

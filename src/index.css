@@ -1,39 +1,52 @@
 :root {
   color-scheme: light;
-  --bg-app: #eeeae1;
-  --bg-surface: #faf8f3;
-  --bg-surface-alt: #f2eee5;
-  --bg-workbench-stage: #e5dfd3;
-  --bg-card: #faf8f3;
-  --bg-card-hover: #efeae0;
-  --border-subtle: #d7d0c3;
-  --border-strong: #b9b09f;
 
-  --text-primary: #1c1f24;
-  --text-secondary: #3c424c;
-  --text-muted: #686e78;
+  /* Swiss Industrial Hardware Test-Bench Palette (Cool Anodized Aluminum & Graphite) */
+  --bg-app: #e3e7ee;
+  --bg-surface: #f7f8fa;
+  --bg-surface-alt: #edf0f5;
+  --bg-workbench-stage: #dfe4ec;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f0f3f7;
 
-  --accent-graphite: #23272c;
-  --accent-pcb: #1e4332;
-  --accent-blue: #245388;
+  --border-subtle: #ced5e0;
+  --border-strong: #929eae;
+
+  --text-primary: #11151c;
+  --text-secondary: #3b4453;
+  --text-muted: #646f80;
+
+  /* Monochromatic Anodized Graphite + Restrained Braun Signal-Orange */
+  --accent-graphite: #151920;
+  --accent-graphite-hover: #0a0d12;
+  --accent-signal: #d95f18;
+  --accent-signal-hover: #be4f10;
+  --accent-signal-bg: #fdf2eb;
+  --accent-signal-border: #e4a077;
+
+  /* Strict Functional Hardware Telemetry & Compatibility Tokens */
+  --accent-pcb: #141921;
+  --accent-blue: #1e4b80;
   --accent-blue-bg: #edf3fa;
-  --accent-green: #1b6b42;
+  --accent-green: #14663c;
   --accent-green-bg: #ebf6ef;
-  --accent-green-border: #a6d8bc;
-  --accent-amber: #9c6114;
-  --accent-amber-bg: #faf2e3;
-  --accent-amber-border: #e0c188;
-  --accent-red: #a93226;
-  --accent-red-bg: #fbeeed;
-  --accent-red-border: #e7b4ae;
+  --accent-green-border: #8ecaa7;
+  --accent-amber: #99530e;
+  --accent-amber-bg: #fcf2e4;
+  --accent-amber-border: #dfb37c;
+  --accent-red: #a92820;
+  --accent-red-bg: #fcedec;
+  --accent-red-border: #e2a29d;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --shadow-panel: 0 1px 0 rgba(28, 31, 36, 0.06);
-  --shadow-drawer: -10px 0 32px rgba(24, 27, 32, 0.16);
-  --font-sans: 'Inter', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
+  /* Precision Engineered Radii (2px–4px, zero bubbly SaaS chrome) */
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --shadow-panel: none;
+  --shadow-drawer: -12px 0 36px rgba(15, 20, 28, 0.22);
+
+  --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Cascadia Mono', 'Consolas', monospace;
 }
 
 *,
@@ -48,13 +61,12 @@ body {
   padding: 0;
   min-height: 100%;
   background-color: var(--bg-app);
-  background-image: radial-gradient(rgba(35, 39, 44, 0.06) 1px, transparent 1px);
-  background-size: 20px 20px;
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 13.5px;
-  line-height: 1.42;
+  line-height: 1.4;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
 }
 
@@ -73,7 +85,7 @@ button {
 button:focus-visible,
 select:focus-visible,
 input:focus-visible {
-  outline: 2px solid var(--accent-amber);
+  outline: 2px solid var(--accent-signal);
   outline-offset: 2px;
 }
 
